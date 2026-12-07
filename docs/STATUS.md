@@ -5,6 +5,11 @@
 Last updated: 2026-11-18. Work branch: **`ci/verification-bootstrap`** (ahead of `main`).
 `main` holds the Phase 0 baseline. No pull request is open (the author's GitHub token can't create one): open one from the compare page when you want a reviewed baseline.
 
+## Latest review (2026-12-07)
+
+`docs/reviews/2026-12-07-review.md` looks at the project as engineering, as a project and as an investment. In short: the core is strong, but no device has been tried after 32 days and the test builds below expire on **2026-12-18**.
+Its plan is a 45-minute "first contact" pass (10 steps, Windows portable) before then, and a continue, hybrid or park decision from the result.
+
 ## Independent review (2026-11-18)
 
 An independent review of the whole project is in `docs/reviews/2026-11-18-opus-review.md` (ratings, ranked findings, the ten things most likely to break on real hardware). Decisions and

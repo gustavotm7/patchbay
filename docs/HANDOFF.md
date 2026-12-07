@@ -10,6 +10,7 @@ then `docs/STATUS.md`.
 - **Nothing has run on a real device.** Everything is tested against simulators written here; most protocols are also checked against independent reference code (HomeKit against
   HAP-python, Tuya against tinytuya at 3.3 to 3.5, Kasa, Cast, Google TV, Bambu MQTT, Govee, webOS, and the camera video client against ffmpeg's RTP packetizer and decoder:
   `docs/protocols/interop.md`, `tools/interop/`). Those checks found real bugs (H.265 refused, a four-second video start-up, simulator mistakes), which is why they are worth repeating when a protocol changes.
+- **Review 2026-12-07:** `docs/reviews/2026-12-07-review.md` (engineer, project manager, owner). Next is a 10-step first-contact pass before the builds expire on 2026-12-18, not more features.
 - **Review done (2026-11-18):** `docs/reviews/2026-11-18-opus-review.md`; most of its High and Medium findings are fixed (ADR 0018 lists what, and what is open). Features are frozen until the hardware pass.
 - **Next: the owner's first hardware pass** (`docs/HARDWARE_TEST.md`, one section per device; after each device press Settings → Diagnostics → Copy diagnostics and send it with the failing step).
   Reproduce a failure in the simulator first, then fix it. Open owner decisions: `docs/PLAN.md` W5 (Home Assistant or continue; keep the hand-written crypto or adopt a library).
