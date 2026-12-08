@@ -6,6 +6,7 @@ import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.result.PatchbayResult
 import kotlinx.coroutines.runBlocking
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -21,12 +22,14 @@ class CameraVideoDiagnosticsTest {
     }
 
     @Test
-    fun diagnosticsSayWhetherFfmpegIsBesidePatchbayOrOnPath(): Unit {
+    fun diagnosticsGiveTheDecodersChecksumAndItSurvivesRedaction(): Unit {
         val dir = java.nio.file.Files.createTempDirectory("pbffmpeg").toFile()
-        val exe = java.io.File(dir, "ffmpeg").apply { writeText("#!/bin/sh\n"); setExecutable(true) }
-        // Found in the folder the app was given, not through PATH.
-        val beside = CameraVideo(NetGuard(), ffmpeg = FfmpegLocator.find(listOf(dir), path = ""))
-        assertTrue("ffmpeg found: true (beside Patchbay)" in beside.diagnostics().joinToString("\n"), beside.diagnostics().toString())
-        assertTrue(exe.isFile)
+        java.io.File(dir, "ffmpeg").apply { writeText("#!/bin/sh\n"); setExecutable(true) }
+        val beside = CameraVideo(NetGuard(), ffmpeg = FfmpegLocator.find(listOf(dir), windows = false))
+        val text = beside.diagnostics().joinToString("\n")
+        // sha256("#!/bin/sh\n"), in groups of eight.
+        val expected = "SHA-256 a8076d3d 28d21e02 012b20ea f7dbf754 09a62771 34439025 f282e368 e3305abf"
+        assertTrue(expected in text && "ffmpeg: beside Patchbay (never taken from PATH)" in text && "ffmpeg found: true" in text, text)
+        assertEquals(expected, dev.patchbay.core.log.Redactor.redact(expected), "the report's redaction must leave the checksum whole")
     }
 }

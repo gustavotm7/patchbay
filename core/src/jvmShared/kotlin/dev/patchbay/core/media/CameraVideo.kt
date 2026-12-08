@@ -13,12 +13,15 @@ import java.io.IOException
 import java.io.OutputStream
 import kotlin.concurrent.thread
 
-/** Finds an `ffmpeg` executable: first in the folders given (the app's own folder), then on PATH. Only a plain file named ffmpeg is accepted. */
+/**
+ * Finds the `ffmpeg` executable (`ffmpeg.exe` on Windows) in the folders given (Patchbay's own folder and its data folder) or an `ffmpeg` folder inside them.
+ * Never on PATH: whatever program of that name comes first there is not one the owner chose for Patchbay, and it would decode hostile camera data with the
+ * owner's rights (review finding F-M8). Only a plain, executable file is accepted.
+ */
 public object FfmpegLocator {
-    public fun find(extraDirs: List<File>, path: String? = System.getenv("PATH"), windows: Boolean = System.getProperty("os.name").orEmpty().startsWith("Windows")): File? {
+    public fun find(dirs: List<File>, windows: Boolean = System.getProperty("os.name").orEmpty().startsWith("Windows")): File? {
         val names = if (windows) listOf("ffmpeg.exe") else listOf("ffmpeg")
-        val dirs = extraDirs + extraDirs.map { File(it, "ffmpeg") } + path.orEmpty().split(File.pathSeparatorChar).filter { it.isNotBlank() }.map(::File)
-        for (d in dirs) for (n in names) {
+        for (d in dirs + dirs.map { File(it, "ffmpeg") }) for (n in names) {
             val f = File(d, n)
             if (f.isFile && f.canExecute()) return f
         }
@@ -95,19 +98,31 @@ public class CameraVideo(private val netGuard: NetGuard, private val ffmpeg: Fil
     private val framesShown = java.util.concurrent.atomic.AtomicLong()
     @Volatile private var lastCodec: VideoCodec? = null
 
-    /** Facts for the diagnostics report: whether a decoder was found, how many streams were tried, which codec the last one used, how many pictures arrived, and why the last ones stopped. Never an address or a login. */
+    @Volatile private var fingerprint: Pair<String, String>? = null
+
     /**
-     * Where the program came from. One found through PATH is whatever program of that name comes first there, so it is said out loud: a copy beside Patchbay is the
-     * one the owner chose (review finding F-M8).
+     * The decoder's SHA-256, so the owner can compare it with the checksum its publisher gives. Written in groups of eight so the report's redaction (which
+     * shortens long hex runs, because keys look like that) leaves it whole; a program's checksum is not a secret. Worked out once per file version.
      */
-    private fun ffmpegSource(): String {
+    private fun ffmpegFingerprint(): String {
         val f = ffmpeg ?: return ""
-        val onPath = System.getenv("PATH").orEmpty().split(File.pathSeparatorChar).any { it.isNotBlank() && File(it).absoluteFile == f.absoluteFile.parentFile }
-        return if (onPath) " (from PATH, not beside Patchbay)" else " (beside Patchbay)"
+        val version = "${f.absolutePath}|${f.length()}|${f.lastModified()}"
+        fingerprint?.let { (v, fp) -> if (v == version) return fp }
+        val fp = try {
+            val md = java.security.MessageDigest.getInstance("SHA-256")
+            f.inputStream().use { s -> val b = ByteArray(64 * 1024); while (true) { val n = s.read(b); if (n < 0) break; md.update(b, 0, n) } }
+            md.digest().joinToString("") { "%02x".format(it) }.chunked(8).joinToString(" ")
+        } catch (e: IOException) {
+            "unreadable (${e.javaClass.simpleName})"
+        }
+        fingerprint = version to fp
+        return fp
     }
 
+    /** Facts for the diagnostics report: whether a decoder was found (and its checksum), how many streams were tried, which codec the last one used, how many pictures arrived, and why the last ones stopped. Never an address or a login. */
     public fun diagnostics(): List<String> =
-        listOf("ffmpeg found: ${ffmpeg != null}${ffmpegSource()}; streams started: ${started.get()}; codec of the last stream: ${lastCodec?.label ?: "none yet"}; pictures decoded: ${framesShown.get()}") +
+        listOf("ffmpeg found: ${ffmpeg != null}; streams started: ${started.get()}; codec of the last stream: ${lastCodec?.label ?: "none yet"}; pictures decoded: ${framesShown.get()}") +
+            listOfNotNull(ffmpeg?.let { "ffmpeg: beside Patchbay (never taken from PATH); SHA-256 ${ffmpegFingerprint()}" }) +
             problems.list().map { "problem: $it" }
 
     /** Runs until cancelled or the stream ends. [onFrame] gets JPEG bytes at the decoder's frame rate. */

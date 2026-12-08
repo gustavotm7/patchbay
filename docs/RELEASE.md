@@ -56,5 +56,13 @@ The second blocks Patchbay entirely on networks marked Public (cafés, hotels):
 New-NetFirewallRule -DisplayName "Patchbay: nothing on public networks" -Direction Outbound -Program "$env:LOCALAPPDATA\Patchbay\Patchbay.exe" -Profile Public -Action Block
 ```
 
+If you use camera video, ffmpeg never needs the network at all (Patchbay feeds it the video through a pipe), so block it outright. Patchbay
+only runs the `ffmpeg.exe` beside `Patchbay.exe` or in its data folder, never one from PATH; Settings → Diagnostics shows its SHA-256 so
+you can compare it with the checksum its publisher gives. Adjust the path for the portable build:
+
+```powershell
+New-NetFirewallRule -DisplayName "Patchbay ffmpeg: no network" -Direction Outbound -Program "$env:LOCALAPPDATA\Patchbay\ffmpeg.exe" -Action Block
+```
+
 These haven't been tested against a real install yet (no hardware in Phase 0). Phase 1 `HARDWARE_TEST.md`
 includes a check, and the bundled JRE's executable path may need adjusting.

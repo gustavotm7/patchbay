@@ -28,15 +28,16 @@ class CameraVideoTest {
         byteArrayOf(0x80.toByte(), 96, (seq shr 8).toByte(), seq.toByte(), 0, 0, 0, 0, 0, 0, 0, 1) + payload
 
     @Test
-    fun locatorFindsAFfmpegInTheAppFolderBeforePath() {
+    fun locatorOnlyLooksInTheFoldersItIsGivenNeverOnPath() {
         val app = Files.createTempDirectory("pbapp").toFile()
-        val onPath = Files.createTempDirectory("pbpath").toFile()
-        assertNull(FfmpegLocator.find(listOf(app), path = onPath.path, windows = false))
-        File(onPath, "ffmpeg").apply { writeText("#!/bin/sh\n"); setExecutable(true) }
-        assertEquals(File(onPath, "ffmpeg"), FfmpegLocator.find(listOf(app), path = onPath.path, windows = false))
-        File(app, "ffmpeg").apply { writeText("#!/bin/sh\n"); setExecutable(true) }
-        assertEquals(File(app, "ffmpeg"), FfmpegLocator.find(listOf(app), path = onPath.path, windows = false))
-        assertNull(FfmpegLocator.find(listOf(app), path = onPath.path, windows = true)) // a Windows build wants ffmpeg.exe
+        assertNull(FfmpegLocator.find(listOf(app), windows = false))
+        // A program called ffmpeg on PATH is never used (review F-M8). The test JVM's own PATH has nothing to do with it either way: find() takes no PATH.
+        File(app, "ffmpeg").apply { mkdirs() }
+        File(File(app, "ffmpeg"), "ffmpeg").apply { writeText("#!/bin/sh\n"); setExecutable(true) }
+        assertEquals(File(File(app, "ffmpeg"), "ffmpeg"), FfmpegLocator.find(listOf(app), windows = false)) // an ffmpeg folder inside the app folder
+        assertNull(FfmpegLocator.find(listOf(app), windows = true)) // a Windows build wants ffmpeg.exe
+        File(File(app, "ffmpeg"), "ffmpeg.exe").apply { writeText("MZ"); setExecutable(true) }
+        assertEquals(File(File(app, "ffmpeg"), "ffmpeg.exe"), FfmpegLocator.find(listOf(app), windows = true))
     }
 
     @Test
