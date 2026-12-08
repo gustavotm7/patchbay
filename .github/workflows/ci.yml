@@ -140,6 +140,17 @@ jobs:
           Compress-Archive -Path $dir -DestinationPath "portable-out/Patchbay-portable.zip"
       - name: Compiled-code check of every jar in the Windows app
         run: python -I tools/check-bytecode.py app-windows/build/compose/binaries/main/app/Patchbay
+      # The first thing the owner does is open it: start the packaged Patchbay.exe in portable mode (its own runtime image, DPAPI, the bundled
+      # native libraries) and wait for "ready" in its log (review E3). It runs after the zip is made and removes the data it creates.
+      - name: Start the packaged app (portable mode)
+        shell: bash
+        run: tools/launch-smoke.sh app-windows/build/compose/binaries/main/app/Patchbay/Patchbay.exe launch-smoke-out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: windows-launch-smoke
+          path: launch-smoke-out/
+          retention-days: 14
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: patchbay-windows-portable
@@ -164,6 +175,32 @@ jobs:
         with:
           name: desktop-smoke
           path: desktop-smoke-out/
+          retention-days: 14
+
+  # Code we did not write on the other side of every protocol (docs/protocols/interop.md): HAP-python against our HomeKit client, eight reference
+  # client libraries against our simulators, ffmpeg's own RTP packetizer and decoder against our camera path. Loopback only. The Python packages
+  # are hash-locked (tools/interop/requirements.txt); the runner is pinned to Ubuntu 24.04 because the lock is made for its Python 3.12.
+  interop:
+    name: Interop with independent implementations (loopback)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with: { distribution: temurin, java-version: "${{ env.JAVA_VERSION }}" }
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - name: Install ffmpeg (H.264 and H.265 encoders for the camera check)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg
+      - name: Install the reference libraries (every file hash-checked)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/pbvenv"
+          "$RUNNER_TEMP/pbvenv/bin/pip" install --require-hashes -r tools/interop/requirements.txt
+      - name: Run every interop check (fails on any failure or skip)
+        run: tools/interop/ci.sh "$RUNNER_TEMP/pbvenv/bin/python" interop-out
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: interop
+          path: interop-out/
           retention-days: 14
 
   # Plugin resolution from Gradle Central can fail transiently (seen once at 5df65a6); re-run the job before debugging.
