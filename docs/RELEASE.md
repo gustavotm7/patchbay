@@ -10,9 +10,28 @@ CI (`ci.yml`) produces, per run:
 - `sbom` artifact: CycloneDX JSON.
 - `design-screens` artifact: screenshot renders.
 
+## Optional: one debug key for every CI build (your decision, off by default)
+
+Every CI run signs `app-android-debug.apk` with a new throwaway key. Android refuses to update an app signed with a different key, so each
+new test build means uninstalling the last one, which deletes Patchbay's encrypted database and its key (review E4). If you want test
+builds to update each other, give CI a **debug-only** key. It is not your release key and must never become one: anyone with access to
+the repository's Actions secrets could sign an update that inherits the app's data.
+
+```bash
+keytool -genkeypair -keystore patchbay-debug.jks -storetype PKCS12 -alias patchbay-debug -keyalg EC -groupname secp256r1 -validity 3650 -dname "CN=Patchbay debug"
+```
+
+```bash
+base64 -w0 patchbay-debug.jks
+```
+
+In GitHub, Settings → Secrets and variables → Actions, add `PATCHBAY_DEBUG_KEYSTORE_B64` (the base64 text) and
+`PATCHBAY_DEBUG_KEYSTORE_PASSWORD` (the password you chose, used for the store and the key). The next run signs the debug APK with it.
+The first build signed this way still needs one uninstall; after that, builds update in place. Delete the two secrets to turn it off.
+
 ## Sign the Android release with your own key (once)
 
-Keys never go into the repo or CI in Phase 0. On your own machine:
+Your release key never goes into the repo or CI. On your own machine:
 
 ```bash
 keytool -genkeypair -v -keystore ~/patchbay-release.jks -alias patchbay -keyalg EC -groupname secp256r1 -validity 10000

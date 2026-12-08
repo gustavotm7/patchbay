@@ -18,7 +18,28 @@ android {
         versionName = project.version.toString()
     }
 
+    // Review E4, the owner's decision, off by default: each CI run signs the debug APK with a new throwaway key, so a new test build can't
+    // update the last one without uninstalling it, which deletes the encrypted database. If the owner adds a debug-only keystore as a CI
+    // secret, the android job writes it to a file and sets these two variables (docs/RELEASE.md). Nothing changes while they are unset.
+    // Release builds are never signed in CI.
+    val fixedDebugKeystore = providers.environmentVariable("PATCHBAY_DEBUG_KEYSTORE").orNull?.let { file(it) }?.takeIf { it.isFile }
+    if (fixedDebugKeystore != null) {
+        val password = providers.environmentVariable("PATCHBAY_DEBUG_KEYSTORE_PASSWORD").orNull
+            ?: error("PATCHBAY_DEBUG_KEYSTORE is set but PATCHBAY_DEBUG_KEYSTORE_PASSWORD is not")
+        signingConfigs {
+            create("fixedDebug") {
+                storeFile = fixedDebugKeystore
+                storePassword = password
+                keyAlias = "patchbay-debug"
+                keyPassword = password
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            if (fixedDebugKeystore != null) signingConfig = signingConfigs.getByName("fixedDebug")
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true

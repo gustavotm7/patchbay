@@ -82,7 +82,22 @@ jobs:
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
         with: { distribution: temurin, java-version: "${{ env.JAVA_VERSION }}" }
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      # Off unless the owner adds the PATCHBAY_DEBUG_KEYSTORE_B64 and PATCHBAY_DEBUG_KEYSTORE_PASSWORD secrets (review E4, docs/RELEASE.md).
+      # With them, every debug APK is signed with the same debug-only key, so a new test build installs over the last one and keeps its data.
+      - name: Fixed debug signing key (only if the owner added one)
+        env:
+          KEYSTORE_B64: ${{ secrets.PATCHBAY_DEBUG_KEYSTORE_B64 }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/patchbay-debug.jks"
+            echo "PATCHBAY_DEBUG_KEYSTORE=$RUNNER_TEMP/patchbay-debug.jks" >> "$GITHUB_ENV"
+            echo "The debug APK will be signed with the owner's fixed debug key."
+          else
+            echo "No fixed debug key configured: the debug APK gets this runner's throwaway key (it can't update an earlier test build)."
+          fi
       - name: Build
+        env:
+          PATCHBAY_DEBUG_KEYSTORE_PASSWORD: ${{ secrets.PATCHBAY_DEBUG_KEYSTORE_PASSWORD }}
         run: ./gradlew :app-android:assembleDebug :app-android:assembleRelease :app-android:lintRelease
       - name: Verify APK permissions are exactly the allowlist
         run: |
