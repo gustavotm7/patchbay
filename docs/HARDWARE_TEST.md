@@ -8,6 +8,28 @@ device reports (data point numbers and types, report field names, message kinds,
 problems each system hit, and the redacted log tail. It never contains passwords, codes, keys, the names you gave things, readings, or full
 addresses. If you spot anything in it you would rather not share, tell me and I will remove it at the source.
 
+## First contact — do this first (45 minutes, Windows portable only)
+
+Everything after this section is reference for later. Do these ten steps first, in one sitting, with the portable Windows build
+(`patchbay-windows-portable` from the latest green CI run; Settings → About shows its version and commit). Skip anything you don't own.
+Don't debug: a "no" is a result. Then copy the diagnostics once (step 10) and send them back with one line per step: pass, fail or skipped.
+
+| # | Step | Pass if |
+|---|---|---|
+| F1 | Right-click the zip → Properties → Unblock, extract it, start `Patchbay\Patchbay.exe` | The window opens and asks you to create a PIN |
+| F2 | Devices → **Scan now** | Your devices appear (note which don't) |
+| F3 | A Govee light: on, off, brightness | The light follows within about a second |
+| F4 | A Kasa plug: on, off | The plug clicks |
+| F5 | The LG TV: pair, then volume up | The TV shows a prompt; after you accept, the volume changes |
+| F6 | A Chromecast or Google TV: pair (compare the fingerprint), then play something from your phone and press Pause | Playback pauses |
+| F7 | The Bambu printer: pair (scan, or add by address with the access code), then open it | Temperatures and the print state show |
+| F8 | Automations → **New scene** with two lights, then run it | Both change |
+| F9 | Close Patchbay (if you turned on the tray icon, use its **Quit**), then start it again | Devices are still there; nothing asks to pair again |
+| F10 | Settings → Diagnostics → Copy diagnostics | Paste it back with your pass/fail list |
+
+What happens next depends on steps F3 to F7 (the review's decision gate): four or more pass, carry on and fix what failed; one or none
+passes, look at Home Assistant for those devices before more work goes into adapters; in between, fix from the diagnostics and run it again.
+
 ## Phase 0 — shells install and render the demo home
 
 No real devices are contacted in Phase 0. The apps only render simulator data.

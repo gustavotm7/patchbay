@@ -2,25 +2,47 @@
 
 > Continuing in a new session? Start with `docs/HANDOFF.md`: it has a copy-paste prompt and the next steps.
 
-Last updated: 2026-11-18. Work branch: **`ci/verification-bootstrap`** (ahead of `main`).
+Last updated: 2026-12-08. Work branch: **`ci/verification-bootstrap`** (ahead of `main`).
 `main` holds the Phase 0 baseline. No pull request is open (the author's GitHub token can't create one): open one from the compare page when you want a reviewed baseline.
 
 ## Latest review (2026-12-07)
 
 `docs/reviews/2026-12-07-review.md` looks at the project as engineering, as a project and as an investment. In short: the core is strong, but no device has been tried after 32 days and the test builds below expire on **2026-12-18**.
 Its plan is a 45-minute "first contact" pass (10 steps, Windows portable) before then, and a continue, hybrid or park decision from the result.
+Start with `docs/READ_FIRST.md`: what to install, the ten steps (`docs/HARDWARE_TEST.md`, "First contact") and the decisions only the owner can make.
+
+### Fixed since (2026-12-08; ADR 0019)
+
+These commits are on the branch locally and **not pushed yet** (the session's GitHub access was refused with 403); they need a push and a CI run.
+
+| Finding | What changed | Checked how |
+|---|---|---|
+| E1 cold build | JVM-only builds no longer list Google Maven; the parent POMs a cold build needs are in the verification metadata (SHA-1 cross-checked); CI's JVM job runs with no cache | Clean-cache builds here: the JVM-only build, and dependency resolution for the full one |
+| E2 build identity | Version `0.1.<run>` and the short commit in About, the diagnostics header and the first log line; Android `versionCode` is the run number | `BuildInfoTest`, a CI-style local build |
+| E3 does it start? | The Windows job starts the packaged `Patchbay.exe` in portable mode and waits for the `ready` line (`tools/launch-smoke.sh`) | Passes on the Linux package here; the Windows run is CI only. **An Android emulator start is still open** |
+| E4 Android updates | An optional fixed debug key for CI builds, off until you add two secrets (`docs/RELEASE.md`) | Gradle configuration only; no Android SDK here |
+| E5, E8 untrue text | Network screen and docs corrected | Golden re-recorded |
+| E6 demo honesty | The demo says which of its parts the live app lacks (floor plan, vendor guesses, cloud-only list) | 13 goldens re-recorded |
+| F-H1 Cast key renewal | Device authentication at pairing pins the device certificate; a renewed TLS key is accepted only when the device signs it with that certificate (**Proposed**, needs your OK) | 16 new tests, including an impostor and a bad signature |
+| F-H2 compiled code | `tools/check-bytecode.py` reads every class that ships (hub, whole Windows app folder) for sockets, DNS, programs, code loading, TLS overrides and links | Self-test (planted classes); 4 611 and 12 697 classes here |
+| F-M7 interop in CI | A CI job runs the independent clients (HAP-python, tinytuya, python-kasa, pychromecast, androidtvremote2, paho-mqtt, govee-local-api, bscpylgtv, ffmpeg), hash-locked | All pass here |
+| F-M8 ffmpeg | Taken only from beside Patchbay, never `PATH`; its SHA-256 in diagnostics | Tests |
+| P1 first contact | Ten steps at the top of `docs/HARDWARE_TEST.md` | Each step checked against the app's labels |
+| P5 expiry | Build artefacts kept 90 days | From the next CI run |
+
+Still open: signature-based dependency verification (F-M10, see `docs/HANDOFF.md`), an Android emulator start check, and the owner decisions in `docs/READ_FIRST.md`.
 
 ## Independent review (2026-11-18)
 
 An independent review of the whole project is in `docs/reviews/2026-11-18-opus-review.md` (ratings, ranked findings, the ten things most likely to break on real hardware). Decisions and
-what was fixed since: `docs/adr/0018-review-follow-ups.md`. Still open from it: Cast certificate pinning (hardware check C1.9 decides), a compiled-code network check, signed dependency
-verification, a CI interop job. Its advice is to freeze features until the hardware pass is done.
+what was fixed since: `docs/adr/0018-review-follow-ups.md`. Of what it left open, Cast key renewal, the compiled-code check and the CI interop job were done on 2026-12-08 (above);
+signed dependency verification is still open. Its advice is to freeze features until the hardware pass is done.
 
 ## Works today
 
 | Area | State | Verified how |
 |---|---|---|
-| CI | **All 7 jobs green:** policy, JVM tests, screenshots (including the UI behaviour tests), Android APK (R8 + lint + permission allowlist), Windows MSI and portable zip, SBOM | GitHub Actions on `ci/verification-bootstrap` |
+| CI | **8 jobs:** policy (with the compiled-code self-test), JVM tests (cold cache, compiled-code check), screenshots (including the UI behaviour tests), Android APK (R8 + lint + permission allowlist), Windows MSI and portable zip (compiled-code check, the app started), desktop start-up, interop, SBOM. The last 7 were green at `b66dda4`; the interop job and the new steps have not run in CI yet | GitHub Actions on `ci/verification-bootstrap` |
 | Dependency verification | Strict; covers Android/Compose/AGP 9.4.1 (bootstrapped by CI, reviewed) | Every build |
 | Demo home UI | Floor plan, thermostat, printer, design system, in dark/light/night, phone and desktop | Screenshot renders (`docs/design/screens/`) |
 | **NetGuard** | LAN-only TCP/UDP/multicast; no DNS, no proxies; non-LAN inbound dropped | 18 unit tests (policy + sockets) |
@@ -29,25 +51,25 @@ verification, a CI interop job. Its advice is to freeze features until the hardw
 | **Live control in the apps** | Phone: "This network" tab. Desktop: Inventory section. Scan → list → light panel (2D brightness × K pad, hue strip) | Compiles in CI. **Not yet tried on your real lights** |
 | Bootstrap | paths → wrapped key → encrypted DB → NetGuard → logger → adapters | `BootstrapTest` |
 | **Encrypted storage** | SQLDelight; desktop: sqlite-jdbc-crypt (SQLCipher 4) + DPAPI; Android: SQLCipher + Keystore (StrongBox if present). Discovered devices persist and are polled at startup without a scan. If storage can't open, the session runs in memory: never plaintext, never a crash | Desktop: storage, persistence and fallback tests. Android: CI build only |
-| **Network census** | mDNS/DNS-SD (legacy-unicast queries, no port 5353 binding) + SSDP M-SEARCH on every scan; "Everything else that answered" list with local-control hints | Strict DNS/SSDP codecs (30 000-input mutation test) + loopback census test |
+| **Network census** | mDNS/DNS-SD (legacy-unicast queries, no port 5353 binding) + SSDP M-SEARCH on every scan; "Everything else that answered" list with local-control hints | Strict DNS/SSDP codecs (30 000 random and damaged inputs) + loopback census test |
 | **Exposure report** | Local / cloud-only / unidentified counts; "Copy report" exports Markdown with suggested OpenWrt firewall rules (text only, never applied) | `ExposureReportTest` |
 | **Device TLS pinning** | TOFU with SPKI SHA-256 pins (ADR 0005), ready for webOS/Cast/Bambu adapters | Loopback TLS tests: first use, match, changed key → TrustChanged |
 | **LG webOS TV** | Pinned WSS on 3001 only; pairing = fingerprint in Patchbay + accept on the TV; volume, mute, inputs, media keys, power off, power on (Wake-on-LAN) | 7 SSAP codec tests + 6 contract tests vs a simulated TV (incl. impostor → TrustChanged). CI green at `a6c3f3c`. **Not yet tried on your TV** (HARDWARE_TEST T1.x) |
 | **Bambu H2D** | Pinned MQTT/TLS 8883 + access code; dual-nozzle/bed/chamber temps, job progress, AMS swatches, HMS; pause/resume/stop + chamber lights only | 9 codec tests + 5 contract tests vs a simulated H2D (incl. wrong code, impostor). **Not yet tried on your printer** (HARDWARE_TEST B1.x) |
 | **App lock** | Windows: PIN (PBKDF2 in encrypted DB), locks at start and after unfocus. Android: BiometricPrompt (biometric or device PIN), auto-lock after 1 min in background | AppLock/PinHash tests |
-| **TP-Link Kasa** | Legacy local protocol (TCP/UDP 9999): discover, power on/off, state. KLAP-only firmware isn't found | 10 codec tests (incl. 25 000-input mutation) + 7 contract tests vs a simulated plug. **Not yet tried on your plugs** (HARDWARE_TEST K1.x) |
+| **TP-Link Kasa** | Legacy local protocol (TCP/UDP 9999): discover, power on/off, state. KLAP-only firmware isn't found | 10 codec tests (incl. 25 000 random and damaged inputs) + 7 contract tests vs a simulated plug. **Not yet tried on your plugs** (HARDWARE_TEST K1.x) |
 | **eufy cameras (RTSP)** | Add by address, RTSP login pairing, Digest/Basic status check; video in the app (Android through Media3, Windows through a local ffmpeg: see the two camera rows below) | 8 codec tests + RFC 2617 digest vector + 12 contract tests vs a simulated camera. **Not yet tried on your cameras** (HARDWARE_TEST E1.x) |
 | **Camera playback (Android)** | Watch button plays the RTSP stream in the camera panel through Media3, TCP only, over a NetGuard-backed SocketFactory (ADR 0008). Windows: see "Camera video on Windows" | 3 `GuardedSocketFactory` tests (public IPs, hostnames, unresolved addresses refused; LAN counted) + 3 stream-lease tests. APK builds in CI, no new permissions. **Not yet tried on a real camera** (E1.7) |
-| **Tuya bulbs (Lepro and others)** | Local protocols 3.3, 3.4 and 3.5 (pairing tries each and remembers the one that answers; ADR 0015), add by address, user-supplied local key (never sent anywhere), allowlisted data points: power, brightness, colour temperature, colour. The vacuum's controls are not built | 12 codec tests (independent frame vector, 25 000-input mutation) + 7 3.4/3.5 codec tests against vectors from the tinytuya library, each damaged byte rejected, 25 000-input mutation + 13 contract tests vs a simulated bulb (3.3) + 9 for 3.4 and 3.5 + 6 for the reply habits tinytuya documents (an empty ack before data, "device22" devices read by data point number); tinytuya 3.4 and 3.5 clients pass against our simulators (`docs/protocols/interop.md`). **Not yet tried on your bulbs** (HARDWARE_TEST U1.x) |
+| **Tuya bulbs (Lepro and others)** | Local protocols 3.3, 3.4 and 3.5 (pairing tries each and remembers the one that answers; ADR 0015), add by address, user-supplied local key (never sent anywhere), allowlisted data points: power, brightness, colour temperature, colour. The vacuum's controls are not built | 12 codec tests (independent frame vector, 25 000 random and damaged inputs) + 7 3.4/3.5 codec tests against vectors from the tinytuya library, each damaged byte rejected, 25 000 random and damaged inputs + 13 contract tests vs a simulated bulb (3.3) + 9 for 3.4 and 3.5 + 6 for the reply habits tinytuya documents (an empty ack before data, "device22" devices read by data point number); tinytuya 3.4 and 3.5 clients pass against our simulators (`docs/protocols/interop.md`). **Not yet tried on your bulbs** (HARDWARE_TEST U1.x) |
 | **Visual redesign (v2)** | Dark-first modern look: rounded cards, pill controls, inverse emphasis, tile home (tap toggles lights and plugs), phone bottom tabs (Devices, Network, Demo), restyled desktop rail, edge-to-edge insets on Android. ADR 0009 | 29 screenshot goldens (light, dark, night; phone and desktop; live tiles) compared in CI; contrast tests on every palette. **Not yet seen on a real phone** |
 | **Settings and navigation** | Desktop sections: Devices, Network, Demo home, Settings. Phone tabs: Devices, Network, Demo, Settings. Settings: appearance (System, Dark, Light, Night, saved), lock now, where data lives (portable or installed), about | Screenshot goldens (32). **Portable Windows zip** keeps data beside the exe |
 | **Rooms and scenes** | Tiles group by room (a room exists while it has devices); a Room picker on each device page; scenes saved from the current state of lights and plugs, run in one tap. Scenes can never hold a TV, printer, camera or lock command | 3 simulator tests incl. restart persistence; goldens. **Not yet tried on your devices** (HARDWARE_TEST S1.x) |
-| **Cast / Google TV** | Cast v2 over pinned TLS 8009; found via the mDNS census; volume, mute, play, pause, stop, current app and now-playing. No casting and no app launching (the Google TV remote keys are the separate row below) | 8 codec tests (hand-built protobuf vector, 25 000-input mutation) + 9 contract tests vs a simulated Chromecast (pinning, impostor, bad frames, back-off). **Not yet tried on a real device** (HARDWARE_TEST C1.x) |
+| **Cast / Google TV** | Cast v2 over pinned TLS 8009; found via the mDNS census; volume, mute, play, pause, stop, current app and now-playing. No casting and no app launching (the Google TV remote keys are the separate row below) | 8 codec tests (hand-built protobuf vector, 25 000 random and damaged inputs) + 9 contract tests vs a simulated Chromecast (pinning, impostor, bad frames, back-off). **Not yet tried on a real device** (HARDWARE_TEST C1.x) |
 | **Attention, removal, activity** | Changed security keys now reach the UI as a loud alert and stop all contact (they were silently shown as "No reply" before). Needs-attention card, Offline notice instead of dead controls, Remove device, All off, Activity history (bounded, encrypted, Copy as CSV) | Simulator tests: impostor key through LanHome, remove and re-pair, restart persistence, CSV escaping. **Not yet tried on your devices** (HARDWARE_TEST N1.x) |
 | **Tray mode and automations** | Windows: keep running in the tray when the window is closed (locks when hidden; menu: Open, All off, Lock now, Quit). Automations run a scene at a time on chosen days while Patchbay is open or in the tray; no catch-up for missed times | Clock-driven simulator tests (exact minute, once only, weekdays, disabled, deleted scene, restart). **Not yet tried on Windows** (HARDWARE_TEST R1.x). Android doesn't run in the background yet |
 | **Adaptive lighting and away mode** | Adaptive: white colour follows a day curve for lights you choose; stops when you change a light, resumes after off and on. Away: all off, optional evening presence imitation (18:00 to 23:00, off at 23:00). Both run only while Patchbay is open or in the tray | Curve tests; clock-driven simulator tests (override, off-and-on, colour mode untouched, imitation schedule). **Not yet tried on real lights** (HARDWARE_TEST D1.x) |
 | **Names, favourites, sun automations, notifications** | Rename a device; Favourites row; automations at sunrise or sunset ± up to 3 h from a home location you type (NOAA maths, checked against published times); Windows tray notifications for a changed key or a device going offline (once per device per hour) | Simulator tests incl. exact sunset minute; sun-time reference tests. **Not yet tried on real devices** (HARDWARE_TEST F1.x) |
-| **Google TV remote** | Android TV Remote v2: pairing with the 6-character code (client certificate generated and stored encrypted, TV key pinned on first use), then remote keys: d-pad, OK, back, home, play/pause, volume, mute, power. Message formats taken from the reference projects (MIT and Apache-2.0). Shows as a separate tile from Cast | 9 codec tests (hand-built messages, key-code table, 25 000-input mutation) + certificate tests (platform parses and verifies it) + 9 contract tests vs a simulated TV with independent protobuf and hash code. **Not yet tried on a real TV** (HARDWARE_TEST A1.x) |
+| **Google TV remote** | Android TV Remote v2: pairing with the 6-character code (client certificate generated and stored encrypted, TV key pinned on first use), then remote keys: d-pad, OK, back, home, play/pause, volume, mute, power. Message formats taken from the reference projects (MIT and Apache-2.0). Shows as a separate tile from Cast | 9 codec tests (hand-built messages, key-code table, 25 000 random and damaged inputs) + certificate tests (platform parses and verifies it) + 9 contract tests vs a simulated TV with independent protobuf and hash code. **Not yet tried on a real TV** (HARDWARE_TEST A1.x) |
 | Add by address | Network screen panel: Bambu printer (IP + serial), RTSP camera (IP + name) | Bambu contract tests; UI compiles in CI |
 | Pairing UI | Inline panel: fingerprint → Trust/Cancel, on-device prompt, masked code entry; "Pair" on devices that need it | Compiles in CI |
 | Adapter registry | Adding a system = factory + adapter + simulator + contract tests (`docs/ADDING_AN_ADAPTER.md`) | Used by Bootstrap |
@@ -55,7 +77,7 @@ verification, a CI interop job. Its advice is to freeze features until the hardw
 | **Print finished alerts** | "Printer: finished/failed after 2 h 14 min" in Activity plus a notification | `PrintAlertTest` vs the simulated H2D |
 | **Scenes: thermostat and TV volume** | A scene can restore thermostat mode and setpoints, and TV/speaker volume and mute (never power, input or playback) | `ThermostatSceneTest`, `TvSceneTest` |
 | **Android background watching** | Opt-in foreground service keeps polling and automations running with the screen off; alerts as notifications (lock-screen text generic); new permissions POST_NOTIFICATIONS, FOREGROUND_SERVICE(+SPECIAL_USE) (ADR 0011) | Builds in CI, permission allowlist updated. **Not yet tried on a phone** (HARDWARE_TEST N2.x) |
-| **Camera video on Windows** | Guarded RTSP client (Digest/Basic, interleaved RTP, H.264 and H.265 depacketizers) feeds a local ffmpeg you place next to Patchbay.exe (ADR 0012, 0016). Decoder started for the codec the camera sends; first picture about a second after the stream starts | RTP/SDP/MJPEG tests (25 000-input mutation, both codecs), real RTP from ffmpeg's packetizer pinned as vectors (`RealPacketizerTest`), 9 stream tests vs the simulated camera, pipeline and decoder-command tests; end to end with the real ffmpeg against ffmpeg-packetized streams (`docs/protocols/interop.md`). **Not yet tried on a real camera** (HARDWARE_TEST C2.x) |
+| **Camera video on Windows** | Guarded RTSP client (Digest/Basic, interleaved RTP, H.264 and H.265 depacketizers) feeds a local ffmpeg you place next to Patchbay.exe (ADR 0012, 0016). Decoder started for the codec the camera sends; first picture about a second after the stream starts | RTP/SDP/MJPEG tests (25 000 random and damaged inputs, both codecs), real RTP from ffmpeg's packetizer pinned as vectors (`RealPacketizerTest`), 9 stream tests vs the simulated camera, pipeline and decoder-command tests; end to end with the real ffmpeg against ffmpeg-packetized streams (`docs/protocols/interop.md`). **Not yet tried on a real camera** (HARDWARE_TEST C2.x) |
 
 | **Diagnostics report** | Settings → Diagnostics: copy (or read first) a redacted report: systems and devices as kinds and masked ids, the shape of what each device reports, counters, the last problems, redacted log tail. No names, secrets, readings or full addresses | `DiagnosticsSecretsTest` (every adapter paired with a known secret; no spelling of it appears), `LanHomeDiagnosticsTest`, `DiagnosticsReportTest` |
 | **Self-healing and moved devices** | A device that gets a new IP is re-registered with its pairing intact after one rescan; offline for 90 s triggers a quiet, rate-limited search. Cast and Google TV devices are identified by what they announce, not by IP | `DeviceMovesTest`, `SelfHealTest` |
@@ -67,13 +89,13 @@ verification, a CI interop job. Its advice is to freeze features until the hardw
 
 ## Get the builds
 
-Latest build: CI run `44408494061` on `b66dda4` (all 7 jobs green, including the new desktop start-up check; the portable, Android and MSI links below are all from it). You need to be signed in to GitHub; artifacts are kept about 30 days. If the links have expired, open the latest green `ci` run on `ci/verification-bootstrap` and download from its Artifacts.
+Latest build: CI run `44408494061` on `b66dda4` (all 7 jobs green; the portable, Android and MSI links below are all from it). You need to be signed in to GitHub. These links **expire on 2026-12-18**, and they don't have the 2026-12-08 fixes: after the next push, take the builds from that run instead (kept 90 days; Settings → About shows its version and commit).
 
 - Windows portable (no install, recommended): https://github.com/gustavotm7/patchbay/actions/runs/44408494061/artifacts/14474869309
 - Android (install `app-android-debug.apk` from inside; ignore the unsigned release one): https://github.com/gustavotm7/patchbay/actions/runs/44408494061/artifacts/14475563033
 - Windows MSI (optional installer): https://github.com/gustavotm7/patchbay/actions/runs/44408494061/artifacts/14475133581
 
-Then run `docs/HARDWARE_TEST.md`: app lock, Govee, TV, Bambu, Kasa, then ecobee (E2.x) and the vacuum (V1.x). Older notes, ideas and the Phase 0 report are in `docs/archive/`.
+Then run the ten steps in `docs/HARDWARE_TEST.md`, "First contact"; the per-device sections after it are for later. Older notes, ideas and the Phase 0 report are in `docs/archive/`.
 
 ## Waiting on you: Lefant vacuum
 
@@ -86,7 +108,7 @@ ADR 0007 is accepted and the Tuya **bulb** adapter exists (Lepro). The **vacuum*
 - **Peer sync** between the Android and Windows apps (in the brief; nothing in the code). Each device keeps its own data.
 - **`hub/`** is a 12-line stub: no headless daemon yet.
 - **ESPHome** (Noise NNpsk0), the **Lefant vacuum controls** (only a read-only "learn" mode exists, `docs/TUYA_KEYS.md`).
-- **Windows Hello** (the Windows lock is a PIN by decision) and **Jazzer** coverage-guided fuzzing (parsers use seeded mutation tests; both are "possible later" in `CLAUDE.md`).
+- **Windows Hello** (the Windows lock is a PIN by decision) and **Jazzer** coverage-guided fuzzing (parsers are tested with seeded random and damaged inputs; both are "possible later" in `CLAUDE.md`).
 - **HomeKit event subscriptions** (the thermostat is polled every 5 s), **Android start at boot**.
 - **A floor-plan editor for live devices** (rooms for live devices exist; the plan is only for the demo home), OUI vendor lookup, an opt-in port probe.
 - **Everything on real hardware.** The first real-device pass has not happened: see `docs/HARDWARE_TEST.md`.
@@ -109,16 +131,16 @@ Decided 2026-11-05:
 - Windows uses the **native title bar**.
 - `FLAG_SECURE` applies to the **whole app**, for now.
 
-Deferred by you, to review later: ADRs 0001–0006 (still "Proposed") and the repo licence.
+Deferred by you, to review later: ADRs 0001–0006 (still "Proposed") and the repo licence. The review's decision list (O1 to O5, E4, P4, the Cast part of ADR 0019) is in `docs/READ_FIRST.md`.
 
 Still open: the MY DEVICES block (brief §12), the eufy camera and lock models, and whether you're OK
 enabling RTSP.
 
 ## Notes for the next session
 
-- This sandbox can't reach Google Maven or `downloads.gradle.org`. JVM-only work builds locally with
-  Gradle 9.8.2, downloaded from `github.com/gradle/gradle-distributions` and checked against the official
-  sha256:
+- Some sandboxes can't reach Google Maven or `downloads.gradle.org` (the 2026-12-08 one reached Google Maven but had no Android SDK).
+  JVM-only work builds locally with Gradle 9.8.2, downloaded from `github.com/gradle/gradle-distributions` and checked against the official
+  sha256, and never contacts Google Maven:
 
   ```bash
   gradle -Ppatchbay.jvmOnly=true :core:jvmTest :simulators:jvmTest
