@@ -67,8 +67,50 @@ public object CastProtocol {
         return out.toByteArray()
     }
 
-    /** Decodes a protobuf CastMessage body. Binary payloads are rejected (Patchbay never needs them). */
+    /**
+     * A device-authentication challenge as a framed CastMessage with a binary payload (CastDeviceAuth). Sent right after the TLS handshake, before
+     * CONNECT, as Chromium does.
+     */
+    public fun frameDeviceAuthChallenge(nonce: ByteArray): ByteArray {
+        val payload = CastDeviceAuth.challenge(nonce)
+        val out = ArrayList<Byte>()
+        fun varint(v0: Int) { var v = v0; while (v >= 0x80) { out += ((v and 0x7F) or 0x80).toByte(); v = v ushr 7 }; out += v.toByte() }
+        fun bytes(field: Int, b: ByteArray) { out += ((field shl 3) or 2).toByte(); varint(b.size); b.forEach { out += it } }
+        out += 0x08; out += 0x00 // protocol_version = CASTV2_1_0
+        bytes(2, SENDER.encodeToByteArray()); bytes(3, RECEIVER.encodeToByteArray()); bytes(4, CastDeviceAuth.NAMESPACE.encodeToByteArray())
+        out += 0x28; out += 0x01 // payload_type = BINARY
+        bytes(7, payload)
+        val body = out.toByteArray()
+        val n = body.size
+        return byteArrayOf((n ushr 24).toByte(), (n ushr 16).toByte(), (n ushr 8).toByte(), n.toByte()) + body
+    }
+
+    /** The binary payload of a device-authentication reply. Any other message (a different namespace, a text payload) is [PatchbayError.Unsupported]. */
+    public fun decodeDeviceAuth(body: ByteArray): PatchbayResult<ByteArray> {
+        val f = when (val r = fields(body)) {
+            is PatchbayResult.Ok -> r.value
+            is PatchbayResult.Err -> return r
+        }
+        if (f.payloadType != 1 || f.namespace != CastDeviceAuth.NAMESPACE) return PatchbayResult.Err(PatchbayError.Unsupported("not a device-auth reply"))
+        return f.binary?.let { PatchbayResult.Ok(it) } ?: violation("device-auth reply without a payload")
+    }
+
+    /** Decodes a protobuf CastMessage body. Binary payloads are rejected here (only device authentication uses them: [decodeDeviceAuth]). */
     public fun decode(body: ByteArray): PatchbayResult<Message> {
+        val f = when (val r = fields(body)) {
+            is PatchbayResult.Ok -> r.value
+            is PatchbayResult.Err -> return r
+        }
+        if (f.payloadType != 0) return PatchbayResult.Err(PatchbayError.Unsupported("binary cast payload"))
+        val source = f.source; val dest = f.destination; val ns = f.namespace; val payload = f.payload
+        if (source == null || dest == null || ns == null || payload == null) return violation("missing field")
+        if (source.length > 128 || dest.length > 128 || ns.length > 128) return violation("id too long")
+        return PatchbayResult.Ok(Message(source, dest, ns, payload))
+    }
+
+    private class Fields(val source: String?, val destination: String?, val namespace: String?, val payload: String?, val binary: ByteArray?, val payloadType: Int)
+
+    private fun fields(body: ByteArray): PatchbayResult<Fields> {
         if (body.isEmpty() || body.size > MAX_MESSAGE_BYTES) return violation("size")
         var i = 0
         fun varint(): Int? {
@@ -81,7 +123,7 @@ public object CastProtocol {
             }
             return null
         }
-        var source: String? = null; var dest: String? = null; var ns: String? = null; var payload: String? = null; var payloadType = 0
+        var source: String? = null; var dest: String? = null; var ns: String? = null; var payload: String? = null; var binary: ByteArray? = null; var payloadType = 0
         while (i < body.size) {
             val tag = varint() ?: return violation("bad tag")
             val field = tag ushr 3
@@ -93,16 +135,14 @@ public object CastProtocol {
                     val len = varint() ?: return violation("bad length")
                     if (len < 0 || len > MAX_FIELD || i + len > body.size) return violation("field length")
                     val bytes = body.copyOfRange(i, i + len); i += len
+                    if (field == 7) { binary = bytes; continue }
                     val text = try { bytes.decodeToString(throwOnInvalidSequence = true) } catch (e: Exception) { if (field in 2..4 || field == 6) return violation("not text") else null }
                     when (field) { 2 -> source = text; 3 -> dest = text; 4 -> ns = text; 6 -> payload = text }
                 }
                 else -> return violation("unsupported wire type")
             }
         }
-        if (payloadType != 0) return PatchbayResult.Err(PatchbayError.Unsupported("binary cast payload"))
-        if (source == null || dest == null || ns == null || payload == null) return violation("missing field")
-        if (source.length > 128 || dest.length > 128 || ns.length > 128) return violation("id too long")
-        return PatchbayResult.Ok(Message(source, dest, ns, payload))
+        return PatchbayResult.Ok(Fields(source, dest, ns, payload, binary, payloadType))
     }
 
     // ---- outbound JSON ------------------------------------------------------------------------------

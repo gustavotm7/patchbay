@@ -209,7 +209,8 @@ Prerequisite: the device is on, on the same network (not a guest network), and s
 | C1.6 | With nothing playing, press Play | Patchbay says nothing is playing (no error on the device) |
 | C1.7 | Restart Patchbay | The device reconnects without asking to pair again (same fingerprint) |
 | C1.8 | (If a firmware update changes its key) | Patchbay shows a trust warning rather than silently reconnecting; re-pair to accept |
-| C1.9 | Pair a Chromecast or Google TV and note the fingerprint on the pairing screen. Check Settings → the device again after 48 hours and after unplugging it for a minute | The fingerprint stays the same and there is no "Security alert". If it changed and the alert appears, tell me: Cast receivers may renew their certificate every few days, and the pinning approach has to change (review finding F-H1) |
+| C1.9 | Pair a Chromecast or Google TV (remove and pair again if it was paired before this build, so its device certificate is pinned too). Settings → Diagnostics → Read it first: the Cast device's block should say "device certificate pinned: true". Check again after 48 hours and after unplugging it for a minute | No "Security alert". If the device renewed its TLS key, the Diagnostics text counts it under "renewed TLS keys accepted after device authentication". Please report that count, and "device certificate pinned: false" if you see it (the device didn't answer the challenge) |
+| C1.10 | (Security) While a Cast device is paired, swap it for a different Cast device on the same address (or factory-reset it) | The "Security alert" appears: a different device certificate is never accepted |
 
 Please report: model (Chromecast gen, Google TV, speaker), whether C1.1 found it, and what a Cast device's volume and title looked like.
 
