@@ -92,7 +92,7 @@ fun NetworkScreen(live: LiveHome, modifier: Modifier = Modifier) {
         LogPanel(live)
         VSpace(Space.m)
         PText(
-            "Supported now: Govee lights (LAN), TP-Link Kasa plugs, Tuya bulbs (by address), eufy RTSP cameras, LG webOS TVs, Bambu Lab printers (monitoring + pause/resume/stop). Cast, ESPHome and ecobee come next.",
+            "Supported now: Govee lights (LAN), TP-Link Kasa plugs, Tuya bulbs (by address), eufy and other RTSP cameras (by address), LG webOS TVs, Chromecast and Google TV (playback, volume, remote keys), ecobee thermostats (HomeKit), Bambu Lab printers (monitoring + pause/resume/stop). Not yet: ESPHome.",
             Patchbay.type.caption, c.textTertiary,
         )
     }
