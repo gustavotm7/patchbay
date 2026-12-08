@@ -6,11 +6,15 @@
 
 pluginManagement {
     repositories {
-        google {
-            content {
-                includeGroupByRegex("com\\.android.*")
-                includeGroupByRegex("com\\.google.*")
-                includeGroupByRegex("androidx.*")
+        // A JVM-only build (-Ppatchbay.jvmOnly=true) never asks Google: it resolves the same way everywhere, including networks that block Google
+        // Maven (this used to pull different parent POMs and fail dependency verification there).
+        if (providers.gradleProperty("patchbay.jvmOnly").orNull != "true") {
+            google {
+                content {
+                    includeGroupByRegex("com\\.android.*")
+                    includeGroupByRegex("com\\.google.*")
+                    includeGroupByRegex("androidx.*")
+                }
             }
         }
         mavenCentral()
@@ -21,11 +25,13 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
     repositories {
-        google {
-            content {
-                includeGroupByRegex("com\\.android.*")
-                includeGroupByRegex("com\\.google.*")
-                includeGroupByRegex("androidx.*")
+        if (providers.gradleProperty("patchbay.jvmOnly").orNull != "true") {
+            google {
+                content {
+                    includeGroupByRegex("com\\.android.*")
+                    includeGroupByRegex("com\\.google.*")
+                    includeGroupByRegex("androidx.*")
+                }
             }
         }
         mavenCentral()
