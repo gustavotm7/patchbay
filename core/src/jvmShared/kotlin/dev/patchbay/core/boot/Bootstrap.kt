@@ -97,7 +97,7 @@ public object Bootstrap {
         val netGuard = NetGuard()
         // 5. logger
         val log = SessionLog.start(paths.logs, platform)
-        log.info("boot", "patchbay starting on $platform; keystore=${keyWrapper.kind}" + if (keyWrapper.osProtected) "" else " (NOT OS-protected)")
+        log.info("boot", "patchbay ${dev.patchbay.core.BuildInfo.LABEL} starting on $platform; keystore=${keyWrapper.kind}" + if (keyWrapper.osProtected) "" else " (NOT OS-protected)")
         storageProblem?.let { log.error("boot", it) }
         // 6. adapters
         // Last line of defence: an exception nobody caught is logged (class name only, never the message) instead of ending the process on Android or silently

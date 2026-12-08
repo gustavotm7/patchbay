@@ -38,8 +38,9 @@ compose.desktop {
         nativeDistributions {
             targetFormats(TargetFormat.Msi)
             packageName = "Patchbay"
-            // MSI needs a purely numeric MAJOR.MINOR.BUILD.
-            packageVersion = "0.1.0"
+            // MSI needs a purely numeric MAJOR.MINOR.BUILD: the CI build number (0.1.312), or 0.1.0 for a local build. A higher number lets an MSI
+            // replace an older install in place.
+            packageVersion = rootProject.version.toString().takeIf { Regex("""\d+\.\d+\.\d+""").matches(it) } ?: "0.1.0"
             description = "Local-only home control"
             vendor = "Patchbay (personal build)"
             // Minimal jlink runtime. Add modules deliberately (they are part of the attack surface).

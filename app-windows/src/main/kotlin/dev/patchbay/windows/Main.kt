@@ -119,7 +119,7 @@ private fun app(live: LiveHome, lock: DesktopLock, store: HomeStore, keyKind: St
             keyProtection = keyKind,
             dataLocation = root.absolutePath,
             portable = portable,
-            version = "0.1.0",
+            version = dev.patchbay.core.BuildInfo.LABEL,
             trayMode = if (isTraySupported) trayMode else null,
             onTrayMode = { trayMode = it; store.putSetting("ui.tray", it.toString()) },
         )

@@ -93,7 +93,7 @@ class MainActivity : FragmentActivity() {
                 keyProtection = app.services.keyKind,
                 dataLocation = "Private to this app (Android's app sandbox, not backed up)",
                 portable = false,
-                version = "0.1.0",
+                version = dev.patchbay.core.BuildInfo.LABEL,
             )
             PatchbayTheme(appearance.palette(isSystemInDarkTheme()), typefaces, FormFactor.PHONE, reducedMotion = reducedMotion) {
                 // Edge-to-edge is enforced on current Android: keep content clear of the status bar, gesture bar and cutouts.

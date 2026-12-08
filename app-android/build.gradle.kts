@@ -13,7 +13,8 @@ android {
         applicationId = "dev.patchbay"
         minSdk = libs.versions.android.minSdk.get().toInt()
         targetSdk = libs.versions.android.targetSdk.get().toInt()
-        versionCode = 1
+        // The CI run number, so a newer build always installs over an older one (1 for a local build).
+        versionCode = rootProject.extra["patchbay.versionCode"] as Int
         versionName = project.version.toString()
     }
 

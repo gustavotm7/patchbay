@@ -22,7 +22,13 @@ plugins {
 }
 
 group = "dev.patchbay"
-version = providers.gradleProperty("patchbay.version").getOrElse("0.0.0-phase0")
+
+// Every build says which build it is (About, the diagnostics header, the first log line). CI numbers builds by its run number and names
+// the commit; a local build is "0.1.0-dev (local)". `-Ppatchbay.version=…` still overrides the version.
+val ciRun: String? = providers.environmentVariable("GITHUB_RUN_NUMBER").orNull?.takeIf { it.isNotBlank() }
+version = providers.gradleProperty("patchbay.version").orNull ?: ciRun?.let { "0.1.$it" } ?: "0.1.0-dev"
+extra["patchbay.commit"] = providers.environmentVariable("GITHUB_SHA").orNull?.take(7)?.takeIf { it.isNotBlank() } ?: "local"
+extra["patchbay.versionCode"] = ciRun?.toIntOrNull() ?: 1
 
 subprojects {
     // SBOM covers what ships: runtime classpaths only, not compiler/tooling configurations.
