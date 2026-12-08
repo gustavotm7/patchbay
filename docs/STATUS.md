@@ -29,21 +29,22 @@ These commits are on the branch locally and **not pushed yet** (the session's Gi
 | F-M8 ffmpeg | Taken only from beside Patchbay, never `PATH`; its SHA-256 in diagnostics | Tests |
 | P1 first contact | Ten steps at the top of `docs/HARDWARE_TEST.md` | Each step checked against the app's labels |
 | P5 expiry | Build artefacts kept 90 days | From the next CI run |
+| F-M10 signed dependencies | Signatures checked as well as checksums, keys only from a committed keyring, key servers off; policy rules VER001 and VER002 | Planted failures (wrong checksum, untrusted key, missing key) all fail; cold-cache builds here |
 
-Still open: signature-based dependency verification (F-M10, see `docs/HANDOFF.md`), an Android emulator start check, and the owner decisions in `docs/READ_FIRST.md`.
+Still open: an Android emulator start check, and the owner decisions in `docs/READ_FIRST.md`.
 
 ## Independent review (2026-11-18)
 
 An independent review of the whole project is in `docs/reviews/2026-11-18-opus-review.md` (ratings, ranked findings, the ten things most likely to break on real hardware). Decisions and
-what was fixed since: `docs/adr/0018-review-follow-ups.md`. Of what it left open, Cast key renewal, the compiled-code check and the CI interop job were done on 2026-12-08 (above);
-signed dependency verification is still open. Its advice is to freeze features until the hardware pass is done.
+what was fixed since: `docs/adr/0018-review-follow-ups.md`. Everything it left open (Cast key renewal, the compiled-code check, the CI interop job, signed dependency verification) was done on
+2026-12-08 (above). Its advice is to freeze features until the hardware pass is done.
 
 ## Works today
 
 | Area | State | Verified how |
 |---|---|---|
 | CI | **8 jobs:** policy (with the compiled-code self-test), JVM tests (cold cache, compiled-code check), screenshots (including the UI behaviour tests), Android APK (R8 + lint + permission allowlist), Windows MSI and portable zip (compiled-code check, the app started), desktop start-up, interop, SBOM. The last 7 were green at `b66dda4`; the interop job and the new steps have not run in CI yet | GitHub Actions on `ci/verification-bootstrap` |
-| Dependency verification | Strict; covers Android/Compose/AGP 9.4.1 (bootstrapped by CI, reviewed) | Every build |
+| Dependency verification | Strict checksums for every artifact, plus publisher signatures against a committed keyring (ADR 0019); covers Android/Compose/AGP 9.4.1 | Every build |
 | Demo home UI | Floor plan, thermostat, printer, design system, in dark/light/night, phone and desktop | Screenshot renders (`docs/design/screens/`) |
 | **NetGuard** | LAN-only TCP/UDP/multicast; no DNS, no proxies; non-LAN inbound dropped | 18 unit tests (policy + sockets) |
 | **Session log** | `patchbay_<platform>_<YYYYMMDD-HHMMSS>.log`, redacted, size-rotated, retention | 8 tests |

@@ -1,26 +1,36 @@
 # Handoff — continue Patchbay in a new Claude session
 
-Written 2026-11-05 at the end of the first long session; the "Current state" section below was refreshed on 2026-11-17 and the dated sections after it are history. Read this first,
+Written 2026-11-05 at the end of the first long session; the "Current state" section below was refreshed on 2026-12-08 and the dated sections after it are history. Read this first,
 then `docs/STATUS.md`.
 
-## Current state (2026-11-18)
+## Current state (2026-12-08)
 
-- Branch `ci/verification-bootstrap` holds everything (`main` is the Phase 0 baseline; no PR is open because the sandbox's GitHub token cannot create one). CI has 7 jobs (policy, JVM tests,
-  screenshots with the UI behaviour tests, Android APK, Windows MSI and portable zip, SBOM, and a desktop smoke test). The latest green run and the Windows portable link are in `docs/STATUS.md` ("Get the builds").
-- **Nothing has run on a real device.** Everything is tested against simulators written here; most protocols are also checked against independent reference code (HomeKit against
-  HAP-python, Tuya against tinytuya at 3.3 to 3.5, Kasa, Cast, Google TV, Bambu MQTT, Govee, webOS, and the camera video client against ffmpeg's RTP packetizer and decoder:
-  `docs/protocols/interop.md`, `tools/interop/`). Those checks found real bugs (H.265 refused, a four-second video start-up, simulator mistakes), which is why they are worth repeating when a protocol changes.
-- **Review 2026-12-07:** `docs/reviews/2026-12-07-review.md` (engineer, project manager, owner). Next is a 10-step first-contact pass before the builds expire on 2026-12-18, not more features.
-- **Review done (2026-11-18):** `docs/reviews/2026-11-18-opus-review.md`; most of its High and Medium findings are fixed (ADR 0018 lists what, and what is open). Features are frozen until the hardware pass.
-- **Next: the owner's first hardware pass** (`docs/HARDWARE_TEST.md`, one section per device; after each device press Settings → Diagnostics → Copy diagnostics and send it with the failing step).
-  Reproduce a failure in the simulator first, then fix it. Open owner decisions: `docs/PLAN.md` W5 (Home Assistant or continue; keep the hand-written crypto or adopt a library).
-- Backlog, only after hardware results: HomeKit event subscriptions, Android widgets and tiles, ESPHome, a read-only to commands step for
-  the Lefant vacuum (needs its model and data points), peer sync or the hub, Windows Hello. Device-triggered automations, automation conditions (ADR 0017) and Tuya 3.4 and 3.5 are done.
-- Desktop smoke test (`tools/desktop-smoke.sh`, CI job "Desktop app starts"): starts the real `:app-windows:run` under Xvfb with `-Ppatchbay.desktopCurrentOs=true` (the Windows runtime would not load on Linux),
-  waits for the bootstrap `ready` line, checks that a Patchbay window exists and the screen is not blank, that there are no ERROR/WARN lines in the session log, and that SIGTERM shuts it down and logs `shutdown`.
-  It renders in software (no GL on the runner; the `Cannot create Linux GL context` line is Skiko falling back). It proves start-up and a first paint, not touch or real devices.
-- Local builds: `gradle -Ppatchbay.jvmOnly=true --offline :core:jvmTest :simulators:jvmTest :hub:build` (about 1.5 minutes). UI, Android and Windows compile only in CI (no Google Maven here).
-  A docs-only push does not start the `ci` workflow; touch a comment in `.github/workflows/ci.yml` to force one (for example after re-recording a screenshot golden).
+- **Start with `docs/READ_FIRST.md`** (owner) or this file (a new session). Branch `ci/verification-bootstrap` holds everything; `main` is the
+  2026-11-05 baseline and is still the default branch (review finding P4: only the owner can merge it or switch the default).
+- **Not pushed yet.** The 2026-12-07 review (`5c4bf7d`) and its fixes (`148b6f9` onwards, ADR 0019) are committed locally in the 2026-12-08
+  session, whose GitHub access was refused with 403. If they are missing from `origin`, the next session has to redo them from ADR 0019 and
+  `docs/STATUS.md` ("Fixed since"). Once pushed, check that all 8 CI jobs are green: the interop job, the Windows launch step and the
+  compiled-code checks have never run in CI. The Windows-only parts (Skiko's Windows runtime jar in the compiled-code check, `Patchbay.exe`
+  in `tools/launch-smoke.sh`) were not testable here.
+- **The old test builds expire on 2026-12-18.** The next CI run's builds are kept 90 days and say their version and commit in Settings → About.
+  Give the owner only the `patchbay-windows-portable` link from that run, and put it in `docs/STATUS.md` ("Get the builds").
+- **Nothing has run on a real device.** Next is the owner's ten-step first contact (`docs/HARDWARE_TEST.md`, top section), then the
+  decision gate it describes. Features stay frozen until then (review O5). Waiting on the owner: O1 to O5, the Cast part of ADR 0019, the
+  optional CI debug key (E4, `docs/RELEASE.md`), merging to `main` (P4). All listed in `docs/READ_FIRST.md`.
+- **Open engineering items:**
+  - Signature-based dependency verification (F-M10) is done (ADR 0019, `docs/SUPPLY_CHAIN.md`). The Android job is the one part whose
+    signatures were checked by a script (every signed artifact's key present and trusted) rather than by a real build. If it fails with
+    "Dependency verification failed", run the `verification-bootstrap` workflow, review the new `<trusted-key>` lines and commit; never
+    make verification lenient (`tools/check-policy.sh` VER002 fails on that anyway). In a sandbox, a cold build can hit Maven Central's
+    rate limit (HTTP 429, "Repository MavenRepo is disabled"); that is the network, not verification: wait and run it again.
+  - An Android emulator start check (the rest of E3): the Windows app is started in CI, the Android app is not. Needs
+    `reactivecircus/android-emulator-runner` pinned by SHA and a look at its network use; it can't be tried in a sandbox without the Android SDK.
+  - The compiled-code check doesn't read the APK (dex). The shared `core` and `ui` code it contains is checked on the JVM and Windows side.
+- Every adapter is tested against a simulator written here, and most protocols also against independent reference code, now in CI too
+  (`tools/interop/ci.sh`, job "Interop"). Those checks have found real bugs before; keep them passing when a protocol changes.
+- Local builds: `gradle -Ppatchbay.jvmOnly=true :core:jvmTest :simulators:jvmTest :hub:build` (about 1.5 minutes, 493 tests).
+  The 2026-12-08 sandbox also reached Google Maven, so `:ui:desktopTest` and `:ui:recordScreens` ran locally; without the Android SDK the
+  Android app still only builds in CI. A docs-only push does not start the `ci` workflow; touch a comment in `.github/workflows/ci.yml` to force one.
 
 ## State at the end of the first session (07:4x UTC, 2026-11-05; history)
 
@@ -130,8 +140,8 @@ capabilities, so most additions need no new screens.
 
 ## How to work in the cloud sandbox
 
-- Google Maven and `downloads.gradle.org` are blocked, so **Android and UI code only compile in CI**.
-  JVM code builds locally with Gradle 9.8.2 from GitHub's mirror (sha256 `21bd5da2…9607`):
+- Google Maven and `downloads.gradle.org` were blocked in most sessions (not on 2026-12-08), and there is no Android SDK, so **the Android app only
+  compiles in CI**. JVM code builds locally with Gradle 9.8.2 from GitHub's mirror (sha256 `21bd5da2…9607`):
 
   ```bash
   curl -sSL -o g.zip https://github.com/gradle/gradle-distributions/releases/download/v9.8.2/gradle-9.8.2-bin.zip && sha256sum g.zip
