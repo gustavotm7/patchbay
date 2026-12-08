@@ -1,0 +1,44 @@
+# Third-party code allowed to use a sink (tools/check-bytecode.py, ADR 0019).
+#
+#   <artifact glob> <RULE> <member glob>   # reason (required)
+#
+# Artifact = the jar's name without version (kotlinx-coroutines-core-jvm-1.11.0.jar -> kotlinx-coroutines-core-jvm).
+# Member   = owner.name:descriptor as the constant pool has it; keep the glob as narrow as the use.
+# A new line needs a review: what the library does with it, and why Patchbay's use of the library never reaches the internet.
+# Our own code (dev/patchbay/...) is never listed here: it follows the package rules in the script, like check-policy.sh.
+
+# ---- Kotlin standard library ----
+kotlin-stdlib REFLECT java/lang/Class.forName:*                       # kotlin.jvm.internal.Reflection / Intrinsics / SDK-version probes: look up kotlin-reflect and JDK classes by constant name
+kotlin-stdlib REFLECT java/lang/ClassLoader.loadClass:*                # ModuleNameRetriever: reads the module name of a coroutine's class for stack traces
+kotlin-stdlib NET java/net/URL.openStream:*                            # the URL.readText()/readBytes() extensions; Patchbay code may not call them (check-policy NET001 bans URL), so only a URL a caller passes is read
+
+# ---- kotlinx.coroutines ----
+kotlinx-coroutines-core-jvm REFLECT java/lang/Class.forName:*         # FastServiceLoader / debug probes / stack-trace recovery: class names from the library itself and META-INF/services
+kotlinx-coroutines-core-jvm NET java/net/URL.openStream:*              # FastServiceLoader reads META-INF/services files from the classpath (jar: and file: URLs from ClassLoader.getResources)
+
+# ---- kotlinx.serialization ----
+kotlinx-serialization-core-jvm REFLECT java/lang/Class.forName:*      # finds generated serializers by class name (CachingKt)
+
+# ---- sqlite-jdbc (the encrypted database's driver, ADR 0003) ----
+sqlite-jdbc REFLECT java/lang/Class.forName:*                         # LoggerFactory: uses SLF4J if present (it isn't shipped)
+sqlite-jdbc NET java/net/URL.openStream:*                             # VersionHolder reads its own VERSION resource from the jar
+sqlite-jdbc NET java/net/URL.openConnection:*                         # SQLiteJDBCLoader extracts the bundled native library from the jar (a jar: URL); SQLiteConnection opens ":resource:" databases, which Patchbay never uses (its database is a local file path)
+sqlite-jdbc PROC java/lang/Runtime.exec:*                             # OSInfo/ProcessRunner: on Linux runs `uname -m` and `readelf` to pick the right native library (the hub on ARM); no arguments come from outside
+
+# ---- JNA (Windows DPAPI for the key wrapper, invariant 4) ----
+jna REFLECT java/lang/Class.forName:*                                 # callback and platform classes by constant name
+jna NET java/net/URL.openStream:*                                     # Native reads its bundled native library and version resources from the jar
+jna PROC java/lang/Runtime.exec:*                                     # NativeLibrary: on Linux runs `ldconfig -p` to find system libraries; not used on Windows or Android
+
+# ---- Compose Multiplatform desktop and the AndroidX libraries it brings (the Windows app's UI) ----
+jbr-api REFLECT java/lang/Class.forName:*                             # JetBrains Runtime API probe: looks up the JBR's own service classes by constant name
+lifecycle-common-jvm REFLECT java/lang/Class.forName:*                # Lifecycling finds generated lifecycle adapters by class name
+ui-text-desktop REFLECT java/lang/Class.forName:*                     # font back-end probes (AWT font internals, JetBrains Runtime font families) by constant name
+ui-desktop PROC java/lang/Runtime.exec:*                              # DesktopUriHandler runs `xdg-open <link>` on Linux; only reached through LocalUriHandler.openUri, which our code may not call (OPEN rule) and doesn't
+ui-desktop OPEN java/awt/Desktop.browse:*                             # DesktopUriHandler opens a link on Windows and macOS; same reach as the line above
+foundation-desktop OPEN androidx/compose/ui/platform/UriHandler.openUri:*   # TextLinkScope opens LinkAnnotation.Url links when clicked; our code may not create one (OPEN rule) and doesn't
+ui-text-desktop OPEN androidx/compose/ui/text/LinkAnnotation$Url.<init>:*   # the library's own constructors and state saver for link annotations; creating one is what our code may not do
+
+# ---- The Java runtime bundled with the desktop app ----
+jrt-fs REFLECT java/lang/Class.forName:*                              # the JDK's jrt: file system (reads the runtime's own module image)
+jrt-fs LOAD java/net/URLClassLoader.<init>:*                           # JrtFileSystemProvider loads the jrt file system of a given Java home from its own lib folder
