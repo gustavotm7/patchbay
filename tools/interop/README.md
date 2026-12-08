@@ -1,12 +1,14 @@
 # Interop with independent implementations
 
 Our simulators and our adapters were written from the same reading of each protocol, so passing against the simulators proves consistency, not correctness. These checks put
-**code we did not write** on the other side. They are run by hand (they need PyPI packages, which CI does not install) and only ever talk to loopback.
+**code we did not write** on the other side. They only ever talk to loopback. CI's `interop` job runs all of them on every push with `ci.sh`, which
+fails if any check fails or is skipped; you can run the same thing locally:
 
-Set up once, in a throwaway virtualenv outside the repository:
+    python3.12 -m venv /tmp/pbvenv
+    /tmp/pbvenv/bin/pip install --require-hashes -r tools/interop/requirements.txt     # versions and file hashes locked (requirements.in says how it was made)
+    tools/interop/ci.sh /tmp/pbvenv/bin/python /tmp/pbinterop                          # needs ffmpeg/ffprobe with libx264 and libx265
 
-    python3 -m venv /tmp/pbvenv
-    /tmp/pbvenv/bin/pip install HAP-python tinytuya python-kasa pychromecast androidtvremote2 paho-mqtt govee-local-api bscpylgtv
+The steps below are what `ci.sh` does, one by one.
 
 **1. Our HomeKit client against HAP-python (a real accessory).**
 

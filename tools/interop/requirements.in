@@ -1,0 +1,11 @@
+# The reference implementations the interop checks run against (docs/protocols/interop.md). Versions as checked on 2026-11-17.
+# requirements.txt is generated from this with hashes for every file:
+#   uv pip compile --generate-hashes --python-version 3.12 --python-platform x86_64-unknown-linux-gnu tools/interop/requirements.in -o tools/interop/requirements.txt
+HAP-python==5.2.0
+tinytuya==1.21.1
+python-kasa==0.12.0
+pychromecast==14.1.1
+androidtvremote2==0.3.3
+paho-mqtt==2.2.0
+govee-local-api==3.3.1
+bscpylgtv==0.5.5
