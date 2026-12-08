@@ -13,3 +13,7 @@ captures/
 
 # Claude Code personal settings
 .claude/settings.local.json
+
+# Gradle writes these next to the metadata; only verification-keyring.keys and verification-metadata.xml are committed.
+gradle/verification-keyring.gpg
+gradle/*.dryrun.*

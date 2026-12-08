@@ -84,6 +84,21 @@ run_rules() {
   scan MAN002 "location or other unexpected permission requested" \
     'uses-permission android:name="android\.permission\.(ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION|ACCESS_BACKGROUND_LOCATION|READ_CONTACTS|RECORD_AUDIO|CAMERA|READ_PHONE_STATE|QUERY_ALL_PACKAGES)"\s*/>' \
     'AndroidManifest\.xml$' ""
+
+  # 6. Dependency verification stays strict (invariant 9, ADR 0019): checksums and signatures, and keys only from the committed keyring,
+  #    so a build never asks a key server and a missing or unknown key fails instead of being fetched.
+  local vm="$BASE/gradle/verification-metadata.xml"
+  if [[ ! -f "$vm" ]]; then
+    fail VER001 "gradle/verification-metadata.xml is missing"
+  else
+    grep -q '<verify-metadata>true</verify-metadata>' "$vm" || fail VER001 "verification-metadata.xml: verify-metadata is not true"
+    grep -q '<verify-signatures>true</verify-signatures>' "$vm" || fail VER001 "verification-metadata.xml: verify-signatures is not true"
+    grep -q '<key-servers enabled="false"/>' "$vm" || fail VER001 "verification-metadata.xml: key servers are not disabled (keys come only from gradle/verification-keyring.keys)"
+  fi
+  [[ -f "$BASE/gradle/verification-keyring.keys" ]] || fail VER001 "gradle/verification-keyring.keys is missing"
+  scan VER002 "dependency verification made lenient or switched off" \
+    'dependency[.-]verification[= ]+(lenient|off)' \
+    '(\.gradle\.kts|\.gradle|gradle\.properties|\.ya?ml|\.sh)$' '^tools/check-policy\.sh$'
 }
 
 self_test() {
@@ -115,10 +130,14 @@ val s = java.net.Socket()
 EOF
   printf 'implementation("com.google.firebase:firebase-analytics:1.0")\n' >"$tmp/build.gradle.kts"
   printf '<application android:allowBackup="true">\n<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />\n' >"$tmp/app-android/src/main/AndroidManifest.xml"
+  mkdir -p "$tmp/gradle" "$tmp/.github/workflows"
+  printf '<verify-metadata>true</verify-metadata>\n<verify-signatures>false</verify-signatures>\n<key-servers enabled="false"/>\n' >"$tmp/gradle/verification-metadata.xml"
+  printf 'org.gradle.dependency.verification=lenient\n' >"$tmp/gradle.properties"
+  printf '      - run: ./gradlew --dependency-verification off build\n' >"$tmp/.github/workflows/ci.yml"
 
   failures=0
   local out; out="$(run_rules "$tmp" 2>&1 || true)"
-  local expect=(NET001 PROC001 TLS001 TLS002 SDK001 URL001 MAN001 MAN002)
+  local expect=(NET001 PROC001 TLS001 TLS002 SDK001 URL001 MAN001 MAN002 VER001 VER002)
   local ok=1
   for id in "${expect[@]}"; do
     if ! grep -q "\[$id\]" <<<"$out"; then echo "self-test: rule $id did not fire" >&2; ok=0; fi
@@ -128,6 +147,11 @@ EOF
   grep -q "URL001.*Sneaky.kt:7:" <<<"$out" || { echo "self-test: a URL literal in jvmShared was not caught" >&2; ok=0; }
   if grep -q 'core/net/Ok.kt.*NET001' <<<"$out"; then echo "self-test: NET001 fired inside NetGuard package" >&2; ok=0; fi
   if grep -q 'Ok.kt:2' <<<"$out"; then echo "self-test: comment line was flagged" >&2; ok=0; fi
+  grep -q 'VER001.*verify-signatures is not true' <<<"$out" || { echo "self-test: signature checks switched off were not caught" >&2; ok=0; }
+  grep -q 'VER001.*verification-keyring.keys is missing' <<<"$out" || { echo "self-test: a missing keyring was not caught" >&2; ok=0; }
+  if grep -q 'VER001.*key servers' <<<"$out"; then echo "self-test: disabled key servers were flagged" >&2; ok=0; fi
+  grep -q 'VER002.*gradle.properties:1:' <<<"$out" || { echo "self-test: lenient verification in gradle.properties was not caught" >&2; ok=0; }
+  grep -q 'VER002.*ci.yml:1:' <<<"$out" || { echo "self-test: verification switched off in a workflow was not caught" >&2; ok=0; }
   failures=0
   if [[ $ok -eq 1 ]]; then echo "policy self-test: all ${#expect[@]} rules fire; allowlists and comment handling hold"; return 0; fi
   return 1

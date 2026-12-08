@@ -29,8 +29,8 @@ Full brief: `docs/BRIEF.md`. Decisions: `docs/adr/`. Threat model: `docs/THREAT_
 8. **Minimal permissions.** Android: INTERNET, ACCESS_NETWORK_STATE, ACCESS_LOCAL_NETWORK
    (targetSdk 37+), CHANGE_WIFI_MULTICAST_STATE, USE_BIOMETRIC (app lock), POST_NOTIFICATIONS, FOREGROUND_SERVICE + FOREGROUND_SERVICE_SPECIAL_USE (opt-in background watching, ADR 0011). **No location.** There is no
    presence detection yet (Away is a manual switch); any future one must not read the SSID. `allowBackup=false`. Only export what widgets/tiles need.
-9. **Supply chain.** Pinned versions in `gradle/libs.versions.toml`. Gradle dependency verification
-   (`gradle/verification-metadata.xml`). CI actions pinned by commit SHA. Every dependency has an
+9. **Supply chain.** Pinned versions in `gradle/libs.versions.toml`. Gradle dependency verification: checksums and
+   signatures (`gradle/verification-metadata.xml`, keys only from `gradle/verification-keyring.keys`). CI actions pinned by commit SHA. Every dependency has an
    entry in `docs/DEPENDENCIES.md` (purpose, licence, network behaviour). CycloneDX SBOM in CI.
 
 Out of scope without an ADR: vendor clouds, voice assistants, remote access (except a future
@@ -57,7 +57,7 @@ user-owned WireGuard), **anything that controls the Kidde smoke/CO alarm**, prin
   returns a value, and JUnit silently skips non-void test methods.
 - **Commits.** Small, focused, conventional-commit messages. Write an ADR for every non-obvious decision.
 - **No new dependency without a `docs/DEPENDENCIES.md` entry** (purpose, licence, makes network calls?)
-  and a verification-metadata update (`./gradlew --write-verification-metadata sha256 help`).
+  and a verification-metadata and keyring update (`./gradlew --write-verification-metadata pgp,sha256 --export-keys help`; steps in `docs/SUPPLY_CHAIN.md`).
 - **Design.** Dark-first modern look ("Control Room" values, visual direction v2: ADR 0009), see `docs/design/DESIGN_SPEC.md`.
   Colour carries meaning only; never decorative. No gradients, glass or emoji (the one exception: colour pickers
   that show the colours a light can actually emit). Use only design-system tokens —

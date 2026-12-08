@@ -1,4 +1,4 @@
-# 0019 — Fixes from the 2026-12-07 review: build trust, Cast device authentication, compiled-code check
+# 0019 — Fixes from the 2026-12-07 review: build trust, Cast device authentication, compiled-code check, signed dependencies
 
 Status: Accepted, except the Cast trust change, which is **Proposed** until the owner approves it (it changes when a new device key is accepted; invariant 5) · Date: 2026-12-08
 
@@ -66,6 +66,26 @@ job (F-M7). This ADR records what was decided for each. Finding numbers are the 
   native code and names computed at run time are out of its reach.
 - Not covered yet: the Android APK (dex, not class files). Its shared code is the same `core` and `ui` that the JVM and Windows checks read.
 
+### Dependencies are checked by signature as well as by checksum (F-M10)
+
+- `verify-signatures` is on. Where a publisher signs its artifacts, Gradle requires a valid signature from a key listed for that group
+  **and** the recorded SHA-256; tested both ways (a wrong checksum with a good signature fails; the right checksum with an untrusted or
+  missing key fails). Unsigned artifacts keep their checksum alone.
+- Keys come only from the committed `gradle/verification-keyring.keys`; key servers are disabled in the metadata, so builds never contact
+  one. The `verification-bootstrap` workflow turns one server on for its own run to fetch a new signer's key, then off again.
+- The keys (71 trusted) were fetched from keyserver.ubuntu.com on 2026-12-08. Each owner was read from the key and matches the groups it
+  is trusted for (Google's signing authority for AndroidX and Android tools, JetBrains, Kotlin, Ktor, Block, Apache, Eclipse and JUnit
+  maintainers). That is still trust on first use: no fingerprint was compared with a publisher's own page.
+- The 281 signatures the generator hadn't fetched (mostly Android-only artifacts resolved inside tasks) were fetched separately and checked:
+  every one is from a key in the keyring that is trusted for that artifact, and 279 verified with gpg against the cached files (the other
+  two are the Android `aapt2` tool, which isn't built here; CI checks it).
+- One key (`991EFB94DB91127D`, ASM's parent POM `org.ow2:ow2:1.5.1`) is on no key server; it is listed as ignored, so that POM relies on
+  its checksum.
+- `tools/check-policy.sh` VER001 fails if signatures or metadata checks are switched off, key servers are on or the keyring is missing;
+  VER002 fails if a build file, workflow or script makes verification lenient or off. Both are in its self-test.
+- What it buys: a dependency update is reviewed by reading new `<trusted-key>` lines (who signs, for which groups) instead of hundreds of
+  new hashes, and a re-signed artifact from a new key can't slip in with a fresh checksum.
+
 ### Docs and the app say what is true (E5, E8)
 
 - The Network screen lists what is supported now (Cast, Google TV and ecobee included) and that ESPHome is not.
@@ -74,11 +94,12 @@ job (F-M7). This ADR records what was decided for each. Finding numbers are the 
 
 ## Still open
 
-- **Signature-based dependency verification (F-M10):** see the HANDOFF for what it needs.
+- **An Android emulator start check** (the rest of E3) and reading the APK's dex in the compiled-code check.
 - Owner decisions: approve or reject this ADR's Cast section, signing a fixed debug key in CI (E4), and the review's O1 to O5.
 
 ## Consequences
 
 - A cold JVM build downloads everything on every CI run (a few minutes longer).
 - A Cast device paired before this change has no device certificate pinned; pairing it again pins one.
-- Each dependency update may need a reviewed line in `tools/bytecode-allowlist.txt`.
+- Each dependency update may need a reviewed line in `tools/bytecode-allowlist.txt`, and a new signer a reviewed `<trusted-key>`.
+- Every cold build also downloads a signature file per artifact (about twice the requests to the repositories).
