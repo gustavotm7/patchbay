@@ -181,6 +181,9 @@ private fun ExposureCount(n: String, label: String, tone: Tone) {
     }
 }
 
+/** Said wherever the demo home is shown: these parts exist only for its sample data so far (review E6). */
+internal const val DEMO_ONLY_NOTE: String = "Sample data. The floor plan, vendor guesses and the cloud-only list aren't in the live app yet."
+
 /** Phone home: header, exposure, floor plan, then rooms and things that need attention. */
 @Composable
 fun HomeScreenPhone(home: Home, nowLabel: String, selectedRoom: RoomId? = null, onRoomClick: (RoomId) -> Unit = {}) {
@@ -196,6 +199,8 @@ fun HomeScreenPhone(home: Home, nowLabel: String, selectedRoom: RoomId? = null, 
             Fill()
             PText(nowLabel, Patchbay.type.valueS, c.textSecondary)
         }
+        VSpace(Space.xs)
+        PText(DEMO_ONLY_NOTE, Patchbay.type.caption, c.textSecondary)
         VSpace(Space.s)
         ExposureStrip(home)
         VSpace(Space.l)

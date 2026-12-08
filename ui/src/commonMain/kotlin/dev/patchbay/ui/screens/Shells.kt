@@ -140,7 +140,9 @@ fun DesktopShell(
                 return@Column
             }
             Row(Modifier.fillMaxSize().padding(Space.xl)) {
-                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.TopStart) {
+                Column(Modifier.weight(1f).fillMaxHeight()) {
+                    PText(DEMO_ONLY_NOTE, Patchbay.type.caption, c.textSecondary)
+                    VSpace(Space.s)
                     // Loose constraints so the plan keeps its aspect ratio and fits either dimension.
                     FloorPlanView(
                         home, Modifier, selectedRoom = selectedRoom,
