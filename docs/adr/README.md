@@ -35,3 +35,4 @@ Status: Proposed · Date: YYYY-MM-DD
 | [0016](0016-camera-video-h265-and-decoder-probing.md) | Camera video: H.265 support and a small decoder probe (found by checking against ffmpeg) | Accepted |
 | [0017](0017-automation-conditions.md) | Automation conditions: a daily window (after dark, between times) and home or away | Accepted |
 | [0018](0018-review-follow-ups.md) | Follow-ups from the independent review: what was fixed and what is still open | Accepted |
+| [0019](0019-review-fixes-2026-12.md) | Fixes from the 2026-12-07 review: cold-cache builds, build identity, ffmpeg beside the app, Cast device authentication, compiled-code check | Accepted (Cast part Proposed) |

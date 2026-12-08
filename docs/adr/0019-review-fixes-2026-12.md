@@ -1,0 +1,84 @@
+# 0019 — Fixes from the 2026-12-07 review: build trust, Cast device authentication, compiled-code check
+
+Status: Accepted, except the Cast trust change, which is **Proposed** until the owner approves it (it changes when a new device key is accepted; invariant 5) · Date: 2026-12-08
+
+## Context
+
+`docs/reviews/2026-12-07-review.md` found that the documented build failed from an empty cache (E1), builds carried no identity (E2), the Network
+screen and the docs said things that were no longer true (E5, E8), and five items from the 2026-11-18 review were still open: Cast leaf pinning
+(F-H1), a compiled-code network check (F-H2), ffmpeg taken from `PATH` (F-M8), signature-based dependency verification (F-M10) and a CI interop
+job (F-M7). This ADR records what was decided for each. Finding numbers are the reviews'.
+
+## Decisions
+
+### Builds verify from an empty cache, anywhere (E1)
+
+- A JVM-only build (`-Ppatchbay.jvmOnly=true`) no longer lists Google's Maven repository at all. When Google Maven is blocked (some networks and
+  sandboxes do), Gradle used to fall back to a different path through Maven Central and needed parent POMs and BOMs nobody had listed.
+- The parent POMs and BOMs that a cold build needs were added to `gradle/verification-metadata.xml` (12 for the JVM-only path, 4 for the full build
+  on such networks). Each file's SHA-1 was cross-checked against the `.sha1` file Maven Central publishes; their entries say so in `origin`.
+  `--write-verification-metadata` does not add parent metadata that is already cached, which is how these were missed.
+- CI's JVM job runs with the Gradle cache disabled, so every run proves the cold path.
+- Build artefacts are kept 90 days, not 30, so a test build doesn't expire in the middle of a hardware pass (P5).
+
+### Every build says which build it is (E2)
+
+- The root build sets the version to `0.1.<CI run number>` and records the short commit; a local build is `0.1.0-dev (local)`. `core` generates
+  `BuildInfo` (version, commit, label) from them, refusing anything but plain version characters, since they end up inside a Kotlin string.
+- About, the diagnostics header and the first log line show `BuildInfo.LABEL` (for example "0.1.312 (a1b2c3d)"). It survives log redaction (tested).
+- The Android `versionCode` is the run number, so every CI build can update the previous one. The MSI version is `0.1.<run>` (MSI needs three numbers).
+
+### ffmpeg only from beside Patchbay, and diagnostics say which one (F-M8)
+
+- The decoder is looked for in Patchbay's own folder and its `ffmpeg` subfolder only, never on `PATH`. A program on `PATH` may be anything; one
+  the owner put beside Patchbay is a decision they made.
+- Diagnostics show its SHA-256 (in groups of 8 so redaction keeps it), so the owner can compare it with the one the download page publishes.
+  `docs/RELEASE.md` gives a firewall rule that blocks ffmpeg from the network. ADR 0012's wording about `PATH` refers here.
+
+### Cast: a renewed TLS key is checked, not alarmed on (F-H1) — Proposed
+
+- Cast receivers present a short-lived TLS certificate; the device-authentication exchange exists so a sender can tie it to the device's
+  long-lived device certificate. With only the TLS key pinned, a renewal would look exactly like an impostor.
+- At pairing Patchbay also asks the device to authenticate (a nonce, then a signature over the nonce and the TLS certificate it presented) and
+  pins the device certificate's key next to the TLS key. When a later TLS key differs, the new key is accepted only if, on that connection,
+  the device signs it with the pinned device certificate. Anything else, a missing answer included, is the same loud, sticky TrustChanged
+  as before. Devices that don't authenticate at pairing keep the old behaviour. Details: `docs/protocols/cast.md`.
+- Google's certificate chain is still not checked: the pins are the trust anchor.
+- **Why Proposed:** it changes when Patchbay accepts a key it hasn't seen. It is not a weakening: an impostor would need the device
+  certificate's private key, which stays inside the device. The owner approves or rejects it. Hardware check C1.9 shows whether real devices
+  renew their key, and C1.10 that a different device is still refused. Rejecting it means removing `renewedKey()` from `CastAdapter`; pairing
+  data stays compatible either way.
+
+### A check of the compiled code, not only the sources (F-H2)
+
+- `tools/check-bytecode.py` reads the constant pool of every class in what ships: the hub's distribution in the JVM job, and the whole Windows
+  app folder in the Windows job (every jar, the bundled runtime's `jrt-fs.jar` included). It looks for calls that open sockets, resolve names,
+  start programs, load code, replace TLS checks or hand a link to the browser (`Desktop.browse`, Compose's `UriHandler` and text links).
+- Our own classes may make them only where `check-policy.sh` allows the source to: NetGuard's package, the ffmpeg launcher, the pinned-TLS
+  package and the loopback simulators that the desktop app ships for its demo home. Our classes may hold no internet URL strings and may never
+  open a link.
+- A third-party class may make one only if `tools/bytecode-allowlist.txt` lists that call for its jar, with a reason. Today that is resource
+  reading inside jars, native-library lookup (`uname`, `ldconfig` on Linux), class lookups by constant name, and Compose's own link handling
+  (reachable only if our code created a link, which the rule above forbids). A dependency update that starts using a new one fails CI until
+  someone reviews it. Checked locally against the hub (4,611 classes) and the Linux build of the desktop app (12,697 classes); the Windows build
+  differs only in Skiko's native runtime jar.
+- `--self-test` plants one class per rule (and a damaged class file) and runs in the policy job. Like the grep, it is a tripwire, not a proof:
+  native code and names computed at run time are out of its reach.
+- Not covered yet: the Android APK (dex, not class files). Its shared code is the same `core` and `ui` that the JVM and Windows checks read.
+
+### Docs and the app say what is true (E5, E8)
+
+- The Network screen lists what is supported now (Cast, Google TV and ecobee included) and that ESPHome is not.
+- CLAUDE.md no longer claims the network rule is "proven", that parsers are "mutation-tested" or that presence is detected; the Android manifest
+  comment no longer claims presence detection either. ADR 0018's open list is corrected (the RTSP Basic downgrade, F-M9, was fixed in `e3481df`).
+
+## Still open
+
+- **Signature-based dependency verification (F-M10):** see the HANDOFF for what it needs.
+- Owner decisions: approve or reject this ADR's Cast section, signing a fixed debug key in CI (E4), and the review's O1 to O5.
+
+## Consequences
+
+- A cold JVM build downloads everything on every CI run (a few minutes longer).
+- A Cast device paired before this change has no device certificate pinned; pairing it again pins one.
+- Each dependency update may need a reviewed line in `tools/bytecode-allowlist.txt`.

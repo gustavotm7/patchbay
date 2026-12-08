@@ -7,9 +7,10 @@ Full brief: `docs/BRIEF.md`. Decisions: `docs/adr/`. Threat model: `docs/THREAT_
 
 1. **No outbound internet.** All sockets/HTTP go through `NetGuard` (`core/.../net/`). Allowed:
    10/8, 172.16/12, 192.168/16, 169.254/16, fe80::/10, fc00::/7, loopback, and the discovery
-   multicast groups. Everything else is refused in code and proven by unit tests.
-   `tools/check-policy.sh` (run in CI) fails if any code outside `NetGuard` opens a socket or
-   HTTP client.
+   multicast groups. Everything else is refused in code, and unit tests check the address policy.
+   Two CI checks back it up: `tools/check-policy.sh` (source patterns) and `tools/check-bytecode.py`
+   (the compiled classes and every shipped jar) fail if code outside `NetGuard` or a reviewed allowlist
+   opens a socket, a URL, DNS or another program. Neither is a proof; both are tripwires.
 2. **No data-transmitting third-party SDKs.** No Firebase, Play Services, Crashlytics, Sentry,
    analytics, ads, remote config or update checkers. Must run on de-Googled Android (GrapheneOS
    without Play). All assets (fonts, OUI db) are bundled — no runtime CDN/font fetches.
@@ -26,8 +27,8 @@ Full brief: `docs/BRIEF.md`. Decisions: `docs/adr/`. Threat model: `docs/THREAT_
 7. **Logs are local and redacted.** No secrets, tokens, access codes or full serials. Export only on
    explicit user action.
 8. **Minimal permissions.** Android: INTERNET, ACCESS_NETWORK_STATE, ACCESS_LOCAL_NETWORK
-   (targetSdk 37+), CHANGE_WIFI_MULTICAST_STATE, USE_BIOMETRIC (app lock), POST_NOTIFICATIONS, FOREGROUND_SERVICE + FOREGROUND_SERVICE_SPECIAL_USE (opt-in background watching, ADR 0011). **No location** — home
-   presence is detected without reading the SSID. `allowBackup=false`. Only export what widgets/tiles need.
+   (targetSdk 37+), CHANGE_WIFI_MULTICAST_STATE, USE_BIOMETRIC (app lock), POST_NOTIFICATIONS, FOREGROUND_SERVICE + FOREGROUND_SERVICE_SPECIAL_USE (opt-in background watching, ADR 0011). **No location.** There is no
+   presence detection yet (Away is a manual switch); any future one must not read the SSID. `allowBackup=false`. Only export what widgets/tiles need.
 9. **Supply chain.** Pinned versions in `gradle/libs.versions.toml`. Gradle dependency verification
    (`gradle/verification-metadata.xml`). CI actions pinned by commit SHA. Every dependency has an
    entry in `docs/DEPENDENCIES.md` (purpose, licence, network behaviour). CycloneDX SBOM in CI.
@@ -47,7 +48,8 @@ user-owned WireGuard), **anything that controls the Kidde smoke/CO alarm**, prin
 - **Kotlin style.** Coroutines + Flow. Explicit error types (`PatchbayResult`/sealed errors) — never swallow
   exceptions. `kotlinx.serialization`. Manual constructor DI (ADR 0001) — no DI framework.
 - **Untrusted input.** Treat everything a device sends as hostile. Parsers are strict, size-bounded and
-  mutation-tested (random and damaged inputs, tens of thousands per parser). Jazzer coverage-guided fuzzing is a possible later addition.
+  tested with random and damaged inputs (tens of thousands per parser, checking that they never throw; this is not
+  mutation testing or coverage-guided fuzzing). Jazzer coverage-guided fuzzing is a possible later addition.
 - **Tests.** Unit tests for core logic. Contract tests for every adapter against its simulator. A fuzz test
   for every parser. Screenshot tests for UI (`ui` desktopTest → `docs/design/screens/`).
   A phase is done only when CI is green.
@@ -57,7 +59,8 @@ user-owned WireGuard), **anything that controls the Kidde smoke/CO alarm**, prin
 - **No new dependency without a `docs/DEPENDENCIES.md` entry** (purpose, licence, makes network calls?)
   and a verification-metadata update (`./gradlew --write-verification-metadata sha256 help`).
 - **Design.** Dark-first modern look ("Control Room" values, visual direction v2: ADR 0009), see `docs/design/DESIGN_SPEC.md`.
-  Colour carries meaning only; never decorative. No gradients, glass or emoji. Use only design-system tokens —
+  Colour carries meaning only; never decorative. No gradients, glass or emoji (the one exception: colour pickers
+  that show the colours a light can actually emit). Use only design-system tokens —
   no hard-coded colours or sizes in screens.
 
 ## Layout and build
@@ -71,8 +74,8 @@ user-owned WireGuard), **anything that controls the Kidde smoke/CO alarm**, prin
 
 Build commands:
 - `./gradlew check` — full build; needs the Android SDK and Google Maven.
-- `./gradlew -Ppatchbay.jvmOnly=true :core:jvmTest :simulators:test` — core only; no Android SDK
-  or Google Maven needed.
+- `./gradlew -Ppatchbay.jvmOnly=true :core:jvmTest :simulators:jvmTest :hub:build` — core only; no Android SDK
+  or Google Maven needed (a JVM-only build never contacts Google Maven).
 - `./gradlew :ui:recordScreens` — re-render the design screenshots into `docs/design/screens/`.
 - `tools/check-policy.sh` — the NetGuard / trust-all / banned-SDK policy checks.
 

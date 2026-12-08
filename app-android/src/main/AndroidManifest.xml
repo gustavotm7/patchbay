@@ -13,7 +13,7 @@
   FOREGROUND_SERVICE_SPECIAL_USE only while "Keep watching in the background" is on. Shows a persistent notification
                                with a Stop button (ADR 0011).
   USE_BIOMETRIC                app lock (BiometricPrompt). Normal install-time permission, no user data.
-  No location permission: home presence is inferred from LAN identity, never from the SSID.
+  No location permission. There is no presence detection yet (Away is a manual switch); a future one must never read the SSID.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">

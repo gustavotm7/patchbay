@@ -30,10 +30,12 @@ differ. This ADR records the decisions taken in response; the finding numbers (F
 
 ## Open (decided later, with the hardware results)
 
+*Updated 2026-12-08: most of this list is now decided in ADR 0019.*
+
 - **Cast pinning (F-H1).** Chromium rejects Cast receiver certificates valid for more than four days, so a receiver's TLS key may be renewed often and the pinned-leaf approach may raise false alerts.
-  Hardware check C1.9 shows whether it does. If it does: pin the device-authentication certificate (the stable platform key that signs the TLS certificate) instead.
-- **A compiled-code network check (F-H2 proper)**, signature verification of dependencies (F-M10), a CI interop job, running the Windows runtime in CI (L13): after the hardware pass.
-- **RTSP Basic-auth downgrade (F-M9)** and **ffmpeg verification (F-M8):** next; neither changes anything visible to the owner.
+  ~~Hardware check C1.9 shows whether it does.~~ Built ahead of the hardware result: the device-authentication certificate is pinned too, and a renewed TLS key is accepted only when the device proves it holds it (ADR 0019, Proposed until the owner approves).
+- **A compiled-code network check (F-H2 proper):** done, `tools/check-bytecode.py` (ADR 0019). **Signature verification of dependencies (F-M10):** still open. **A CI interop job, running the Windows runtime in CI (L13):** see ADR 0019 and the HANDOFF.
+- ~~**RTSP Basic-auth downgrade (F-M9)**~~ was fixed in `e3481df`, the commit that added this ADR. **ffmpeg verification (F-M8):** done, ADR 0019 (never from `PATH`; its SHA-256 is in diagnostics).
 - **Home Assistant versus continuing (PLAN W5):** the review's advice is a hybrid if the owner will run an always-on box, otherwise continue and cut scope to the devices in the house. Owner decision.
 
 ## Consequences
