@@ -7,13 +7,12 @@ then `docs/STATUS.md`.
 
 - **Start with `docs/READ_FIRST.md`** (owner) or this file (a new session). Branch `ci/verification-bootstrap` holds everything; `main` is the
   2026-11-05 baseline and is still the default branch (review finding P4: only the owner can merge it or switch the default).
-- **Not pushed yet.** The 2026-12-07 review (`5c4bf7d`) and its fixes (`148b6f9` onwards, ADR 0019) are committed locally in the 2026-12-08
-  session, whose GitHub access was refused with 403. If they are missing from `origin`, the next session has to redo them from ADR 0019 and
-  `docs/STATUS.md` ("Fixed since"). Once pushed, check that all 8 CI jobs are green: the interop job, the Windows launch step and the
-  compiled-code checks have never run in CI. The Windows-only parts (Skiko's Windows runtime jar in the compiled-code check, `Patchbay.exe`
-  in `tools/launch-smoke.sh`) were not testable here.
-- **The old test builds expire on 2026-12-18.** The next CI run's builds are kept 90 days and say their version and commit in Settings → About.
-  Give the owner only the `patchbay-windows-portable` link from that run, and put it in `docs/STATUS.md` ("Get the builds").
+- **CI is green on all 8 jobs** at `b6d41e7` (run 121, 2026-12-21): the 2026-12-07 review (`5c4bf7d`) and its fixes (ADR 0019) are pushed.
+  The new checks passed on their first CI run: interop, the packaged `Patchbay.exe` started on Windows (`tools/launch-smoke.sh`), the
+  compiled-code check of the Windows app (12,697 classes) and the Android build with signature checks on. The `verification-bootstrap`
+  run regenerated the same checksums, keys and keyring as committed (only formatting differs), so the committed metadata covers every task CI runs.
+- **The test build is `0.1.121 (b6d41e7)`**; its links are in `docs/STATUS.md` ("Get the builds") and work until 2027-03-21. Give the owner
+  only the `patchbay-windows-portable` link.
 - **Nothing has run on a real device.** Next is the owner's ten-step first contact (`docs/HARDWARE_TEST.md`, top section), then the
   decision gate it describes. Features stay frozen until then (review O5). Waiting on the owner: O1 to O5, the Cast part of ADR 0019, the
   optional CI debug key (E4, `docs/RELEASE.md`), merging to `main` (P4). All listed in `docs/READ_FIRST.md`.

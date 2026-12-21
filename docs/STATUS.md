@@ -2,24 +2,24 @@
 
 > Continuing in a new session? Start with `docs/HANDOFF.md`: it has a copy-paste prompt and the next steps.
 
-Last updated: 2026-12-08. Work branch: **`ci/verification-bootstrap`** (ahead of `main`).
+Last updated: 2026-12-21. Work branch: **`ci/verification-bootstrap`** (ahead of `main`).
 `main` holds the Phase 0 baseline. No pull request is open (the author's GitHub token can't create one): open one from the compare page when you want a reviewed baseline.
 
 ## Latest review (2026-12-07)
 
-`docs/reviews/2026-12-07-review.md` looks at the project as engineering, as a project and as an investment. In short: the core is strong, but no device has been tried after 32 days and the test builds below expire on **2026-12-18**.
-Its plan is a 45-minute "first contact" pass (10 steps, Windows portable) before then, and a continue, hybrid or park decision from the result.
+`docs/reviews/2026-12-07-review.md` looks at the project as engineering, as a project and as an investment. In short: the core is strong, but no device had been tried after 32 days.
+Its plan is a 45-minute "first contact" pass (10 steps, Windows portable), and a continue, hybrid or park decision from the result. The build below is the one to use for it.
 Start with `docs/READ_FIRST.md`: what to install, the ten steps (`docs/HARDWARE_TEST.md`, "First contact") and the decisions only the owner can make.
 
 ### Fixed since (2026-12-08; ADR 0019)
 
-These commits are on the branch locally and **not pushed yet** (the session's GitHub access was refused with 403); they need a push and a CI run.
+Pushed on 2026-12-21 (GitHub refused the push until then). CI run 121 (`50884431925`, on `b6d41e7`) is green on all 8 jobs, the new ones included.
 
 | Finding | What changed | Checked how |
 |---|---|---|
 | E1 cold build | JVM-only builds no longer list Google Maven; the parent POMs a cold build needs are in the verification metadata (SHA-1 cross-checked); CI's JVM job runs with no cache | Clean-cache builds here: the JVM-only build, and dependency resolution for the full one |
 | E2 build identity | Version `0.1.<run>` and the short commit in About, the diagnostics header and the first log line; Android `versionCode` is the run number | `BuildInfoTest`, a CI-style local build |
-| E3 does it start? | The Windows job starts the packaged `Patchbay.exe` in portable mode and waits for the `ready` line (`tools/launch-smoke.sh`) | Passes on the Linux package here; the Windows run is CI only. **An Android emulator start is still open** |
+| E3 does it start? | The Windows job starts the packaged `Patchbay.exe` in portable mode and waits for the `ready` line (`tools/launch-smoke.sh`) | Passes in CI on Windows: `0.1.121 (b6d41e7)`, Windows DPAPI key, ready with 9 adapters, still running after 15 s, no errors. **An Android emulator start is still open** |
 | E4 Android updates | An optional fixed debug key for CI builds, off until you add two secrets (`docs/RELEASE.md`) | Gradle configuration only; no Android SDK here |
 | E5, E8 untrue text | Network screen and docs corrected | Golden re-recorded |
 | E6 demo honesty | The demo says which of its parts the live app lacks (floor plan, vendor guesses, cloud-only list) | 13 goldens re-recorded |
@@ -43,7 +43,7 @@ what was fixed since: `docs/adr/0018-review-follow-ups.md`. Everything it left o
 
 | Area | State | Verified how |
 |---|---|---|
-| CI | **8 jobs:** policy (with the compiled-code self-test), JVM tests (cold cache, compiled-code check), screenshots (including the UI behaviour tests), Android APK (R8 + lint + permission allowlist), Windows MSI and portable zip (compiled-code check, the app started), desktop start-up, interop, SBOM. The last 7 were green at `b66dda4`; the interop job and the new steps have not run in CI yet | GitHub Actions on `ci/verification-bootstrap` |
+| CI | **8 jobs:** policy (with the compiled-code self-test), JVM tests (cold cache, compiled-code check), screenshots (including the UI behaviour tests), Android APK (R8 + lint + permission allowlist), Windows MSI and portable zip (compiled-code check, the app started), desktop start-up, interop, SBOM. All 8 green at `b6d41e7` (run 121) | GitHub Actions on `ci/verification-bootstrap` |
 | Dependency verification | Strict checksums for every artifact, plus publisher signatures against a committed keyring (ADR 0019); covers Android/Compose/AGP 9.4.1 | Every build |
 | Demo home UI | Floor plan, thermostat, printer, design system, in dark/light/night, phone and desktop | Screenshot renders (`docs/design/screens/`) |
 | **NetGuard** | LAN-only TCP/UDP/multicast; no DNS, no proxies; non-LAN inbound dropped | 18 unit tests (policy + sockets) |
@@ -90,11 +90,11 @@ what was fixed since: `docs/adr/0018-review-follow-ups.md`. Everything it left o
 
 ## Get the builds
 
-Latest build: CI run `44408494061` on `b66dda4` (all 7 jobs green; the portable, Android and MSI links below are all from it). You need to be signed in to GitHub. These links **expire on 2026-12-18**, and they don't have the 2026-12-08 fixes: after the next push, take the builds from that run instead (kept 90 days; Settings → About shows its version and commit).
+Latest build: version **0.1.121 (b6d41e7)**, CI run `50884431925` (all 8 jobs green; the links below are all from it). Settings → About shows that label. You need to be signed in to GitHub. The links work until **2027-03-21**.
 
-- Windows portable (no install, recommended): https://github.com/gustavotm7/patchbay/actions/runs/44408494061/artifacts/14474869309
-- Android (install `app-android-debug.apk` from inside; ignore the unsigned release one): https://github.com/gustavotm7/patchbay/actions/runs/44408494061/artifacts/14475563033
-- Windows MSI (optional installer): https://github.com/gustavotm7/patchbay/actions/runs/44408494061/artifacts/14475133581
+- Windows portable (no install, recommended): https://github.com/gustavotm7/patchbay/actions/runs/50884431925/artifacts/17475275005
+- Android (install `app-android-debug.apk` from inside; ignore the unsigned release one): https://github.com/gustavotm7/patchbay/actions/runs/50884431925/artifacts/17473727405
+- Windows MSI (optional installer): https://github.com/gustavotm7/patchbay/actions/runs/50884431925/artifacts/17474960803
 
 Then run the ten steps in `docs/HARDWARE_TEST.md`, "First contact"; the per-device sections after it are for later. Older notes, ideas and the Phase 0 report are in `docs/archive/`.
 
