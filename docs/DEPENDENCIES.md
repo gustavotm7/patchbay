@@ -60,4 +60,6 @@ Build-only transitive tooling seen in the verification metadata, not shipped (ab
 | WiX Toolset | 3.11.2 (`wix311-binaries.zip`, sha256 `2c1888d5…9e2e`) | MSI creation via jpackage | MS-RL | CI download, checksum verified. WiX 3 is legacy; revisit when jpackage on our JDK supports WiX 4/5 |
 | CycloneDX Gradle plugin | 3.5.1 | SBOM | Apache-2.0 | No |
 | GitHub Actions: checkout v7.0.1, setup-java v6.2.0, gradle/actions v6.4.1, upload-artifact v7.0.2 | pinned by SHA in workflows | CI | MIT | CI only |
+| GitHub Actions: download-artifact v8.0.2 | pinned by SHA (`9000827c`) | CI: hands the debug APK to the emulator job | MIT | CI only |
+| GitHub Action: reactivecircus/android-emulator-runner v2.38.0 | pinned by SHA (`a421e438`) | CI: starts an Android emulator for `tools/android-smoke.sh` | Apache-2.0 | CI only: the runner downloads the SDK command-line tools, the emulator and the system image from dl.google.com; nothing is shipped |
 | fontTools (Python, local only) | — | Inspected font features for ADR 0004 | MIT | Not part of the build |
