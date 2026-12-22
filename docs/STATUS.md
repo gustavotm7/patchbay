@@ -2,7 +2,7 @@
 
 > Continuing in a new session? Start with `docs/HANDOFF.md`: it has a copy-paste prompt and the next steps.
 
-Last updated: 2026-12-21. Work branch: **`ci/verification-bootstrap`** (ahead of `main`).
+Last updated: 2026-12-22. Work branch: **`ci/verification-bootstrap`** (ahead of `main`).
 `main` holds the Phase 0 baseline. No pull request is open (the author's GitHub token can't create one): open one from the compare page when you want a reviewed baseline.
 
 ## Latest review (2026-12-07)
@@ -13,13 +13,14 @@ Start with `docs/READ_FIRST.md`: what to install, the ten steps (`docs/HARDWARE_
 
 ### Fixed since (2026-12-08; ADR 0019)
 
-Pushed on 2026-12-21 (GitHub refused the push until then). CI run 121 (`50884431925`, on `b6d41e7`) is green on all 8 jobs, the new ones included.
+Pushed on 2026-12-21 (GitHub refused the push until then). CI run 121 (`50884431925`, on `b6d41e7`) is green on all 8 jobs, the new ones included. On 2026-12-22 a ninth job was added that starts the Android app on an emulator (E3, below).
 
 | Finding | What changed | Checked how |
 |---|---|---|
 | E1 cold build | JVM-only builds no longer list Google Maven; the parent POMs a cold build needs are in the verification metadata (SHA-1 cross-checked); CI's JVM job runs with no cache | Clean-cache builds here: the JVM-only build, and dependency resolution for the full one |
 | E2 build identity | Version `0.1.<run>` and the short commit in About, the diagnostics header and the first log line; Android `versionCode` is the run number | `BuildInfoTest`, a CI-style local build |
-| E3 does it start? | The Windows job starts the packaged `Patchbay.exe` in portable mode and waits for the `ready` line (`tools/launch-smoke.sh`) | Passes in CI on Windows: `0.1.121 (b6d41e7)`, Windows DPAPI key, ready with 9 adapters, still running after 15 s, no errors. **An Android emulator start is still open** |
+| E3 does it start? | The Windows job starts the packaged `Patchbay.exe` in portable mode and waits for the `ready` line (`tools/launch-smoke.sh`) | Passes in CI on Windows: `0.1.121 (b6d41e7)`, Windows DPAPI key, ready with 9 adapters, still running after 15 s, no errors |
+| E3 on Android | The job "Android app starts" installs the debug APK on an API 37 emulator with an AOSP image (no Google services, like a phone without Play), starts it from its launcher activity and checks it with `tools/android-smoke.sh`: ready, Android Keystore protecting the key, the session log named as agreed with no errors, Android asking for the local network permission (declined), no crash, same process in front after 15 s | Green in CI at `113411f` (run 124); the script also against a stand-in adb in twelve planted cases |
 | E4 Android updates | An optional fixed debug key for CI builds, off until you add two secrets (`docs/RELEASE.md`) | Gradle configuration only; no Android SDK here |
 | E5, E8 untrue text | Network screen and docs corrected | Golden re-recorded |
 | E6 demo honesty | The demo says which of its parts the live app lacks (floor plan, vendor guesses, cloud-only list) | 13 goldens re-recorded |
@@ -31,7 +32,7 @@ Pushed on 2026-12-21 (GitHub refused the push until then). CI run 121 (`50884431
 | P5 expiry | Build artefacts kept 90 days | From the next CI run |
 | F-M10 signed dependencies | Signatures checked as well as checksums, keys only from a committed keyring, key servers off; policy rules VER001 and VER002 | Planted failures (wrong checksum, untrusted key, missing key) all fail; cold-cache builds here |
 
-Still open: an Android emulator start check, and the owner decisions in `docs/READ_FIRST.md`.
+Still open: the owner decisions in `docs/READ_FIRST.md`, and reading the APK in the compiled-code check.
 
 ## Independent review (2026-11-18)
 
@@ -43,7 +44,7 @@ what was fixed since: `docs/adr/0018-review-follow-ups.md`. Everything it left o
 
 | Area | State | Verified how |
 |---|---|---|
-| CI | **8 jobs:** policy (with the compiled-code self-test), JVM tests (cold cache, compiled-code check), screenshots (including the UI behaviour tests), Android APK (R8 + lint + permission allowlist), Windows MSI and portable zip (compiled-code check, the app started), desktop start-up, interop, SBOM. All 8 green at `b6d41e7` (run 121) | GitHub Actions on `ci/verification-bootstrap` |
+| CI | **9 jobs:** policy (with the compiled-code self-test), JVM tests (cold cache, compiled-code check), screenshots (including the UI behaviour tests), Android APK (R8 + lint + permission allowlist), Android app started on an emulator, Windows MSI and portable zip (compiled-code check, the app started), desktop start-up, interop, SBOM. All 9 green at `113411f` (run 124) | GitHub Actions on `ci/verification-bootstrap` |
 | Dependency verification | Strict checksums for every artifact, plus publisher signatures against a committed keyring (ADR 0019); covers Android/Compose/AGP 9.4.1 | Every build |
 | Demo home UI | Floor plan, thermostat, printer, design system, in dark/light/night, phone and desktop | Screenshot renders (`docs/design/screens/`) |
 | **NetGuard** | LAN-only TCP/UDP/multicast; no DNS, no proxies; non-LAN inbound dropped | 18 unit tests (policy + sockets) |

@@ -86,6 +86,15 @@ job (F-M7). This ADR records what was decided for each. Finding numbers are the 
 - What it buys: a dependency update is reviewed by reading new `<trusted-key>` lines (who signs, for which groups) instead of hundreds of
   new hashes, and a re-signed artifact from a new key can't slip in with a fresh checksum.
 
+### The apps are started in CI, not only built (E3)
+
+- Windows: the Windows job starts the packaged `Patchbay.exe` in portable mode (`tools/launch-smoke.sh`) and waits for `ready`.
+- Android (added 2026-12-22): a job installs the debug APK on an API 37 emulator with an AOSP image, which has no Google services, as on
+  a phone without Play (`tools/android-smoke.sh`, `reactivecircus/android-emulator-runner` pinned by SHA). It checks `ready`, the Android
+  Keystore, the session log's name and errors, that Android asks for the local network permission at first start (the script declines,
+  as someone who says no would), crash and not-responding reports, and that the same process is in front afterwards. The runner downloads
+  the emulator and the image from Google; the app only sees the emulator's private network.
+
 ### Docs and the app say what is true (E5, E8)
 
 - The Network screen lists what is supported now (Cast, Google TV and ecobee included) and that ESPHome is not.
@@ -94,7 +103,7 @@ job (F-M7). This ADR records what was decided for each. Finding numbers are the 
 
 ## Still open
 
-- **An Android emulator start check** (the rest of E3) and reading the APK's dex in the compiled-code check.
+- Reading the APK's dex in the compiled-code check.
 - Owner decisions: approve or reject this ADR's Cast section, signing a fixed debug key in CI (E4), and the review's O1 to O5.
 
 ## Consequences

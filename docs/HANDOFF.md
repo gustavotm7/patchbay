@@ -22,8 +22,11 @@ then `docs/STATUS.md`.
     "Dependency verification failed", run the `verification-bootstrap` workflow, review the new `<trusted-key>` lines and commit; never
     make verification lenient (`tools/check-policy.sh` VER002 fails on that anyway). In a sandbox, a cold build can hit Maven Central's
     rate limit (HTTP 429, "Repository MavenRepo is disabled"); that is the network, not verification: wait and run it again.
-  - An Android emulator start check (the rest of E3): the Windows app is started in CI, the Android app is not. Needs
-    `reactivecircus/android-emulator-runner` pinned by SHA and a look at its network use; it can't be tried in a sandbox without the Android SDK.
+  - Done 2026-12-22: the Android app is started on an API 37 AOSP emulator in CI (job "Android app starts", `tools/android-smoke.sh`). It
+    takes about 2 minutes (the emulator boots in about 30 seconds). To change the script without an emulator, test it against a stand-in
+    adb (the `ADB` variable picks the program); the twelve cases it was checked with are listed in its commit messages.
+  - Known flakes: the SBOM job has twice failed to download a Gradle plugin (a rerun was green both times), and the desktop start check
+    once took a blank screenshot; it now looks for up to 40 seconds and says when the first picture came.
   - The compiled-code check doesn't read the APK (dex). The shared `core` and `ui` code it contains is checked on the JVM and Windows side.
 - Every adapter is tested against a simulator written here, and most protocols also against independent reference code, now in CI too
   (`tools/interop/ci.sh`, job "Interop"). Those checks have found real bugs before; keep them passing when a protocol changes.
