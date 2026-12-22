@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Installs the debug APK on a running emulator, starts it the way a person does and checks that it comes up: Bootstrap finishes and logs
-# "ready" with the Android Keystore protecting the database key, the session log has the agreed name and no errors, nothing crashes or
-# stops responding, and after a while the same process is still running with Patchbay in front. Then it uninstalls the app.
+# "ready" with the Android Keystore protecting the database key, the session log has the agreed name and no errors, on API 37+ Android
+# asks for the local network permission (the script says no), nothing crashes or stops responding, and afterwards the same process is
+# still running with Patchbay in front. Then it uninstalls the app.
 #
 #   tools/android-smoke.sh <debug APK> [output folder]
 #
@@ -52,13 +53,27 @@ start_line="$(grep -h " boot *: patchbay " "$OUT/session.log" 2>/dev/null | head
 if grep -q "keystore=android-keystore" <<< "$start_line" && ! grep -q "NOT OS-protected" <<< "$start_line"; then pass "the database key is wrapped by the Android Keystore"
 else fail "the database key is not wrapped by the Android Keystore"; fi
 
-# 4. It keeps running, in the same process, in front.
+# 4. On API 37 and later, the first thing on screen is Android asking for the local network ("Nearby devices") permission, without which
+#    Patchbay can't reach anything on the LAN. Answer it the way someone who says no would (Back). Then Patchbay itself must be in front,
+#    and still the same process.
 pid="$(sh_ pidof "$PKG")"
 sleep 15
+sdk="$(sh_ getprop ro.build.version.sdk)"
+front_() { sh_ dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" | head -1; }
+asked=0
+for _ in 1 2 3; do
+  if front_ | grep -qE "permissioncontroller/[^ ]*GrantPermissionsActivity"; then asked=$((asked + 1)); "$ADB" shell input keyevent KEYCODE_BACK; sleep 3
+  else break; fi
+done
+perm="$(sh_ dumpsys package "$PKG" | grep -m1 "android.permission.ACCESS_LOCAL_NETWORK: granted=" | sed 's/^ *//; s/,.*//')"
+if [ "${sdk:-0}" -ge 37 ]; then
+  if [ "$asked" -ge 1 ] && [ "$perm" = "android.permission.ACCESS_LOCAL_NETWORK: granted=false" ]; then pass "API $sdk: Android asked for the local network permission at first start; answered no"
+  else fail "API $sdk: expected Android to ask for the local network permission at first start (asked $asked time(s); ${perm:-not requested})"; fi
+elif [ "$asked" -ge 1 ]; then echo "NOTE: API ${sdk:-?}: Android asked for a permission $asked time(s); answered no"; fi
 pid_after="$(sh_ pidof "$PKG")"
-if [ -n "$pid" ] && [ "$pid" = "$pid_after" ]; then pass "still running after 15 seconds (same process)"
+if [ -n "$pid" ] && [ "$pid" = "$pid_after" ]; then pass "still running after 15 seconds and the answer (same process)"
 else fail "the process did not stay up (before: '${pid:-none}', after: '${pid_after:-none}')"; fi
-sh_ dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" | head -1 > "$OUT/front.txt"
+front_ > "$OUT/front.txt"
 if grep -q " $PKG/" "$OUT/front.txt"; then pass "Patchbay is the app in front"
 else fail "Patchbay is not in front: $(sed 's/^ *//' "$OUT/front.txt")"; fi
 
