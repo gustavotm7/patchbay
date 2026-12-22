@@ -13,7 +13,6 @@ APK="${1:?usage: android-smoke.sh <debug APK> [output folder]}"
 OUT="${2:-android-smoke-out}"
 ADB="${ADB:-adb}"
 PKG=dev.patchbay
-ACTIVITY="$PKG/.MainActivity"
 mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 failures=0
 fail() { echo "FAIL: $*"; failures=$((failures + 1)); }
@@ -30,7 +29,9 @@ fi
 if "$ADB" install "$APK" > "$OUT/install.txt" 2>&1; then pass "installed $(basename "$APK")"
 else fail "install failed: $(tail -1 "$OUT/install.txt")"; echo "android smoke test: 1 check(s) failed"; exit 1; fi
 
-# 2. It starts.
+# 2. It starts, from the activity a home screen would open.
+ACTIVITY="$(sh_ cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "$PKG" | tail -1)"
+if [[ "$ACTIVITY" == "$PKG/"* ]]; then pass "launcher activity: $ACTIVITY"; else fail "no launcher activity found (got '$ACTIVITY')"; ACTIVITY="$PKG/.android.MainActivity"; fi
 "$ADB" logcat -c > /dev/null 2>&1
 sh_ am start -W -n "$ACTIVITY" > "$OUT/start.txt"
 if grep -q "^Status: ok" "$OUT/start.txt"; then pass "started $ACTIVITY ($(grep -E '^(LaunchState|TotalTime):' "$OUT/start.txt" | tr '\n' ' ' | sed 's/ *$//'))"
@@ -58,7 +59,7 @@ pid_after="$(sh_ pidof "$PKG")"
 if [ -n "$pid" ] && [ "$pid" = "$pid_after" ]; then pass "still running after 15 seconds (same process)"
 else fail "the process did not stay up (before: '${pid:-none}', after: '${pid_after:-none}')"; fi
 sh_ dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" | head -1 > "$OUT/front.txt"
-if grep -q "$ACTIVITY" "$OUT/front.txt"; then pass "Patchbay is the app in front"
+if grep -q " $PKG/" "$OUT/front.txt"; then pass "Patchbay is the app in front"
 else fail "Patchbay is not in front: $(sed 's/^ *//' "$OUT/front.txt")"; fi
 
 # 5. Nothing crashed or stopped responding, and the log has no errors.

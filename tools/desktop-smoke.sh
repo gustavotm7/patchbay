@@ -39,13 +39,20 @@ done
 xwininfo -root -tree > "$OUT/windows.txt" 2>&1 || true
 if [ "$window" = 1 ]; then pass "a Patchbay window exists"; else fail "no Patchbay window appeared (see windows.txt)"; fi
 
-# 3. Let it draw and run for a while, then look at it.
+# 3. Let it draw and run for a while, then look at it. The first picture usually comes within seconds; with software rendering on a busy
+#    runner it once took longer than one fixed wait (a blank screenshot, 2026-12-22), so look every 2 seconds for up to 40 and say when it came.
 sleep 12
-import -window root "$OUT/screen.png" 2>> "$OUT/gradle.log" || fail "could not take a screenshot"
-if [ -s "$OUT/screen.png" ]; then
-  spread="$(identify -format '%[fx:standard_deviation*1000]' "$OUT/screen.png" 2>/dev/null | cut -d. -f1)"
-  if [ "${spread:-0}" -ge 5 ]; then pass "the screen shows something (contrast $spread)"; else fail "the screen is blank (contrast ${spread:-0})"; fi
-fi
+spread=0; shown_after=""
+for i in $(seq 0 14); do
+  if import -window root "$OUT/screen.png" 2>> "$OUT/gradle.log" && [ -s "$OUT/screen.png" ]; then
+    spread="$(identify -format '%[fx:standard_deviation*1000]' "$OUT/screen.png" 2>/dev/null | cut -d. -f1)"
+    if [ "${spread:-0}" -ge 5 ]; then shown_after=$((12 + 2 * i)); break; fi
+  fi
+  sleep 2
+done
+if [ -n "$shown_after" ]; then pass "the screen shows something (contrast $spread, ${shown_after} s after the window appeared)"
+elif [ -s "$OUT/screen.png" ]; then fail "the screen is still blank 40 seconds after the window appeared (contrast ${spread:-0})"
+else fail "could not take a screenshot"; fi
 
 # 4. Still alive, and the log has no errors.
 if pgrep -f "dev.patchbay.windows.MainKt" > /dev/null; then pass "the app is still running"; else fail "the app is not running"; fi
