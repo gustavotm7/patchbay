@@ -173,7 +173,11 @@ public class NetGuard {
         NetworkInterface.getNetworkInterfaces().toList()
             .filter { it.isUp && !it.isLoopback }
             .flatMap { it.interfaceAddresses }
-            .mapNotNull { a -> a.broadcast?.hostAddress?.let { a.address.hostAddress to it } }
+            .mapNotNull { a ->
+                val own: String? = a.address?.hostAddress
+                val broadcast: String? = a.broadcast?.hostAddress
+                if (own != null && broadcast != null) own to broadcast else null
+            }
             .filter { (own, broadcast) -> address(own) is PatchbayResult.Ok && address(broadcast) is PatchbayResult.Ok }
     } catch (e: IOException) {
         emptyList()
