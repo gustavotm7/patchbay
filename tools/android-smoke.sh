@@ -1,18 +1,19 @@
 #!/usr/bin/env bash
-# Installs the debug APK on a running emulator, starts it the way a person does and checks that it comes up: Bootstrap finishes and logs
-# "ready" with the Android Keystore protecting the database key, the session log has the agreed name and no errors, on API 37+ Android
-# asks for the local network permission (the script says no), nothing crashes or stops responding, and afterwards the same process is
-# still running with Patchbay in front. Then it uninstalls the app.
+# Installs an APK on a running emulator, starts it the way a person does and checks that it comes up: the first screen offers "Find my devices"
+# (it is only drawn once Bootstrap has finished), tapping that makes Android 17 ask for the local network permission (the script says no),
+# nothing crashes or stops responding, and afterwards the same process is still running with Patchbay in front. With a debug APK it also
+# reads the session log: "ready", the Android Keystore protecting the key, the agreed file name, no errors. Then it uninstalls the app.
 #
-#   tools/android-smoke.sh <debug APK> [output folder]
+#   tools/android-smoke.sh <APK> [output folder]              a debug APK
+#   RELEASE=1 tools/android-smoke.sh <APK> [output folder]    a minified release APK (its log can't be read, so only what is on screen counts)
 #
-# CI runs it on an AOSP system image, which has no Google services, like a phone without Play. It needs a debuggable APK: the session
-# log is in the app's private files and is read with `run-as`. It refuses to run if Patchbay is already installed on the device, so it
-# can't touch real data. The adb to use can be set with ADB (tests use a stand-in).
+# CI runs both on an AOSP system image, which has no Google services, like a phone without Play. It refuses to run if Patchbay is already
+# installed on the device, so it can't touch real data. The adb to use can be set with ADB (tests use a stand-in).
 set -u
-APK="${1:?usage: android-smoke.sh <debug APK> [output folder]}"
+APK="${1:?usage: android-smoke.sh <APK> [output folder]}"
 OUT="${2:-android-smoke-out}"
 ADB="${ADB:-adb}"
+RELEASE="${RELEASE:-0}"
 PKG=dev.patchbay
 mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 failures=0
@@ -38,40 +39,50 @@ sh_ am start -W -n "$ACTIVITY" > "$OUT/start.txt"
 if grep -q "^Status: ok" "$OUT/start.txt"; then pass "started $ACTIVITY ($(grep -E '^(LaunchState|TotalTime):' "$OUT/start.txt" | tr '\n' ' ' | sed 's/ *$//'))"
 else fail "the activity did not start:"; sed 's/^/    /' "$OUT/start.txt" | head -10; fi
 
-# 3. Bootstrap finishes, with the session log named as agreed and the key protected by the OS.
-log_name() { app_ ls files/logs | tr -d '\r' | grep -E '^patchbay_android_[0-9]{8}-[0-9]{6}\.log$' | head -1; }
-read_log() { local n; n="$(log_name)"; [ -n "$n" ] && app_ cat "files/logs/$n" > "$OUT/session.log"; }
-ready=0
-for _ in $(seq 1 120); do
-  if read_log && grep -q " boot *: ready:" "$OUT/session.log"; then ready=1; break; fi
-  sleep 1
-done
-if [ "$ready" = 1 ]; then pass "bootstrap finished: $(grep -h ' boot *: ready:' "$OUT/session.log" | head -1 | sed 's/^[^ ]* *//')"
-else fail "bootstrap did not finish (files/logs holds: $(app_ ls files/logs | tr -d '\r' | tr '\n' ' '))"; fi
-start_line="$(grep -h " boot *: patchbay " "$OUT/session.log" 2>/dev/null | head -1)"
-[ -n "$start_line" ] && echo "INFO: $(sed 's/^[^ ]* *//' <<< "$start_line")"
-if grep -q "keystore=android-keystore" <<< "$start_line" && ! grep -q "NOT OS-protected" <<< "$start_line"; then pass "the database key is wrapped by the Android Keystore"
-else fail "the database key is not wrapped by the Android Keystore"; fi
-
-# 4. On API 37 and later, the first thing on screen is Android asking for the local network ("Nearby devices") permission, without which
-#    Patchbay can't reach anything on the LAN. Answer it the way someone who says no would (Back). Then Patchbay itself must be in front,
-#    and still the same process.
+# 3. The first screen is drawn. Finds a button by its text and taps the middle of it.
+where() { # prints "x y" for the text $1, or nothing
+  sh_ uiautomator dump /sdcard/pb-smoke.xml > /dev/null; sh_ cat /sdcard/pb-smoke.xml > "$OUT/screen.xml"
+  tr '>' '\n' < "$OUT/screen.xml" | grep -F "text=\"$1\"" | head -1 | sed -nE 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/p' | awk '{print int(($1+$3)/2), int(($2+$4)/2)}'
+}
+FIND="Find my devices"
+at=""
+for _ in $(seq 1 30); do at="$(where "$FIND")"; [ -n "$at" ] && break; sleep 2; done
+if [ -n "$at" ]; then pass "the first screen offers \"$FIND\""; else fail "the first screen never offered \"$FIND\" (screen.xml)"; fi
 pid="$(sh_ pidof "$PKG")"
-sleep 15
-sdk="$(sh_ getprop ro.build.version.sdk)"
+
+if [ "$RELEASE" != 1 ]; then
+  log_name() { app_ ls files/logs | tr -d '\r' | grep -E '^patchbay_android_[0-9]{8}-[0-9]{6}\.log$' | head -1; }
+  read_log() { local n; n="$(log_name)"; [ -n "$n" ] && app_ cat "files/logs/$n" > "$OUT/session.log"; }
+  ready=0
+  for _ in $(seq 1 30); do
+    if read_log && grep -q " boot *: ready:" "$OUT/session.log"; then ready=1; break; fi
+    sleep 1
+  done
+  if [ "$ready" = 1 ]; then pass "bootstrap finished: $(grep -h ' boot *: ready:' "$OUT/session.log" | head -1 | sed 's/^[^ ]* *//')"
+  else fail "bootstrap did not finish (files/logs holds: $(app_ ls files/logs | tr -d '\r' | tr '\n' ' '))"; fi
+  start_line="$(grep -h " boot *: patchbay " "$OUT/session.log" 2>/dev/null | head -1)"
+  [ -n "$start_line" ] && echo "INFO: $(sed 's/^[^ ]* *//' <<< "$start_line")"
+  if grep -q "keystore=android-keystore" <<< "$start_line" && ! grep -q "NOT OS-protected" <<< "$start_line"; then pass "the database key is wrapped by the Android Keystore"
+  else fail "the database key is not wrapped by the Android Keystore"; fi
+fi
+
+# 4. Android asks for the local network permission when the person looks for devices, and not before. Say no (Back): Patchbay must still be there.
 front_() { sh_ dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" | head -1; }
-asked=0
-for _ in 1 2 3; do
-  if front_ | grep -qE "permissioncontroller/[^ ]*GrantPermissionsActivity"; then asked=$((asked + 1)); "$ADB" shell input keyevent KEYCODE_BACK; sleep 3
-  else break; fi
-done
-perm="$(sh_ dumpsys package "$PKG" | grep -m1 "android.permission.ACCESS_LOCAL_NETWORK: granted=" | sed 's/^ *//; s/,.*//')"
-if [ "${sdk:-0}" -ge 37 ]; then
-  if [ "$asked" -ge 1 ] && [ "$perm" = "android.permission.ACCESS_LOCAL_NETWORK: granted=false" ]; then pass "API $sdk: Android asked for the local network permission at first start; answered no"
-  else fail "API $sdk: expected Android to ask for the local network permission at first start (asked $asked time(s); ${perm:-not requested})"; fi
-elif [ "$asked" -ge 1 ]; then echo "NOTE: API ${sdk:-?}: Android asked for a permission $asked time(s); answered no"; fi
+asking() { front_ | grep -qE "permissioncontroller/[^ ]*GrantPermissionsActivity"; }
+sdk="$(sh_ getprop ro.build.version.sdk)"
+if asking; then fail "Android asked for a permission before anything was tapped"; "$ADB" shell input keyevent KEYCODE_BACK; sleep 3; fi
+if [ -n "$at" ]; then
+  # shellcheck disable=SC2086
+  "$ADB" shell input tap $at
+  asked=0; for _ in $(seq 1 10); do sleep 1; if asking; then asked=1; break; fi; [ "${sdk:-0}" -lt 37 ] && break; done
+  if [ "$asked" = 1 ]; then "$ADB" shell input keyevent KEYCODE_BACK; sleep 3; fi
+  if [ "${sdk:-0}" -ge 37 ]; then
+    if [ "$asked" = 1 ]; then pass "API $sdk: tapping it asks for the local network permission; answered no"; else fail "API $sdk: tapping it did not ask for the local network permission"; fi
+  elif [ "$asked" = 1 ]; then fail "API ${sdk:-?}: Android asked for a permission this version doesn't have"; fi
+fi
+sleep 10
 pid_after="$(sh_ pidof "$PKG")"
-if [ -n "$pid" ] && [ "$pid" = "$pid_after" ]; then pass "still running after 15 seconds and the answer (same process)"
+if [ -n "$pid" ] && [ "$pid" = "$pid_after" ]; then pass "still running afterwards (same process)"
 else fail "the process did not stay up (before: '${pid:-none}', after: '${pid_after:-none}')"; fi
 front_ > "$OUT/front.txt"
 if grep -q " $PKG/" "$OUT/front.txt"; then pass "Patchbay is the app in front"
@@ -86,13 +97,15 @@ if grep -q "Process: $PKG, PID" "$OUT/logcat-crash.txt" || grep -qE "ANR in $PKG
 else
   pass "no crash or not-responding report in logcat"
 fi
-read_log
-if grep -E "^[0-9TZ:.+-]+ +ERROR " "$OUT/session.log" > "$OUT/errors.txt" 2>/dev/null && [ -s "$OUT/errors.txt" ]; then
-  fail "the log has errors:"; sed 's/^/    /' "$OUT/errors.txt" | head -20
-else
-  pass "no errors in the log"
+if [ "$RELEASE" != 1 ]; then
+  read_log
+  if grep -E "^[0-9TZ:.+-]+ +ERROR " "$OUT/session.log" > "$OUT/errors.txt" 2>/dev/null && [ -s "$OUT/errors.txt" ]; then
+    fail "the log has errors:"; sed 's/^/    /' "$OUT/errors.txt" | head -20
+  else
+    pass "no errors in the log"
+  fi
+  grep -E "^[0-9TZ:.+-]+ +WARN " "$OUT/session.log" 2>/dev/null | head -10 | sed 's/^/NOTE (warning): /'
 fi
-grep -E "^[0-9TZ:.+-]+ +WARN " "$OUT/session.log" 2>/dev/null | head -10 | sed 's/^/NOTE (warning): /'
 
 # 6. Remove it again.
 "$ADB" uninstall "$PKG" > /dev/null 2>&1

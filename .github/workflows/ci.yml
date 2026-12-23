@@ -98,7 +98,7 @@ jobs:
       - name: Build
         env:
           PATCHBAY_DEBUG_KEYSTORE_PASSWORD: ${{ secrets.PATCHBAY_DEBUG_KEYSTORE_PASSWORD }}
-        run: ./gradlew :app-android:assembleDebug :app-android:assembleRelease :app-android:lintRelease
+        run: ./gradlew :app-android:assembleDebug :app-android:assembleRelease :app-android:bundleRelease :app-android:lintRelease
       - name: Verify APK permissions are exactly the allowlist
         run: |
           set -euo pipefail
@@ -114,11 +114,12 @@ jobs:
           path: |
             app-android/build/outputs/apk/debug/*.apk
             app-android/build/outputs/apk/release/*.apk
+            app-android/build/outputs/bundle/release/*.aab
             app-android/build/outputs/mapping/release/mapping.txt
             app-android/build/reports/lint-results-release.html
           retention-days: 90
 
-  # Installs the debug APK the android job built on an emulator, starts it and checks that it comes up (tools/android-smoke.sh). The system
+  # Installs the debug and the minified release APK on an emulator, starts each and checks that it comes up (tools/android-smoke.sh). The system
   # image is AOSP ("default"), which has no Google services, like a phone without Play. The runner downloads the emulator and the image
   # from Google; the app itself only sees the emulator's private network.
   android-start:
@@ -132,11 +133,16 @@ jobs:
         with:
           name: patchbay-android
           path: apk
-      - name: Find the debug APK
+      # The release APK is unsigned in CI (docs/RELEASE.md). To start it here it gets a throwaway key that lives and dies with this runner.
+      - name: Find the APKs, sign the release one with a throwaway key
         run: |
-          apk="$(find apk -name '*-debug.apk' | head -1)"
-          if [ -z "$apk" ]; then echo "No debug APK in the artifact:"; find apk; exit 1; fi
-          echo "PATCHBAY_APK=$apk" >> "$GITHUB_ENV"
+          set -euo pipefail
+          debug="$(find apk -name '*-debug.apk' | head -1)"; release="$(find apk -name '*-release-unsigned.apk' | head -1)"
+          if [ -z "$debug" ] || [ -z "$release" ]; then echo "Missing an APK in the artifact:"; find apk; exit 1; fi
+          keytool -genkeypair -keystore "$RUNNER_TEMP/throwaway.jks" -storepass throwaway -alias t -keyalg RSA -keysize 2048 -validity 2 -dname CN=throwaway
+          "$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)apksigner" sign --ks "$RUNNER_TEMP/throwaway.jks" --ks-pass pass:throwaway --out "$RUNNER_TEMP/patchbay-release.apk" "$release"
+          echo "PATCHBAY_APK=$debug" >> "$GITHUB_ENV"
+          echo "PATCHBAY_RELEASE_APK=$RUNNER_TEMP/patchbay-release.apk" >> "$GITHUB_ENV"
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -148,7 +154,9 @@ jobs:
           api-level: "37.0"
           target: default
           arch: x86_64
-          script: tools/android-smoke.sh "$PATCHBAY_APK" android-smoke-out
+          script: |
+            tools/android-smoke.sh "$PATCHBAY_APK" android-smoke-out/debug
+            RELEASE=1 tools/android-smoke.sh "$PATCHBAY_RELEASE_APK" android-smoke-out/release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
