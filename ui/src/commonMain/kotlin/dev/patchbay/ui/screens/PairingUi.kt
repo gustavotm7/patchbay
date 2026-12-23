@@ -37,6 +37,7 @@ import dev.patchbay.ui.designsystem.PText
 import dev.patchbay.ui.designsystem.PToggle
 import dev.patchbay.ui.designsystem.Patchbay
 import dev.patchbay.ui.designsystem.Readout
+import dev.patchbay.ui.designsystem.SecretOnScreen
 import dev.patchbay.ui.designsystem.Space
 import dev.patchbay.ui.designsystem.Tone
 import dev.patchbay.ui.designsystem.VSpace
@@ -149,6 +150,7 @@ internal fun PairingSheet(state: PairingDialogState) {
 internal fun PairingSteps(state: PairingDialogState) {
     val c = Patchbay.colors
     val step = state.step ?: return
+    SecretOnScreen()
     Column {
         Legend("Pairing")
         VSpace(Space.s)

@@ -56,6 +56,7 @@ fun PField(
     secret: Boolean = false,
     display: VisualTransformation = VisualTransformation.None,
 ) {
+    if (secret) SecretOnScreen()
     val c = Patchbay.colors
     Column(modifier) {
         PText(label, Patchbay.type.bodyStrong)

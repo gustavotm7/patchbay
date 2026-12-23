@@ -144,7 +144,7 @@ class ScreenshotTest {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) { content() }
     }
 
-    private fun AppSettings.phone() = AppSettings(appearance, onAppearance, onLockNow, "android-keystore", "On this phone", portable = false, version = version, onAddWidget = {}, onAddTile = {}, onShare = {})
+    private fun AppSettings.phone() = AppSettings(appearance, onAppearance, onLockNow, "android-keystore", "On this phone", portable = false, version = version, onAddWidget = {}, onAddTile = {}, onShare = {}, allowScreenshots = false, onAllowScreenshots = {})
 
     private fun shot(name: String, size: Size, palette: PatchbayColors, ff: FormFactor, fontScale: Float = 1f, content: @Composable () -> Unit) {
         val scene = ImageComposeScene(

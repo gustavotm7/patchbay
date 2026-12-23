@@ -3,6 +3,10 @@
 package dev.patchbay.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
@@ -12,12 +16,15 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runComposeUiTest
 import dev.patchbay.core.lock.AppLock
 import dev.patchbay.core.lock.LockAfter
 import dev.patchbay.simulators.DemoHome
+import dev.patchbay.ui.designsystem.LocalSecrets
 import dev.patchbay.ui.designsystem.PText
 import dev.patchbay.ui.designsystem.Patchbay
+import dev.patchbay.ui.designsystem.Secrets
 import dev.patchbay.ui.screens.AppSettings
 import dev.patchbay.ui.screens.Appearance
 import dev.patchbay.ui.screens.LockController
@@ -26,6 +33,7 @@ import dev.patchbay.ui.screens.SensitiveGate
 import dev.patchbay.ui.screens.SettingsScreen
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -198,5 +206,36 @@ class LockBehaviourTest {
         onNodeWithText("After 1 hour").performClick()
         waitForIdle()
         assertEquals(LockAfter.ONE_HOUR, lock.choiceFlow.value)
+    }
+
+    @Test
+    fun screenshotsAreAChoiceAndCodesAlwaysCountAsSecret(): Unit = runComposeUiTest {
+        var allowed by mutableStateOf(false)
+        val secrets = Secrets()
+        show {
+            CompositionLocalProvider(LocalSecrets provides secrets) {
+                SettingsScreen(
+                    AppSettings(Appearance.SYSTEM, {}, null, "k", "here", portable = false, version = "0.1.0", allowScreenshots = allowed, onAllowScreenshots = { allowed = it }),
+                    FakeLiveHome(DemoHome.home()),
+                )
+            }
+        }
+        onNodeWithText("Blocked").assertExists()
+        onNodeWithText("Screenshots").performClick()
+        waitForIdle()
+        onNodeWithText("Allow screenshots").performClick()
+        waitForIdle()
+        assertTrue(allowed)
+        assertFalse(secrets.onScreen)
+
+        onNodeWithText("Settings").performClick()
+        waitForIdle()
+        onNodeWithText("Allowed, except codes and cameras").assertExists()
+        onNodeWithText("Backup").performScrollTo().performClick()
+        waitForIdle()
+        assertTrue(secrets.onScreen, "the passphrase field is on screen")
+        onNodeWithText("Settings").performClick()
+        waitForIdle()
+        assertFalse(secrets.onScreen)
     }
 }

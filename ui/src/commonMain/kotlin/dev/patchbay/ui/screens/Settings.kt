@@ -92,6 +92,9 @@ class AppSettings(
     /** Android: asks to put the widget on the home screen, or the tile in Quick Settings. Null where there is no such thing. */
     val onAddWidget: (() -> Unit)? = null,
     val onAddTile: (() -> Unit)? = null,
+    /** Android: whether screenshots are allowed outside codes and cameras (ADR 0022). Null where they can't be blocked. */
+    val allowScreenshots: Boolean? = null,
+    val onAllowScreenshots: ((Boolean) -> Unit)? = null,
     /** Windows only: keep running in the system tray when the window is closed. Null where there is no tray. */
     val trayMode: Boolean? = null,
     val onTrayMode: ((Boolean) -> Unit)? = null,
@@ -102,7 +105,7 @@ class AppSettings(
 
 /** The sections of Settings, in the order people reach for them. */
 enum class SettingsPage(val label: String) {
-    APPEARANCE("Appearance"), LOCK("App lock"), SHORTCUTS("Widget and quick tile"), ALERTS("Background and alerts"), LOCATION("Home location"),
+    APPEARANCE("Appearance"), LOCK("App lock"), SCREENSHOTS("Screenshots"), SHORTCUTS("Widget and quick tile"), ALERTS("Background and alerts"), LOCATION("Home location"),
     ACTIVITY("Activity"), NETWORK("Network and privacy"), BACKUP("Backup"), HELP("Something not working?"), DEMO("Demo home"), ABOUT("About Patchbay"),
 }
 
@@ -118,6 +121,7 @@ fun SettingsScreen(s: AppSettings, live: LiveHome, modifier: Modifier = Modifier
     val pages = SettingsPage.entries.filter {
         it !in elsewhere && when (it) {
             SettingsPage.LOCK -> lock != null
+            SettingsPage.SCREENSHOTS -> s.allowScreenshots != null
             SettingsPage.SHORTCUTS -> s.onAddWidget != null
             SettingsPage.DEMO -> onOpenDemo != null
             else -> true
@@ -146,6 +150,7 @@ fun SettingsScreen(s: AppSettings, live: LiveHome, modifier: Modifier = Modifier
                     when (p) {
                         SettingsPage.APPEARANCE -> AppearancePanel(s)
                         SettingsPage.LOCK -> LockPanel(s, lock!!)
+                        SettingsPage.SCREENSHOTS -> ScreenshotsPanel(s)
                         SettingsPage.SHORTCUTS -> ShortcutsPanel(s, live)
                         SettingsPage.ALERTS -> { BackgroundPanel(s); QuietHoursPanel(live) }
                         SettingsPage.LOCATION -> HomeLocationPanel(live)
@@ -183,6 +188,7 @@ private fun SettingsRow(label: String, now: String?, onClick: () -> Unit) {
 private fun settingNow(p: SettingsPage, s: AppSettings, live: LiveHome, lock: LockController?): String? = when (p) {
     SettingsPage.APPEARANCE -> s.appearance.label
     SettingsPage.LOCK -> lock?.choice?.collectAsState()?.value?.label
+    SettingsPage.SCREENSHOTS -> if (s.allowScreenshots == true) "Allowed, except codes and cameras" else "Blocked"
     SettingsPage.SHORTCUTS -> live.shortcuts.collectAsState().value.joinToString(", ") { it.label }.ifEmpty { "Scenes and lights without opening the app" }
     SettingsPage.ALERTS -> listOf(if (s.trayMode == true) "On in the background" else "Only while open", live.quietHours.collectAsState().value?.let { "quiet ${it.text().replace("-", " to ")}" }).filterNotNull().joinToString(", ")
     SettingsPage.LOCATION -> live.location.collectAsState().value?.let { it.label ?: "Set" } ?: "For sunrise and sunset"
@@ -214,6 +220,16 @@ private fun LockPanel(s: AppSettings, lock: LockController) = Panel(Modifier.fil
         Patchbay.type.caption, Patchbay.colors.textSecondary,
     )
     s.onLockNow?.let { VSpace(Space.l); PButton("Lock now", it) }
+}
+
+@Composable
+private fun ScreenshotsPanel(s: AppSettings) = Panel(Modifier.fillMaxWidth()) {
+    PToggle("Allow screenshots", s.allowScreenshots == true, { s.onAllowScreenshots?.invoke(it) })
+    VSpace(Space.s)
+    PText(
+        "Codes, passwords, pairing and cameras are always blocked. While this is on, an app that records your screen can see the rest, such as your rooms, your devices and their addresses. Turn it off again when you're done.",
+        Patchbay.type.caption, Patchbay.colors.textSecondary,
+    )
 }
 
 /** Up to four things for the widget; the first one is also what the Quick Settings tile does. */

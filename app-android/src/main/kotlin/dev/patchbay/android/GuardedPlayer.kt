@@ -1,5 +1,6 @@
 package dev.patchbay.android
 
+import android.view.SurfaceView
 import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -42,7 +43,7 @@ class GuardedPlayer(private val netGuard: NetGuard) : CameraPlayer {
         }
         DisposableEffect(player) { onDispose { player.release() } }
         AndroidView(
-            factory = { PlayerView(it).apply { useController = false } },
+            factory = { PlayerView(it).apply { useController = false; (videoSurfaceView as? SurfaceView)?.setSecure(true) } },
             update = { it.player = player },
             modifier = modifier,
         )

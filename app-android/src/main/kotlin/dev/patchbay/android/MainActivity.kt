@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,9 +39,11 @@ import androidx.fragment.app.FragmentActivity
 import dev.patchbay.core.BuildInfo
 import dev.patchbay.simulators.DemoLiveHome
 import dev.patchbay.ui.designsystem.FormFactor
+import dev.patchbay.ui.designsystem.LocalSecrets
 import dev.patchbay.ui.designsystem.Patchbay
 import dev.patchbay.ui.designsystem.PatchbayTheme
 import dev.patchbay.ui.designsystem.PatchbayTypefaces
+import dev.patchbay.ui.designsystem.Secrets
 import dev.patchbay.ui.screens.AppSettings
 import dev.patchbay.ui.screens.Appearance
 import dev.patchbay.ui.screens.LocalBackHandler
@@ -75,9 +78,11 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
-        // The whole app shows home layout, presence and (later) pairing codes: keep it out of
-        // screenshots and the recents thumbnail. A per-screen opt-out may come with app lock (Phase 1).
+        // Blocked from the first frame; the owner may allow screenshots later on, but never of codes and cameras (ADR 0022).
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+
+        // The recents thumbnail stays blank whatever that choice is.
+        if (Build.VERSION.SDK_INT >= 33) setRecentsScreenshotEnabled(false)
 
         val app = application as PatchbayApplication
         if (app.services.store.setting(WatchService.SETTING) == "true") WatchService.start(this)
@@ -88,6 +93,13 @@ class MainActivity : FragmentActivity() {
         setContent {
             var appearance by remember { mutableStateOf(Appearance.fromName(app.services.store.setting("ui.appearance"))) }
             var watching by remember { mutableStateOf(app.services.store.setting(WatchService.SETTING) == "true") }
+            var screenshots by remember { mutableStateOf(app.services.store.setting(SCREENSHOTS) == "true") }
+            val secrets = remember { Secrets() }
+            val secure = !screenshots || secrets.onScreen
+            DisposableEffect(secure) {
+                if (secure) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE) else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                onDispose { }
+            }
             val settings = AppSettings(
                 appearance = appearance,
                 trayMode = watching,
@@ -105,6 +117,8 @@ class MainActivity : FragmentActivity() {
                 portable = false,
                 dataNote = "Uninstalling Patchbay deletes all of it. Make a backup first if you want to keep it.",
                 onShare = ::share,
+                allowScreenshots = screenshots,
+                onAllowScreenshots = { screenshots = it; app.services.store.putSetting(SCREENSHOTS, it.toString()) },
                 onAddWidget = ::addWidget,
                 onAddTile = if (Build.VERSION.SDK_INT >= 33) ::addTile else null,
                 version = BuildInfo.LABEL,
@@ -120,6 +134,7 @@ class MainActivity : FragmentActivity() {
                 Box(Modifier.fillMaxSize().background(Patchbay.colors.background).windowInsetsPadding(WindowInsets.safeDrawing)) {
                     CompositionLocalProvider(
                         LocalCameraPlayer provides cameraPlayer,
+                        LocalSecrets provides secrets,
                         LocalLanAccess provides homeNetwork.access,
                         LocalBackHandler provides { enabled, onBack -> BackHandler(enabled, onBack) },
                     ) {
@@ -185,6 +200,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private companion object {
+        const val SCREENSHOTS = "ui.screenshots"
         const val PERMISSION_NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS"
     }
 

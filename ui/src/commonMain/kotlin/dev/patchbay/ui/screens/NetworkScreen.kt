@@ -60,7 +60,7 @@ fun NetworkScreen(live: LiveHome, modifier: Modifier = Modifier) {
         ExposurePanel(live)
         VSpace(Space.m)
         PText(
-            "Works with Govee lights, TP-Link Kasa plugs, Tuya bulbs, eufy and other RTSP cameras, LG TVs, Chromecast and Google TV, ecobee thermostats and Bambu Lab printers.",
+            "Works with Govee lights, TP-Link Kasa plugs, Tuya lights (Lepro LampUX, Smart Life), eufy and other RTSP cameras, LG TVs, Chromecast and Google TV, ecobee thermostats and Bambu Lab printers.",
             Patchbay.type.caption, c.textTertiary,
         )
     }

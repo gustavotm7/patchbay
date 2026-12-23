@@ -22,6 +22,7 @@ import dev.patchbay.ui.designsystem.Legend
 import dev.patchbay.ui.designsystem.PButton
 import dev.patchbay.ui.designsystem.PText
 import dev.patchbay.ui.designsystem.Patchbay
+import dev.patchbay.ui.designsystem.SecretOnScreen
 import dev.patchbay.ui.designsystem.Space
 import dev.patchbay.ui.designsystem.Tone
 import dev.patchbay.ui.designsystem.VSpace
@@ -38,6 +39,7 @@ fun CameraPanel(
     onWatch: suspend () -> PatchbayResult<StreamLease>,
     modifier: Modifier = Modifier,
 ) {
+    SecretOnScreen()
     val c = Patchbay.colors
     val s = live.snapshot
     val player = LocalCameraPlayer.current

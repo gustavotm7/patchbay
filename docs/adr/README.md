@@ -38,3 +38,4 @@ Status: Proposed · Date: YYYY-MM-DD
 | [0019](0019-review-fixes-2026-12.md) | Fixes from the 2026-12-07 review: cold-cache builds, build identity, ffmpeg beside the app, Cast device authentication, compiled-code check | Accepted (Cast part Proposed) |
 | [0020](0020-first-use-on-android.md) | First use on Android: the network permission is asked for when it is needed, pairing over the screen, one shared set of UI pieces | Accepted |
 | [0021](0021-lock-choice-and-shortcuts.md) | The owner chooses when the lock asks again; a widget and a Quick Settings tile run up to four chosen shortcuts | Accepted |
+| [0022](0022-screenshots-and-tuya-discovery.md) | Screenshots are the owner's choice, never of codes and cameras; Tuya devices are found by their broadcasts | Accepted |
