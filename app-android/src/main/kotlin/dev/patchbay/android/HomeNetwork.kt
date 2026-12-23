@@ -27,7 +27,7 @@ import dev.patchbay.ui.screens.LanStatus
  * location access).
  */
 class HomeNetwork(private val activity: ComponentActivity) {
-    private var granted by mutableStateOf(hasPermission())
+    private var granted by mutableStateOf(Build.VERSION.SDK_INT < 37) // read for real in start(): the activity has no context yet while it is constructed
     private var onLan by mutableStateOf(true) // assume yes until Android has had a moment to say otherwise
     private val networks = mutableSetOf<Network>()
     private val main = Handler(Looper.getMainLooper())
