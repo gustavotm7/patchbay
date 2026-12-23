@@ -20,7 +20,7 @@ Govee lights answer on UDP port **4002**, which Windows Firewall blocks by defau
 1. Search again with the device switched on, and the phone or PC on the same Wi-Fi (not a guest network, no VPN).
 2. **Home → Missing a device?** names every kind that wasn't found and what it needs.
 3. Govee lights and LG TVs can be added by their IP address there (your router's device list shows it). That works where a router doesn't pass searches on.
-4. Cameras and Tuya bulbs never announce themselves and are always added by address.
+4. Cameras never announce themselves and are always added by address.
 
 ## A Kasa plug is missing
 
@@ -30,6 +30,12 @@ Use **Home → Missing a device? → Add by address → TP-Link Kasa plug** with
 
 That's normal: tap it. The TV asks you to confirm a fingerprint and then to accept a prompt on the TV with its remote. The printer asks you to confirm a fingerprint and then for its 8-character access code (printer screen → Settings → LAN Only Mode). Cancelling is fine and leaves nothing behind.
 
-## Cameras and Tuya bulbs never appear in a scan
+## Cameras never appear in a scan
 
-They don't announce themselves. Use **Add by address** (Home → Missing a device?). For Tuya bulbs see `docs/TUYA_KEYS.md`.
+They don't announce themselves. Use **Add by address** (Home → Missing a device?).
+
+## Lepro or other Tuya lights are missing
+
+- Lights set up in the **LampUX**, **Smart Life** or **Tuya** app appear as "Tuya device" and then need their local key (`docs/TUYA_KEYS.md`). Switch them on at the wall first.
+- Lights set up in the newer **Lepro** app only listen to Lepro's cloud, so Patchbay can't control them.
+- On Windows the firewall must let them in, as for Govee above, on UDP ports **6666, 6667 and 7000**. Adding by address works without that.

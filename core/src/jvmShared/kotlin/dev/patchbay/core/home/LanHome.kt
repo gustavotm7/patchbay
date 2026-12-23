@@ -316,7 +316,14 @@ public class LanHome(
         adapter.restore(device, found.address, pairing)
         pairings[device] = pairing
         pendingPairing.remove(device)
-        _devices.update { list -> list.map { if (it.device.id == device) it.copy(needsPairing = false) else it } }
+        val learned = adapter.learned(device)
+        _devices.update { list ->
+            list.map {
+                if (it.device.id != device) it
+                else it.copy(needsPairing = false, device = if (learned == null) it.device else it.device.copy(kind = learned.first, model = learned.second, capabilities = adapter.capabilities(device)))
+            }
+        }
+        if (learned != null) live?.devices()?.firstOrNull { it.id == device }?.let { live.saveDevice(it.copy(kind = learned.first, model = learned.second), clock()) }
         log?.info("home", "paired ${found.displayName ?: found.model ?: "device"} (key pinned)")
         startObserving(adapter, device)
         return PatchbayResult.Ok(Unit)
@@ -473,6 +480,8 @@ public class LanHome(
             track(adapter, device, found.address, observe = !unpaired)
             log?.info("home", "found ${device.name} at ${found.address}" + if (unpaired) " (needs pairing)" else "")
         } else if (existing.address != found.address) {
+            // Not paired yet: pair with it where it is now, keeping what the owner chose when adding it.
+            pendingPairing.computeIfPresent(id) { _, waiting -> waiting.copy(address = found.address, port = found.port) }
             _devices.update { list -> list.map { if (it.device.id == id) it.copy(address = found.address) else it } }
             // The device moved (a DHCP change, a router reboot): tell its adapter, or it keeps knocking on the old address. The pairing
             // and pinned key travel with it; an unpaired device that needs pairing has nothing to re-register yet.

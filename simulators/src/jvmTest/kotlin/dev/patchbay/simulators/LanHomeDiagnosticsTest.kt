@@ -47,17 +47,17 @@ class LanHomeDiagnosticsTest {
         )
         lamp.replyPort = (govee.start() as PatchbayResult.Ok).value
         val bulb = TuyaSimulator("127.0.0.160", devId, key)
-        val tuya = TuyaLocalAdapter(guard, TuyaLocalAdapter.Config(port = bulb.port, ioTimeoutMs = 800, pollIntervalMs = 100, maxBackoffMs = 400))
+        val tuya = TuyaLocalAdapter(guard, TuyaLocalAdapter.Config(port = bulb.port, ioTimeoutMs = 800, pollIntervalMs = 100, maxBackoffMs = 400, scanWindowMs = 300, listenPorts = listOf(0), askTargets = emptyList(), bindLoopbackOnly = true))
         val home = LanHome(guard, listOf(govee, tuya), scope, log, InMemoryHomeStore())
         try {
             home.scan()
             val tuyaId = (home.addManually(TuyaLocalAdapter.ID, "127.0.0.160", devId, "Bulb (standard)") as PatchbayResult.Ok).value
             assertTrue(home.pair(tuyaId, KeyPrompt(key)) is PatchbayResult.Ok)
-            assertTrue(home.rename(tuyaId, "Gustavo private bedroom lamp") is PatchbayResult.Ok)
+            assertTrue(home.rename(tuyaId, "Alex private bedroom lamp") is PatchbayResult.Ok)
             withTimeout(10_000) {
                 while (home.devices.value.size != 2 || home.devices.value.any { it.snapshot?.reachability != Reachability.ONLINE || it.snapshot?.states.isNullOrEmpty() }) delay(50)
             }
-            log.info("test", "pairing used access_code=12345678 and the key $key for Gustavo private bedroom lamp at 127.0.0.160")
+            log.info("test", "pairing used access_code=12345678 and the key $key for Alex private bedroom lamp at 127.0.0.160")
 
             val text = home.diagnosticsReport(listOf("Patchbay test build"))
 
@@ -65,7 +65,7 @@ class LanHomeDiagnosticsTest {
                 assertTrue(part in text, "missing: $part\n$text")
             }
             assertTrue("Govee lights (govee-lan): 1 added; found in the last scan: 1\n" in text, text)
-            assertTrue("Tuya bulbs (tuya-local): 1 added\n" in text, text)
+            assertTrue("Tuya lights (Lepro and others) (tuya-local): 1 added; found in the last scan: 0" in text, text)
             assertTrue("Renamed" in text && "was " !in text.substringAfter("== Recent activity"), text)
             assertTrue("model H6076; Wi-Fi firmware " in text, text)
             assertTrue("data points in the last reading (type only): 20=bool" in text, text)
@@ -75,7 +75,7 @@ class LanHomeDiagnosticsTest {
             assertTrue("kinds of reading: PowerState" in text, text)
             assertTrue("NetGuard: allowed " in text && "refused 0" in text, text)
 
-            for (secret in listOf(key, devId, "12345678", "Gustavo", "127.0.0.160", "127.0.0.159", "1F:80:C5:32:32:36", "1F80C5323236724E", "bedroom")) {
+            for (secret in listOf(key, devId, "12345678", "Alex", "127.0.0.160", "127.0.0.159", "1F:80:C5:32:32:36", "1F80C5323236724E", "bedroom")) {
                 assertFalse(secret in text, "the report contains '$secret':\n$text")
             }
             assertTrue(text.length <= 30_100)

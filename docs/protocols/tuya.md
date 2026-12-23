@@ -1,6 +1,6 @@
 # Tuya-based devices (Lepro LampUX bulbs, Lefant robot vacuum — to be confirmed)
 
-Status: 2026-11-17. ADR 0007 **accepted**. **Bulb adapter built** (`core/.../adapter/tuya/`): protocols **3.3, 3.4 and 3.5** (ADR 0015), added by address,
+Status: 2026-11-17. ADR 0007 **accepted**. **Bulb adapter built** (`core/.../adapter/tuya/`): protocols **3.3, 3.4 and 3.5** (ADR 0015), found by their broadcasts (ADR 0022) or added by address,
 user-supplied local key (`docs/TUYA_KEYS.md`), two allowlisted layouts ("standard" data points 20 to 24, "older" 1 to 5). **Not built:**
 the **vacuum's controls**: its data points differ per model, so it needs the model number and its data-point list (from the tinytuya
 wizard) before any command is allowed. The Kelvin range (2700 to 6500) is an assumption to calibrate on the real bulb.

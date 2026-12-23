@@ -40,3 +40,13 @@ print("SESSION_35", h(AESCipher(key).encrypt(xor, use_base64=False, pad=False, i
 # Negotiation messages: step 3 payload and the HMAC the device returns in step 2.
 print("HMAC_LOCAL_NONCE", h(hmac.new(key, local_nonce, hashlib.sha256).digest()))
 print("HMAC_REMOTE_NONCE", h(hmac.new(key, remote_nonce, hashlib.sha256).digest()))
+
+# UDP announcements (ports 6666, 6667 and 7000): sealed with a key every Tuya app knows, so they are readable, not secret.
+from tinytuya.core.udp_helper import udpkey, decrypt_udp
+ann = b'{"ip":"192.168.1.50","gwId":"bf1234567890abcdef12","active":2,"ablilty":0,"encrypt":true,"productKey":"keyabcdefgh12345","version":"3.3"}'
+enc33 = AESCipher(udpkey).encrypt(ann, False)
+f33 = pack_message(TuyaMessage(0, 0x13, None, struct.pack(">I", 0) + enc33, 0, True, H.PREFIX_55AA_VALUE, None))
+f35 = pack_message(TuyaMessage(0, 0x13, 0, ann.replace(b'"3.3"', b'"3.5"'), 0, True, H.PREFIX_6699_VALUE, iv), hmac_key=udpkey)
+assert decrypt_udp(f33).encode() == ann and decrypt_udp(f35).encode().endswith(b'"3.5"}')
+print("UDP_33", h(f33)); print("UDP_35", h(f35))
+print("UDP_ASK", h(pack_message(TuyaMessage(0, 0x25, None, b'{"from":"app","ip":"192.168.1.20"}', 0, True, H.PREFIX_6699_VALUE, iv), hmac_key=udpkey)))

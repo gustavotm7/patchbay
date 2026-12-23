@@ -481,6 +481,8 @@ The first search on a real phone found the printer, the Google speakers and the 
 | FD1.2 | Turn on LAN Control for a Govee light, then **Scan** | The light appears |
 | FD1.3 | **Missing a device?** | Names each kind that wasn't found |
 | FD1.4 | Add a Govee light or an LG TV by its IP address | It appears as a tile; a later scan doesn't add it twice |
+| FD1.6 | Lepro lights set up in the LampUX, Smart Life or Tuya app: **Scan** | Each appears as "Tuya device" within about 8 seconds; with its local key it becomes a light. Lights from the newer Lepro app don't appear |
+| FD1.7 | Settings → Screenshots → allow; take one of Home, one with a pairing sheet open, one of a camera page | Home is visible; the other two are blocked or black |
 | FD1.5 | If something is still missing: Settings → Something not working? → share the report | The report says how many scans were sent and answered |
 
 ## Algorithm self-check (X1)

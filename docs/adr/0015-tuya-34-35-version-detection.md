@@ -42,5 +42,5 @@ checked against the simulator only: tinytuya documents them but there is no inde
 ## Alternatives considered
 
 - Asking the owner for the version: most owners would not know it.
-- Reading the version from Tuya's UDP announcements (6666/6667, and 7000 for 3.5): needs listening sockets and broadcast handling for a one-time step. Left out for now.
+- Reading the version from Tuya's UDP announcements (6666/6667, and 7000 for 3.5): needs listening sockets and broadcast handling for a one-time step. Left out for now. *(Devices are now found that way, ADR 0022; the version is still settled by trying.)*
 - A third-party Tuya library: a large dependency with its own network behaviour (invariant 2); the protocol is small.

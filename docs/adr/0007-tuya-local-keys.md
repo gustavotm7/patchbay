@@ -16,7 +16,7 @@ talking to vendor clouds; the key is, however, a one-time fact the owner can loo
 - Device profiles are **explicit allowlists** of data points per model, shipped in the app. Unknown data points are ignored, never written.
 - Scope for vacuums: start/pause/return-to-dock and read-only battery and status. No remote driving, no map, no camera or audio, no firmware.
 - Bulbs: Power, Brightness, Colour temperature and RGB only.
-- The adapter is off by default and only appears once the user adds a device.
+- The adapter is off by default and only appears once the user adds a device. *(Replaced by ADR 0022: a search also hears devices announce themselves.)*
 
 ## Consequences
 

@@ -68,7 +68,6 @@ class TuyaContractTest {
         assertIs<PatchbayError.InvalidArgument>(adapter.manualDevice("127.0.0.50", devId, null).errorOrNull())
         assertIs<PatchbayError.NetGuardDenied>(adapter.manualDevice("8.8.8.8", devId, "Bulb (standard)").errorOrNull())
         assertTrue(adapter.manualDevice("bulb.local", devId, "Bulb (standard)") is PatchbayResult.Err)
-        assertEquals(0, runBlocking { adapter.discover().toList().size })
     }
 
     @Test

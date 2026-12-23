@@ -8,14 +8,17 @@ import dev.patchbay.core.adapter.ManualAdd
 import dev.patchbay.core.adapter.Pairing
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.RecentProblems
+import dev.patchbay.core.discovery.Asking
 import dev.patchbay.core.model.AdapterId
 import dev.patchbay.core.model.Capability
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.ControlPath
 import dev.patchbay.core.model.DeviceId
+import dev.patchbay.core.model.DeviceKind
 import dev.patchbay.core.model.DeviceSnapshot
 import dev.patchbay.core.model.EpochMillis
 import dev.patchbay.core.model.Reachability
+import dev.patchbay.core.net.GuardedUdp
 import dev.patchbay.core.net.LanAddress
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.result.PatchbayError
@@ -30,9 +33,10 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -43,8 +47,8 @@ import kotlinx.serialization.json.longOrNull
 
 /**
  * Tuya-platform bulbs on the local protocol, versions 3.3, 3.4 and 3.5 (ADR 0007, docs/protocols/tuya.md). Patchbay never
- * contacts Tuya: the owner enters the device's LAN address, device ID and local key once (the key can only be fetched from
- * Tuya's cloud, by the owner, outside this app). Devices are added by address; there is no discovery. Which protocol
+ * contacts Tuya: the owner enters the local key once (it can only be fetched from Tuya's cloud, by the owner, outside this app).
+ * Devices are found by what they broadcast on the LAN ([TuyaAnnouncement]), or added by address and device ID. Which protocol
  * version a device speaks depends on its firmware, so pairing tries each in turn and remembers the one that worked.
  *
  * Only the data points in a [TuyaBulbProfile] are ever written or read. The local key is the pairing secret
@@ -61,11 +65,19 @@ public class TuyaLocalAdapter(
         val ioTimeoutMs: Int = 3_000,
         val pollIntervalMs: Long = 6_000,
         val maxBackoffMs: Long = 60_000,
+        /** Devices announce themselves about every five seconds. */
+        val scanWindowMs: Long = 8_000,
+        val listenPorts: List<Int> = TuyaAnnouncement.LISTEN_PORTS,
+        val askPort: Int = TuyaAnnouncement.ASK_PORT,
+        /** Own address and where to ask. Null: every network this machine is on. */
+        val askTargets: List<Pair<String, String>>? = null,
+        val bindLoopbackOnly: Boolean = false,
     )
 
     override val id: AdapterId = ID
-    override val systemName: String = "Tuya bulbs"
-    override val discoverable: Boolean = false
+    override val systemName: String = "Tuya lights (Lepro and others)"
+    override val discoveryNote: String =
+        "Finds lights that were set up in the LampUX, Smart Life or Tuya app; each one then needs its local key. Newer Lepro lights that use the “Lepro” app only listen to Lepro's cloud, so Patchbay can't control them."
     override val requiresPairing: Boolean = true
     override val manualAdd: ManualAdd = ManualAdd(
         ID, "Tuya bulb (Lepro and others)", "Device ID (20–24 letters and numbers)", TuyaProfiles.ALL.map { it.label },
@@ -93,6 +105,8 @@ public class TuyaLocalAdapter(
         private set
 
     private val problems = RecentProblems()
+    private val announcements = AtomicInteger()
+    private val announcedVersion = ConcurrentHashMap<DeviceId, String>()
     private val dpShapes = ConcurrentHashMap<DeviceId, String>()
 
     private fun rejected(why: String) {
@@ -119,12 +133,57 @@ public class TuyaLocalAdapter(
             "device type: ${k?.profile?.id ?: "unknown"}; local key stored: ${k?.localKey != null}; protocol spoken: ${k?.version?.label ?: "unknown"}; " +
                 "query style: ${if (k?.device22 == true) "by data point number (a \"device22\" device)" else "normal"}",
         )
+        announcedVersion[device]?.let { add("announces protocol $it") }
         dpShapes[device]?.let { add("data points in the last reading (type only): $it") }
     }
 
-    override fun adapterDiagnostics(): List<String> = listOf("frames rejected as out of spec: $rejectedMessages") + problems.list().map { "problem: $it" }
+    override fun adapterDiagnostics(): List<String> = listOf("announcements heard: ${announcements.get()}; frames rejected as out of spec: $rejectedMessages") + problems.list().map { "problem: $it" }
 
-    override fun discover(): Flow<DiscoveredDevice> = emptyFlow() // by address only (Tuya's UDP announcements are not used)
+    override fun discover(): Flow<DiscoveredDevice> = channelFlow {
+        val sockets = config.listenPorts.mapNotNull { port ->
+            when (val r = netGuard.openUdp(port, config.bindLoopbackOnly)) {
+                is PatchbayResult.Ok -> r.value
+                is PatchbayResult.Err -> { problems.add("could not listen for announcements on port $port"); null }
+            }
+        }
+        val seen = ConcurrentHashMap.newKeySet<String>()
+        val deadline = System.nanoTime() + config.scanWindowMs * 1_000_000
+        // Answers come to a fixed port, so the question can leave from any of these.
+        val asking = sockets.lastOrNull()?.let { s -> launch { Asking.repeatedly { ask(s) } } }
+        for (s in sockets) launch {
+            s.use {
+                while (isActive) {
+                    val left = ((deadline - System.nanoTime()) / 1_000_000).toInt()
+                    if (left <= 0) break
+                    val d = (s.receive(TuyaAnnouncement.MAX_BYTES, left) as? PatchbayResult.Ok)?.value ?: continue
+                    val heard = when (val r = TuyaAnnouncement.parse(d.payload)) {
+                        is PatchbayResult.Ok -> r.value ?: continue
+                        is PatchbayResult.Err -> { rejected(r.error.message); continue }
+                    }
+                    announcements.incrementAndGet()
+                    if (!seen.add(heard.deviceId)) continue
+                    heard.version?.let { announcedVersion[deviceIdFor(heard.deviceId)] = it }
+                    // The address is where the datagram came from, never the one written inside it.
+                    send(
+                        DiscoveredDevice(
+                            adapter = ID, key = heard.deviceId, address = d.from.literal, port = config.port, kind = DeviceKind.UNKNOWN, vendor = "Tuya",
+                            model = UNRECOGNISED, displayName = "Tuya device", controlPath = ControlPath.LOCAL_AFTER_SETUP, seenAt = EpochMillis(clock()),
+                        ),
+                    )
+                }
+            }
+            asking?.cancel()
+        }
+    }
+
+    private suspend fun ask(s: GuardedUdp) {
+        for ((own, target) in config.askTargets ?: netGuard.localNetworks()) {
+            val to = (netGuard.address(target) as? PatchbayResult.Ok)?.value ?: continue
+            s.send(to, config.askPort, TuyaAnnouncement.question(own, ByteArray(12).also(random::nextBytes)))
+        }
+    }
+
+    override fun learned(device: DeviceId): Pair<DeviceKind, String>? = known[device]?.takeIf { it.localKey != null }?.profile?.let { it.kind to it.id }
 
     override fun manualDevice(address: String, key: String, choice: String?): PatchbayResult<DiscoveredDevice> {
         val a = when (val r = netGuard.address(address)) {
@@ -174,7 +233,8 @@ public class TuyaLocalAdapter(
             is PatchbayResult.Ok -> r.value
             is PatchbayResult.Err -> return r
         }
-        val profile = TuyaProfiles.byId(device.model ?: "") ?: return PatchbayResult.Err(PatchbayError.InvalidArgument("unknown device type"))
+        // A device that announced itself didn't say what it is: read it first, then decide.
+        val chosen = if (device.model == UNRECOGNISED) null else TuyaProfiles.byId(device.model ?: "") ?: return PatchbayResult.Err(PatchbayError.InvalidArgument("unknown device type"))
         val keyText = prompt.askForCode("Local key (16 characters from the Tuya developer console or tinytuya)", 16..16)
             ?: return PatchbayResult.Err(PatchbayError.Cancelled("pairing cancelled"))
         if (keyText.length != 16 || keyText.any { it.code !in 33..126 }) {
@@ -185,14 +245,15 @@ public class TuyaLocalAdapter(
         // Which version a device speaks depends on its firmware and is not announced to us, so try each and keep the one that answers.
         val errors = mutableListOf<PatchbayError>()
         for (version in TuyaVersion.entries) {
-            val k = Known(addr, profile, key, version)
+            val k = Known(addr, chosen ?: TuyaLearnProfile, key, version)
             when (val r = query(id, k, device.key)) {
                 is PatchbayResult.Err -> errors += r.error
                 is PatchbayResult.Ok -> {
+                    val profile = chosen ?: TuyaProfiles.recognise(r.value)
                     if (!profile.recognises(r.value)) {
                         return PatchbayResult.Err(PatchbayError.Unsupported("The device didn't report a power switch where this device type expects it; try the other type"))
                     }
-                    known[id] = k
+                    known[id] = Known(addr, profile, key, version).also { it.device22 = k.device22 }
                     val secret = "${profile.id}\n$keyText\n${version.label}" + if (k.device22) "\ndevice22" else ""
                     return PatchbayResult.Ok(Pairing(id, secret.toByteArray(Charsets.UTF_8), pinnedFingerprint = null))
                 }
@@ -359,6 +420,9 @@ public class TuyaLocalAdapter(
 
     public companion object {
         public val ID: AdapterId = AdapterId("tuya-local")
+
+        /** The model of a device that announced itself but has not been read yet. */
+        private const val UNRECOGNISED = "device"
         public fun deviceIdFor(key: String): DeviceId = DeviceId("tuya-$key")
         private const val MAX_DPS_IN_REPORT = 30
         private const val CLOSED = "the device closed the connection"

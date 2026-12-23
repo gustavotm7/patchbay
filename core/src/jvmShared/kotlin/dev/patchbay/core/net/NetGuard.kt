@@ -166,13 +166,15 @@ public class NetGuard {
      * Limited broadcast (255.255.255.255) leaves through one interface only; on a laptop with a VPN or virtual adapters that
      * may not be the home Wi-Fi. Only addresses [AddressPolicy] allows are returned.
      */
-    public fun localBroadcastAddresses(): List<String> = try {
+    public fun localBroadcastAddresses(): List<String> = localNetworks().map { it.second }.distinct()
+
+    /** This machine's own IPv4 address on each network it is connected to, with that network's directed-broadcast address. LAN addresses only. */
+    public fun localNetworks(): List<Pair<String, String>> = try {
         NetworkInterface.getNetworkInterfaces().toList()
             .filter { it.isUp && !it.isLoopback }
             .flatMap { it.interfaceAddresses }
-            .mapNotNull { it.broadcast?.hostAddress }
-            .distinct()
-            .filter { address(it) is PatchbayResult.Ok }
+            .mapNotNull { a -> a.broadcast?.hostAddress?.let { a.address.hostAddress to it } }
+            .filter { (own, broadcast) -> address(own) is PatchbayResult.Ok && address(broadcast) is PatchbayResult.Ok }
     } catch (e: IOException) {
         emptyList()
     }

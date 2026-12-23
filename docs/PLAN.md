@@ -50,7 +50,7 @@ If that holds for most testers, the MVP works. Everything in this plan either ma
 **In:** the Android phone app; Govee lights, TP-Link Kasa plugs, LG TVs, Chromecast and Google TV, Bambu printers, ecobee; rooms, scenes, all off,
 favourites, simple automations, app lock, backup, diagnostics.
 
-**In, but not advertised:** Tuya bulbs and RTSP cameras. They need an address, and Tuya needs a key from a developer site. They stay under "Missing a device?".
+**In, but not advertised:** Tuya bulbs and RTSP cameras. Cameras need an address, and Tuya needs a key from a developer site. They stay under "Missing a device?".
 
 **Out until the beta answers its question:** the Windows app for testers (it stays yours), peer sync, the hub, widgets, ESPHome, Matter, vacuum
 controls, new automation kinds.

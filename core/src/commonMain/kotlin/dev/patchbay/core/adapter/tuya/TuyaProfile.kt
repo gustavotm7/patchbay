@@ -7,6 +7,8 @@ import dev.patchbay.core.model.DeviceKind
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
 
 /** What a Tuya device type may be sent and read (ADR 0007). Implementations are explicit allowlists of data points. */
 public interface TuyaProfile {
@@ -58,5 +60,20 @@ public object TuyaLearnProfile : TuyaProfile {
 public object TuyaProfiles {
     public val ALL: List<TuyaProfile> = TuyaBulbProfile.ALL + TuyaLearnProfile
     public fun byId(id: String): TuyaProfile? = ALL.firstOrNull { it.id == id }
+    /**
+     * The device type for a device that announced itself, from its first reading. Only a clear match becomes a light: data point 1 is also the switch of a
+     * plug or the start button of a vacuum, so an unclear device stays read-only and nothing is ever written to it.
+     */
+    public fun recognise(dps: Map<String, JsonPrimitive>): TuyaProfile {
+        fun switch(dp: String) = dps[dp]?.let { !it.isString && it.booleanOrNull != null } == true
+        fun number(dp: String) = dps[dp]?.let { !it.isString && it.intOrNull != null } == true
+        fun lightMode(dp: String) = dps[dp]?.let { it.isString && (it.content == "white" || it.content == "colour" || it.content.startsWith("scene")) } == true
+        return when {
+            switch("20") && (lightMode("21") || number("22")) -> TuyaBulbProfile.V2
+            switch("1") && lightMode("2") && number("3") -> TuyaBulbProfile.V1
+            else -> TuyaLearnProfile
+        }
+    }
+
     public fun byLabel(label: String?): TuyaProfile? = ALL.firstOrNull { it.label == label }
 }

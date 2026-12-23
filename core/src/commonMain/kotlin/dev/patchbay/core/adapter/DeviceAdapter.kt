@@ -33,7 +33,7 @@ public interface DeviceAdapter {
     /** What to try when a scan of this system finds nothing. Shown on the Network screen. */
     public val discoveryNote: String? get() = null
 
-    /** False for systems that never announce themselves (cameras, Tuya bulbs): they are added by address instead. */
+    /** False for systems that never announce themselves (cameras): they are added by address instead. */
     public val discoverable: Boolean get() = true
 
     /**
@@ -72,6 +72,9 @@ public interface DeviceAdapter {
     public fun deviceId(found: DiscoveredDevice): DeviceId
 
     public fun capabilities(device: DeviceId): List<Capability>
+
+    /** What pairing found out the device is, when discovery could not tell: its kind and model. Null when discovery was right. */
+    public fun learned(device: DeviceId): Pair<DeviceKind, String>? = null
 
     /**
      * Re-registers a device known from storage at [address], without a scan. [pairing] is what [pair]
