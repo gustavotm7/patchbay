@@ -36,3 +36,4 @@ Status: Proposed · Date: YYYY-MM-DD
 | [0017](0017-automation-conditions.md) | Automation conditions: a daily window (after dark, between times) and home or away | Accepted |
 | [0018](0018-review-follow-ups.md) | Follow-ups from the independent review: what was fixed and what is still open | Accepted |
 | [0019](0019-review-fixes-2026-12.md) | Fixes from the 2026-12-07 review: cold-cache builds, build identity, ffmpeg beside the app, Cast device authentication, compiled-code check | Accepted (Cast part Proposed) |
+| [0020](0020-first-use-on-android.md) | First use on Android: the network permission is asked for when it is needed, pairing over the screen, one shared set of UI pieces | Accepted |

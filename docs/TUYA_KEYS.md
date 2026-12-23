@@ -24,7 +24,7 @@ differs, the tool named below (`tinytuya`) has maintained instructions.
 
 ## Then, in Patchbay
 
-Network screen → **Add by address** → "Tuya bulb" → choose **Bulb (standard)** → the IP and the device ID → Add → open it → **Pair** → paste
+Home → Missing a device? → **Add by address** → "Tuya bulb" → choose **Bulb (standard)** → the IP and the device ID → Add → open it → **Pair** → paste
 the local key. If power isn't detected, try **Bulb (older)**. Neither choice is risky: Patchbay only writes power, brightness, colour
 temperature and colour data points.
 

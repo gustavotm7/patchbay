@@ -1,0 +1,109 @@
+# Plan: from "works in my home" to a Play Store beta with real people
+
+Written 2026-12-23. The earlier plan is `docs/archive/PLAN-2026-11.md`.
+Starting point: the owner reports that everything tried so far worked and that it now needs iterations. Which devices, and whether on Windows
+or the phone, isn't recorded yet (question 1 below).
+
+## The bet
+
+> Someone who has never met us installs Patchbay on their Android phone and controls one of their own devices **within five minutes, without help**.
+
+If that holds for most testers, the MVP works. Everything in this plan either makes it more likely or measures it. Everything else waits.
+
+## Where the app stands (evaluation, 2026-12-23)
+
+| Area | Now | Why |
+|---|---|---|
+| Device engine and privacy | Strong | Nine systems, checked against independent implementations; LAN-only enforced in code and in the compiled app |
+| Build and tests | Strong | 558 tests, nine CI jobs, signed dependencies, both apps started in CI |
+| Phone app for the owner | Good | Clear tiles, fast switching, honest states |
+| Phone app for a stranger | **Was weak, being fixed** | See "Found and fixed" |
+| Device coverage for strangers | **The main product risk** | Newer TP-Link plugs (KLAP) and Tuya without a developer account don't work; many homes will own neither a Govee light nor an LG TV |
+| Ready for a store | Not yet | No signed build, store listing, privacy policy, licence notices or support address |
+
+### Found and fixed on 2026-12-23 (milestone 1)
+
+- Android's Back button left the app from any page. It now closes the page, the pairing step or the tab first.
+- The network permission was demanded at launch with no reason given, and a refusal left the app silently finding nothing. It is now asked for
+  when you tap **Find my devices**, and a refusal or missing Wi-Fi is explained with a way out.
+- Pairing opened at the top of the list, out of sight if you tapped a tile further down, and couldn't be cancelled while waiting.
+- An orange warning named every brand you *don't* own, after every scan. Those hints moved under **Missing a device?**
+- The text cursor was black on a black background; times needed a colon that number keyboards don't have; "Anna's lamp" wasn't an allowed name.
+- The phone talked about a "tray", mDNS and files in our docs folder; alerts had a blank icon in the status bar.
+- Testers can now send the diagnostics report through the share sheet.
+- The desktop app showed the demo's name and its fixed 19:30 clock over the real home.
+- Code: one name rule instead of six, one text field instead of fourteen, one copy each of pairing, headers and copy buttons, and 394 inline
+  package names turned into imports.
+- CI had only ever started the debug build. It now starts the minified release build too, which is what people install.
+
+## Scope of the MVP
+
+**In:** the Android phone app; Govee lights, TP-Link Kasa plugs, LG TVs, Chromecast and Google TV, Bambu printers, ecobee; rooms, scenes, all off,
+favourites, simple automations, app lock, backup, diagnostics.
+
+**In, but not advertised:** Tuya bulbs and RTSP cameras. They need an address, and Tuya needs a key from a developer site. They stay under "Missing a device?".
+
+**Out until the beta answers its question:** the Windows app for testers (it stays yours), peer sync, the hub, widgets, ESPHome, Matter, vacuum
+controls, new automation kinds.
+
+## Milestones
+
+| # | Milestone | Who | Done when |
+|---|---|---|---|
+| 1 | **First five minutes** | Claude | Done 2026-12-23: behaviour tests, new design renders, CI |
+| 2 | **Your phone pass** (45 minutes) | You | The ten steps in `HARDWARE_TEST.md` pass on your phone; the shared report is back |
+| 3 | **Fixes from it** | Claude | Every failed step reproduced in a simulator, fixed and passed by you |
+| 4 | **Ready for strangers** | Both | The list below is ticked |
+| 5 | **Three friendly homes** | You | Three people you know install it while you watch and say nothing. Fix what stops them |
+| 6 | **Closed test on Play**, 14 days | You invite, Claude fixes | At least 12 testers opted in throughout; one build a week |
+| 7 | **Decide** | You | Compare with the measures below: open it up, narrow it, or stop |
+
+Milestones 2, 5 and 6 need people and calendar time; they set the pace, not the coding.
+
+### Milestone 4 checklist
+
+- [ ] A demo that is the real app with pretend devices. Today's demo is an older floor-plan design; reviewers and testers without devices need to see what they'd get.
+- [ ] KLAP for newer TP-Link plugs, **if** milestone 2 or 5 meets one. It needs the TP-Link account's credentials typed once and used only on the LAN, so it needs an ADR and your approval.
+- [ ] A welcome list "Which of these do you own?" that sets expectations before the first search.
+- [ ] Licences page (IBM Plex fonts and the open-source libraries require notices).
+- [ ] Privacy policy page, support address, store text and screenshots. The privacy form should be short: nothing is collected.
+- [ ] Your signing key and an upload build (`docs/RELEASE.md`); CI already produces the bundle.
+- [ ] Decide whether background watching ships in the first store build (Google reviews that service type case by case).
+- [ ] Large-font and TalkBack pass on the main path.
+
+### Store facts that shape the schedule (checked 2026-12-23; confirm in the Play Console)
+
+- Personal developer accounts created after 13 November 2023 need a closed test with at least 12 testers, opted in for 14 days in a row, before production.
+  Invite about 20, so drop-outs don't restart the clock.
+- Google asks apps to declare why they need the local network permission and why a device picker isn't enough. Finding every device at home is Patchbay's core purpose.
+
+## How we'll know (no analytics; that is the product)
+
+Each tester answers five questions and may share a report from Settings:
+
+| Measure | Good enough |
+|---|---|
+| Controlled a device within five minutes, alone | 8 of 12 |
+| Found at least one supported device on the first search | 9 of 12 |
+| Still opening it in week two | 6 of 12 |
+| Crashes or "it stopped working" | 0 open at the end |
+| Would miss it if it went away | 5 of 12 |
+
+Fewer than half on the first line means device coverage or onboarding is wrong: fix that before inviting anyone else.
+
+## How we work
+
+1. **One milestone at a time,** each with a "done when" that a person or a test can check.
+2. **Real use decides what is next,** not the backlog. A report from a real home beats any idea in this file.
+3. **Reproduce, then fix.** A failure on a device goes into its simulator as a failing test first.
+4. **Prove it on a trial branch,** then move it to the work branch when every CI job is green. Testers only get builds CI has started.
+5. **Small releases, weekly at most,** so a tester's report maps to one change.
+6. **You approve** anything that touches a privacy rule, a new dependency, signing or publishing.
+
+## Questions for you
+
+1. Which devices worked in your test, and was it on Windows or the phone?
+2. Screenshots are blocked across the whole app (your earlier choice). Testers can't send any. Block only the pairing and camera screens during the beta?
+3. Who are the three friendly homes, and which devices do they own?
+4. Do you already have a Play developer account, and is it personal or an organisation?
+5. Still open from before: make the repository private, merge to `main`, and the Cast part of ADR 0019 (`docs/READ_FIRST.md`).

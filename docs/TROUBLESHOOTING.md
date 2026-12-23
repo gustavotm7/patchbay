@@ -1,6 +1,6 @@
 # Troubleshooting: a device doesn't show up
 
-Open **Network → Last scan**: it shows what each system found and what to try. Then **Network → Copy log** copies the redacted log if you want to send it.
+Open **Home → Missing a device?**: it shows what each system that found nothing needs. If it still doesn't work, **Settings → Something not working?** makes a redacted report to share or copy.
 
 ## Govee lights are never found (Windows)
 
@@ -17,7 +17,7 @@ Govee lights answer on UDP port **4002**, which Windows Firewall blocks by defau
 
 ## A Kasa plug is missing
 
-Use **Devices → Add by address → TP-Link Kasa plug** with its IP. It will appear, or say it has newer firmware (needs a TP-Link login, not supported yet), or that nothing answered at that address.
+Use **Home → Missing a device? → Add by address → TP-Link Kasa plug** with its IP. It will appear, or say it has newer firmware (needs a TP-Link login, not supported yet), or that nothing answered at that address.
 
 ## The TV or printer shows "Tap to pair"
 
@@ -25,4 +25,4 @@ That's normal: tap it. The TV asks you to confirm a fingerprint and then to acce
 
 ## Cameras and Tuya bulbs never appear in a scan
 
-They don't announce themselves. Use **Add by address**. For Tuya bulbs see `docs/TUYA_KEYS.md`.
+They don't announce themselves. Use **Add by address** (Home → Missing a device?). For Tuya bulbs see `docs/TUYA_KEYS.md`.

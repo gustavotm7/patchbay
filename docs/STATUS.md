@@ -2,8 +2,14 @@
 
 > Continuing in a new session? Start with `docs/HANDOFF.md`: it has a copy-paste prompt and the next steps.
 
-Last updated: 2026-12-22. Work branch: **`ci/verification-bootstrap`** (ahead of `main`).
+Last updated: 2026-12-23. Work branch: **`ci/verification-bootstrap`** (ahead of `main`).
 `main` holds the Phase 0 baseline. No pull request is open (the author's GitHub token can't create one): open one from the compare page when you want a reviewed baseline.
+
+## Now (2026-12-23): towards a Play Store beta
+
+The owner reports that everything tried so far worked. `docs/PLAN.md` is the plan from here: seven milestones to a closed test with real people.
+Milestone 1, the first five minutes on Android, is done (ADR 0020; what was found and fixed is listed in the plan). Next is the owner's ten steps on a phone.
+Rows below that say "not yet tried" are from before that report and will be updated from its results.
 
 ## Latest review (2026-12-07)
 

@@ -8,16 +8,16 @@ device reports (data point numbers and types, report field names, message kinds,
 problems each system hit, and the redacted log tail. It never contains passwords, codes, keys, the names you gave things, readings, or full
 addresses. If you spot anything in it you would rather not share, tell me and I will remove it at the source.
 
-## First contact — do this first (45 minutes, Windows portable only)
+## First contact — do this first (45 minutes)
 
-Everything after this section is reference for later. Do these ten steps first, in one sitting, with the portable Windows build
+Everything after this section is reference for later. Do these ten steps first, in one sitting. **Now: on your phone** (`docs/PLAN.md`, milestone 2; use the `patchbay-android` build, and the share button for step 10). They were first written for the portable Windows build
 (`patchbay-windows-portable` from the latest green CI run; Settings → About shows its version and commit). Skip anything you don't own.
 Don't debug: a "no" is a result. Then copy the diagnostics once (step 10) and send them back with one line per step: pass, fail or skipped.
 
 | # | Step | Pass if |
 |---|---|---|
 | F1 | Right-click the zip → Properties → Unblock, extract it, start `Patchbay\Patchbay.exe` | The window opens and asks you to create a PIN |
-| F2 | Devices → **Scan now** | Your devices appear (note which don't) |
+| F2 | **Find my devices** (on Android 17, allow the network permission it asks for) | Your devices appear (note which don't) |
 | F3 | A Govee light: on, off, brightness | The light follows within about a second |
 | F4 | A Kasa plug: on, off | The plug clicks |
 | F5 | The LG TV: pair, then volume up | The TV shows a prompt; after you accept, the volume changes |
@@ -131,7 +131,7 @@ Prerequisite: LAN Only Mode + Developer Mode on (see `docs/protocols/bambu.md`),
 | B1.5 | Chamber light toggle | Both chamber lights switch |
 | B1.6 | Stop… → Confirm stop (only on a print you're willing to cancel) | The print is cancelled |
 | B1.7 | Restart Patchbay | The printer reconnects without asking for the code again |
-| B1.8 | Only if B1.1 failed: **Add by address** (on the network screen) → the printer's IP and serial number → Add → Pair | The printer appears with a Pair button and pairs as in B1.2 |
+| B1.8 | Only if B1.1 failed: **Add by address** (Home → Missing a device?) → the printer's IP and serial number → Add → Pair | The printer appears with a Pair button and pairs as in B1.2 |
 
 ## Phase 1 — App lock
 
@@ -154,7 +154,7 @@ legacy protocol and won't appear. That's expected for now; tell me the model if 
 | K1.3 | Switch the plug with its physical button or the Kasa app | Patchbay shows the new state within about 5 s |
 | K1.4 | Unplug it, wait about 20 s | "No reply", then "Offline". Replug: it recovers by itself |
 | K1.5 | Restart Patchbay without scanning | The plug is listed immediately and shows its state within about 5 s |
-| K1.6 | A plug missing from the scan | Network tab → "Last scan" shows what each system found. Then Devices → **Add by address** → "TP-Link Kasa plug" → the plug's IP. It either appears, or says it has newer firmware (needs a TP-Link login), or that nothing answered at that address |
+| K1.6 | A plug missing from the scan | Home → **Missing a device?** shows what each system needs. In the same place use **Add by address** → "TP-Link Kasa plug" → the plug's IP. It either appears, or says it has newer firmware (needs a TP-Link login), or that nothing answered at that address |
 
 Please report: plug models and firmware versions (Kasa app → device settings → device info), and which ones didn't appear.
 
@@ -164,7 +164,7 @@ Prerequisite: the bulb's device ID, local key and IP (the protocol version, 3.3,
 
 | # | Step | Expected |
 |---|---|---|
-| U1.1 | Network screen → **Add by address** → "Tuya bulb" → **Bulb (standard)** → IP + device ID → Add | A "Tuya bulb-v2" entry with a Pair button |
+| U1.1 | Home → Missing a device? → **Add by address** → "Tuya bulb" → **Bulb (standard)** → IP + device ID → Add | A "Tuya bulb-v2" entry with a Pair button |
 | U1.2 | Open it → **Pair** → paste the local key | Pairing completes; within about 6 s the bulb shows its on/off state |
 | U1.2a | Settings → Diagnostics → Read it first, find the bulb's block | A line "protocol spoken: 3.3", "3.4" or "3.5". Tell me which (and, if you know it, what `tinytuya scan` says) |
 | U1.2b | (Only if the diagnostics line in U1.2a says "query style: by data point number") | That means the device answered "data unvalid" to the normal query and Patchbay switched to asking for data points by number; it should still show its state. Tell me anyway |
@@ -186,7 +186,7 @@ Not every model has RTSP; HomeBase-connected cameras expose it on the HomeBase's
 
 | # | Step | Expected |
 |---|---|---|
-| E1.1 | Network screen → **Add by address** → "RTSP camera (eufy)" → the camera's IP and a name → Add | A camera entry with a "Needs login" tag |
+| E1.1 | Home → Missing a device? → **Add by address** → "RTSP camera (eufy)" → the camera's IP and a name → Add | A camera entry with a "Needs login" tag |
 | E1.2 | Open it → **Enter login** → username, then password | Pairing completes and the tag becomes "Stream up" |
 | E1.3 | Enter a wrong password | "the camera rejected the username or password" |
 | E1.4 | Open `rtsp://<ip>/live0` in VLC and sign in | The camera's video plays (this checks the path and login outside Patchbay) |
@@ -206,7 +206,7 @@ If the path differs, tell me the path VLC needed.
 
 | # | Step | Expected |
 |---|---|---|
-| S1.1 | Open a light or plug (tap › on its tile) → **Room** → type "Living room" → Add room | The device moves under a "Living room" heading on the Devices tab. Other devices stay under "Other devices" |
+| S1.1 | Open a light or plug (tap › on its tile) → **Name, room and removal** → New room "Living room" → Add | The device moves under a "Living room" heading on the Devices tab. Other devices stay under "Other devices" |
 | S1.2 | Put a second device in the same room, a third in a new room | Tiles group under each room heading, sorted by name |
 | S1.3 | Restart Patchbay | Rooms and assignments are still there |
 | S1.4 | Set two lights how you like them (on, a brightness, a colour or white). Scenes → **New scene** → name it → tick them → Save | The scene appears with its device count |
@@ -240,7 +240,7 @@ Please report: model (Chromecast gen, Google TV, speaker), whether C1.1 found it
 
 | # | Step | Expected |
 |---|---|---|
-| N1.1 | Unplug a paired light or plug, wait about 30 s | The Devices tab shows a "Needs attention" card naming it ("No reply for a while"). Opening it says it's offline, with no controls. Plug it back in: the card and notice go away by themselves |
+| N1.1 | Unplug a paired light or plug, wait about 30 s | The Home screen shows a "Needs attention" card naming it ("No reply for a while"). Opening it says it's offline, with no controls. Plug it back in: the card and notice go away by themselves |
 | N1.2 | Activity tab | "Went offline" and "Back online" lines with local times. Switching a light from Patchbay says "(from Patchbay)"; switching it at its own switch or app says "(at the device or another app)" |
 | N1.3 | **Copy as CSV**, paste into a note | `time_utc,device,event` header, then one quoted line per entry, newest first |
 | N1.4 | Restart Patchbay | The activity history is still there |
@@ -369,7 +369,7 @@ This is the first real-camera test of the RTSP video code (H.264 and H.265): tel
 
 | # | Step | Expected |
 |---|---|---|
-| V1.1 | Get the vacuum's local key (`docs/TUYA_KEYS.md`); Network → Add by address → Tuya → "Robot vacuum or other (read-only…)" → its IP and device ID | A tile appears, "Tap to pair" |
+| V1.1 | Get the vacuum's local key (`docs/TUYA_KEYS.md`); Home → Missing a device? → Add by address → Tuya → "Robot vacuum or other (read-only…)" → its IP and device ID | A tile appears, "Tap to pair" |
 | V1.2 | Pair with the local key | The page lists "DP 1 = …" style rows. Pairing may take a few seconds longer than for other devices (it tries each protocol version). If it says "answered the connection but not with the protocol and local key", re-fetch the local key; if that does not help, tell me and copy diagnostics (the Tuya block lists the problems seen per version) |
 | V1.2a | Read the diagnostics block for the vacuum | "protocol spoken: 3.x" and "query style: normal" or "by data point number". If it is by number, the first reading takes a few seconds (it looks through the usual data point ranges once) |
 | V1.3 | Copy data points while it is docked, again while it cleans, again while paused | Send me the three lists. Nothing is ever sent to the vacuum |
