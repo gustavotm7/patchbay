@@ -83,8 +83,19 @@ class WebOsContractTest {
 
     @Test
     fun aTvThatMissesTheFirstTwoSearchesIsStillFound(): Unit = runBlocking {
-        tv.missSearches = 2
+        tv.missSearches = 4 // two questions each time
         patient().use { a -> assertEquals("lg-webos-4a3b-sim-tv", a.deviceId(a.discover().toList().single()).value) }
+    }
+
+    @Test
+    fun aTvThatOnlyAnswersTheCastingSearchIsFoundByItsControlPort(): Unit = runBlocking {
+        tv.onlyAnswersDial = true
+        val d = discoverOne()
+        assertEquals("lg-webos-ip-127-0-0-10", adapter.deviceId(d).value)
+        assertNotNull(adapter.pair(d, RecordingPrompt()).getOrNull())
+        // Known at that address already: it stays that TV when it later answers properly.
+        tv.onlyAnswersDial = false
+        assertEquals(d.key, discoverOne().key)
     }
 
     @Test

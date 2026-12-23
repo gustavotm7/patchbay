@@ -52,6 +52,9 @@ public class WebOsSimulator(
     private val server: SSLServerSocket
     /** How many searches never reach the TV, as happens to multicast over Wi-Fi. */
     @Volatile public var missSearches: Int = 0
+
+    /** A set that ignores the LG-specific search and answers only the casting one. */
+    @Volatile public var onlyAnswersDial: Boolean = false
     private val ssdp = DatagramSocket(InetSocketAddress(bind, 0))
     private val wol = DatagramSocket(InetSocketAddress(bind, 0))
     public val wssPort: Int get() = server.localPort
@@ -87,6 +90,12 @@ public class WebOsSimulator(
                 val p = DatagramPacket(buf, buf.size)
                 if (runCatching { ssdp.receive(p) }.isFailure) break
                 if (missSearches > 0) { missSearches--; continue }
+                if (onlyAnswersDial) {
+                    if ("dial-multiscreen" !in String(p.data, 0, p.length)) continue
+                    val dial = "HTTP/1.1 200 OK\r\nSERVER: WebOS/9.0 UPnP/1.0\r\nST: urn:dial-multiscreen-org:service:dial:1\r\nUSN: uuid:other::dial\r\n\r\n".toByteArray()
+                    ssdp.send(DatagramPacket(dial, dial.size, p.socketAddress))
+                    continue
+                }
                 val reply = ("HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nLOCATION: http://$address:1990/\r\n" +
                     "SERVER: WebOS/6.0 UPnP/1.0\r\nST: urn:lge-com:service:webos-second-screen:1\r\n" +
                     "USN: uuid:4a3b-sim-tv::urn:lge-com:service:webos-second-screen:1\r\n\r\n").toByteArray()

@@ -134,26 +134,43 @@ public class WebOsAdapter(
         sock.use { s ->
             val asking = launch {
                 Asking.repeatedly {
-                    for (t in config.ssdpTargets) (netGuard.address(t) as? PatchbayResult.Ok)?.value?.let { s.send(it, config.ssdpPort, Ssdp.search(Ssap.SSDP_ST)) }
+                    for (t in config.ssdpTargets) (netGuard.address(t) as? PatchbayResult.Ok)?.value?.let {
+                        s.send(it, config.ssdpPort, Ssdp.search(Ssap.SSDP_ST))
+                        // Some sets ignore that question but answer the one every casting TV answers; they still say they run webOS.
+                        s.send(it, config.ssdpPort, Ssdp.search(DIAL_ST))
+                    }
                 }
             }
             val seen = HashSet<String>()
+            val heard = HashSet<LanAddress>()
+            val onlySaysWebOs = LinkedHashSet<LanAddress>()
             val deadline = System.nanoTime() + config.scanWindowMs * 1_000_000
             while (currentCoroutineContext().isActive) {
                 val left = ((deadline - System.nanoTime()) / 1_000_000).toInt()
                 if (left <= 0) break
-                val (from, key) = nextTv(s, left) ?: continue
+                val (from, key) = nextTv(s, left, onlySaysWebOs) ?: continue
+                heard += from
                 if (seen.add(key)) send(found(from, key, null))
             }
             asking.cancel()
+            for (from in onlySaysWebOs - heard) {
+                // One already known at that address is that one, whatever its key.
+                if (known.values.any { it.address == from }) continue
+                val port = (netGuard.connectTcp(from, config.wssPort, 1_500) as? PatchbayResult.Ok)?.value ?: continue
+                port.close()
+                send(found(from, DeviceKey.byAddress(from.literal), null))
+            }
         }
     }
 
     /** The next answer from an LG TV within [timeoutMs]: where it came from and the TV's key. */
-    private suspend fun nextTv(s: GuardedUdp, timeoutMs: Int): Pair<LanAddress, String>? {
+    private suspend fun nextTv(s: GuardedUdp, timeoutMs: Int, otherWebOs: MutableSet<LanAddress>? = null): Pair<LanAddress, String>? {
         val d = (s.receive(4_096, timeoutMs) as? PatchbayResult.Ok)?.value ?: return null
         val reply = (Ssdp.parse(d.payload) as? PatchbayResult.Ok)?.value ?: return null
-        if (reply.st?.contains("webos-second-screen") != true) return null
+        if (reply.st?.contains("webos-second-screen") != true) {
+            if (reply.server?.contains("webos", ignoreCase = true) == true && (otherWebOs?.size ?: MAX_OTHERS) < MAX_OTHERS) otherWebOs?.add(d.from)
+            return null
+        }
         // A TV that was added by address, before it ever answered a search, stays the same TV.
         val byAddress = DeviceKey.byAddress(d.from.literal)
         if (known[DeviceId("lg-webos-$byAddress")]?.address == d.from) return d.from to byAddress
@@ -443,6 +460,8 @@ public class WebOsAdapter(
 
     public companion object {
         public val ID: AdapterId = AdapterId("lg-webos")
+        private const val DIAL_ST = "urn:dial-multiscreen-org:service:dial:1"
+        private const val MAX_OTHERS = 16
         private const val DIRECT_ANSWER_MS = 1_500
         private const val MAX_URIS = 24
     }
