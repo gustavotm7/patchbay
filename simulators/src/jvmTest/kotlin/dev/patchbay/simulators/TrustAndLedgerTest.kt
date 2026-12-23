@@ -134,7 +134,7 @@ class TrustAndLedgerTest {
         withTimeout(5_000) { while (s1.home.devices.value.first { it.device.id == lampId }.snapshot?.state<CapabilityState.PowerState>()?.on != true) delay(50) }
 
         val r = s1.home.allOff()
-        assertEquals(2, (r as PatchbayResult.Ok).value)
+        assertEquals(2, r.off.size); assertTrue(r.failed.isEmpty())
         delay(200)
         assertEquals(false, lamp.on); assertEquals(false, strip.on)
         assertTrue(s1.home.activity.value.any { it.deviceName == "All lights and plugs" && it.event.contains("2 of 2") })
@@ -157,7 +157,7 @@ class TrustAndLedgerTest {
         lamp.on = false; strip.on = false
         val s = open(db, lamp, strip)
         s.home.scan(); settle(s)
-        assertEquals(0, (s.home.allOff() as PatchbayResult.Ok).value)
+        assertTrue(s.home.allOff().off.isEmpty())
         s.home.forget(stripId)
         assertEquals(listOf(lampId), s.home.devices.value.map { it.device.id })
         s.close()

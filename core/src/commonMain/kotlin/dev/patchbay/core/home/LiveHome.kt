@@ -26,6 +26,9 @@ public data class LiveDevice(
     val trustChanged: Boolean = false,
 )
 
+/** What switching off did: [off] were on and are off now, [failed] didn't answer. */
+public data class SwitchedOff(val off: Set<DeviceId>, val failed: Set<DeviceId>)
+
 public enum class ScanState { IDLE, SCANNING, DONE, FAILED }
 
 /** What one system found in the last scan, and what to try if it found nothing. */
@@ -91,8 +94,17 @@ public interface LiveHome {
     /** Removes a device and its saved pairing. It reappears on the next scan, unpaired. */
     public suspend fun forget(device: DeviceId)
 
-    /** Switches off every light and plug that is on. Returns how many were switched, or an error naming how many didn't answer. */
-    public suspend fun allOff(): PatchbayResult<Int>
+    /** Removes a device as [forget] does, but only after [graceMillis], so it can be undone with [keep]. Until then it is in [leaving]. */
+    public fun forgetSoon(device: DeviceId, graceMillis: Long = 8_000)
+
+    /** Calls off [forgetSoon]. */
+    public fun keep(device: DeviceId)
+
+    /** Devices that are about to be removed: screens leave them out. */
+    public val leaving: StateFlow<Set<DeviceId>>
+
+    /** Switches off every light and plug that is on, in the whole home or in one [room]. Says which, so it can be undone. */
+    public suspend fun allOff(room: String? = null): SwitchedOff
 
     /** Rooms in use, sorted. A room exists while at least one device is in it. */
     public val rooms: StateFlow<List<String>>
@@ -102,22 +114,35 @@ public interface LiveHome {
 
     public val scenes: StateFlow<List<Scene>>
 
-    /** Saves the current state of the given lights and plugs as a scene (replacing one of the same name). */
-    public suspend fun saveScene(name: String, devices: List<DeviceId>): PatchbayResult<Unit>
+    /**
+     * Saves the current state of the given devices as a scene (replacing one of the same name). With [id], changes that scene instead: devices already
+     * in it keep what was saved for them unless [recapture], and new ones are saved as they are now.
+     */
+    public suspend fun saveScene(name: String, devices: List<DeviceId>, id: String? = null, recapture: Boolean = true): PatchbayResult<Unit>
+
+    /** What the widget and the Quick Settings tile offer, in order. */
+    public val shortcuts: StateFlow<List<Shortcut>>
+
+    /** Chooses them by [Shortcut.key], at most [Shortcut.MAX]. */
+    public suspend fun setShortcuts(keys: List<String>)
+
+    /** Does what a shortcut says. Answers with a few words, or why it didn't work. Keys that aren't set are refused. */
+    public suspend fun runShortcut(key: String): PatchbayResult<String>
 
     public val automations: StateFlow<List<Automation>>
 
-    /** Schedules a scene. [days] are ISO weekdays 1 to 7. Runs only while Patchbay is open or in the tray. */
+    /** Schedules a scene, or changes the automation [id]. [days] are ISO weekdays 1 to 7. Runs only while Patchbay is open or in the tray. */
     public suspend fun saveAutomation(
         name: String, sceneId: String, hour: Int, minute: Int, days: Set<Int>, sun: String? = null, offsetMinutes: Int = 0, condition: AutomationCondition? = null,
+        id: String? = null,
     ): PatchbayResult<Unit>
 
     /**
      * Runs a scene whenever [device] does [event] (see [DeviceEvent.availableFor]). Runs while Patchbay is open, in the tray or watching in the
-     * background. Nothing starts within 30 seconds of another automation running, so automations can't start each other.
+     * background. Nothing starts within 30 seconds of another automation running, so automations can't start each other. With [id], changes that one.
      */
     public suspend fun saveDeviceAutomation(
-        name: String, sceneId: String, device: DeviceId, event: DeviceEvent, condition: AutomationCondition? = null,
+        name: String, sceneId: String, device: DeviceId, event: DeviceEvent, condition: AutomationCondition? = null, id: String? = null,
     ): PatchbayResult<Unit>
 
     /** Recent history for the little graphs (a day of temperature, humidity and printer heat). */
@@ -130,7 +155,8 @@ public interface LiveHome {
     /** The home location the owner typed (for sunrise and sunset), or null. */
     public val location: StateFlow<HomeLocation?>
 
-    public suspend fun setLocation(latitude: Double, longitude: Double): PatchbayResult<Unit>
+    /** [label] is the town it was picked as, for showing it back. */
+    public suspend fun setLocation(latitude: Double, longitude: Double, label: String? = null): PatchbayResult<Unit>
 
     public val favourites: StateFlow<Set<DeviceId>>
 
@@ -141,8 +167,6 @@ public interface LiveHome {
 
     /** Short messages worth interrupting for (a changed security key, a device going offline). The tray shows them as notifications. */
     public val notifications: Flow<String>
-
-
 
     public suspend fun setAutomationEnabled(id: String, enabled: Boolean)
 

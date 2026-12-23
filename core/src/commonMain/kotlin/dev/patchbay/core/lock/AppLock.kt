@@ -27,6 +27,9 @@ public class AppLock(
             field = v
         }
 
+    /** Applies the owner's choice of when to ask again. */
+    public fun use(choice: LockAfter) { autoLockMs = choice.awayMs }
+
     private var backgroundedAt: Long? = null
     private var failures = 0
     private var blockedUntil = 0L

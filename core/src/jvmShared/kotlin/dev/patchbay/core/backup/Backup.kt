@@ -38,8 +38,8 @@ public object Backup {
     public const val DEFAULT_ITERATIONS: Int = 600_000
     public const val MAX_FILE_BYTES: Int = 4 * 1024 * 1024
 
-    /** Only these settings travel. History (the activity list, the graphs) stays behind: it is not needed to get going again. */
-    internal val SETTING_KEYS: List<String> = listOf("scenes", "automations", "adaptive", "away", "location", "favourites", "quiet")
+    /** Only these settings travel. When the app locks is not one: that is chosen on each device. History (the activity list, the graphs) stays behind: it is not needed to get going again. */
+    internal val SETTING_KEYS: List<String> = listOf("scenes", "automations", "adaptive", "away", "location", "favourites", "quiet", "shortcuts")
 
     private val MAGIC = "PBBK".toByteArray(Charsets.US_ASCII)
     private const val VERSION = 1

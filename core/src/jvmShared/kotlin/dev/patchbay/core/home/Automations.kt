@@ -118,7 +118,7 @@ internal class Automations(
         }
     }
 
-    suspend fun saveDeviceAutomation(name: String, sceneId: String, device: DeviceId, event: DeviceEvent, condition: AutomationCondition? = null): PatchbayResult<Unit> {
+    suspend fun saveDeviceAutomation(name: String, sceneId: String, device: DeviceId, event: DeviceEvent, condition: AutomationCondition? = null, id: String? = null): PatchbayResult<Unit> {
         val clean = Names.clean(name) ?: return invalid(Names.RULE)
         if (scenes.find(sceneId) == null) return PatchbayResult.Err(PatchbayError.InvalidArgument("Pick a scene to run"))
         val live = ctx.devices.value.firstOrNull { it.device.id == device }
@@ -127,11 +127,23 @@ internal class Automations(
             return PatchbayResult.Err(PatchbayError.InvalidArgument("${live.device.name} can't tell Patchbay when it ${event.label}"))
         }
         conditionProblem(condition)?.let { return PatchbayResult.Err(it) }
-        synchronized(this) {
-            stored = stored + StoredAutomation(
-                UUID.randomUUID().toString().take(8), clean, sceneId, 0, 0, (1..7).toList(), true, null, 0, StoredTrigger(device.value, event.name),
+        return put(
+            StoredAutomation(
+                id ?: UUID.randomUUID().toString().take(8), clean, sceneId, 0, 0, (1..7).toList(), true, null, 0, StoredTrigger(device.value, event.name),
                 condition?.takeUnless { it.isEmpty }?.let(Conditions::toStored),
-            )
+            ),
+            editing = id != null,
+        )
+    }
+
+    /** Adds an automation, or replaces the one it was edited from: same place in the list, still switched off if it was. */
+    private fun put(a: StoredAutomation, editing: Boolean): PatchbayResult<Unit> {
+        synchronized(this) {
+            if (!editing) stored = stored + a
+            else {
+                if (stored.none { it.id == a.id }) return invalid("That automation is gone")
+                stored = stored.map { if (it.id == a.id) a.copy(enabled = it.enabled) else it }
+            }
             persist()
         }
         return PatchbayResult.Ok(Unit)
@@ -163,7 +175,7 @@ internal class Automations(
         }
     }
 
-    suspend fun save(name: String, sceneId: String, hour: Int, minute: Int, days: Set<Int>, sun: String?, offsetMinutes: Int, condition: AutomationCondition? = null): PatchbayResult<Unit> {
+    suspend fun save(name: String, sceneId: String, hour: Int, minute: Int, days: Set<Int>, sun: String?, offsetMinutes: Int, condition: AutomationCondition? = null, id: String? = null): PatchbayResult<Unit> {
         val clean = Names.clean(name) ?: return invalid(Names.RULE)
         if (sun != null) {
             if (sun != "sunrise" && sun != "sunset") return PatchbayResult.Err(PatchbayError.InvalidArgument("Choose sunrise or sunset"))
@@ -175,15 +187,14 @@ internal class Automations(
         if (days.isEmpty() || days.any { it !in 1..7 }) return PatchbayResult.Err(PatchbayError.InvalidArgument("Pick at least one day"))
         if (scenes.find(sceneId) == null) return PatchbayResult.Err(PatchbayError.InvalidArgument("Pick a scene to run"))
         conditionProblem(condition)?.let { return PatchbayResult.Err(it) }
-        synchronized(this) {
-            stored = stored + StoredAutomation(
-                UUID.randomUUID().toString().take(8), clean, sceneId, if (sun == null) hour else 0, if (sun == null) minute else 0,
+        return put(
+            StoredAutomation(
+                id ?: UUID.randomUUID().toString().take(8), clean, sceneId, if (sun == null) hour else 0, if (sun == null) minute else 0,
                 days.sorted(), true, sun, if (sun == null) 0 else offsetMinutes,
                 condition = condition?.takeUnless { it.isEmpty }?.let(Conditions::toStored),
-            )
-            persist()
-        }
-        return PatchbayResult.Ok(Unit)
+            ),
+            editing = id != null,
+        )
     }
 
     suspend fun setEnabled(id: String, enabled: Boolean) {

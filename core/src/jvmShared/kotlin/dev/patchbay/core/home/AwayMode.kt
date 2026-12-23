@@ -17,7 +17,7 @@ internal class AwayMode(
     private val ctx: HomeContext,
     private val activity: ActivityLog,
     private val send: suspend (DeviceId, Command) -> PatchbayResult<Unit>,
-    private val allOff: suspend () -> PatchbayResult<Int>,
+    private val allOff: suspend () -> SwitchedOff,
 ) {
     private val _away = MutableStateFlow(AwayState())
     val away: StateFlow<AwayState> = _away.asStateFlow()

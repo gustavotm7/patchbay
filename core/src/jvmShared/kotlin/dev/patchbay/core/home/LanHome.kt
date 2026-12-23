@@ -40,6 +40,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -111,6 +112,10 @@ public class LanHome(
     private val schedule = Automations(ctx, sceneBook, activityLog, prefs.location, { awayMode.away.value.active }) { id -> runScene(id) }
     private val adaptiveLights = AdaptiveLighting(ctx, activityLog) { id, command -> send(id, command) }
     private val awayMode = AwayMode(ctx, activityLog, { id, command -> send(id, command) }) { allOff() }
+    private val shortcutList = Shortcuts(ctx, sceneBook.scenes, { id -> runScene(id) }, { id, command -> send(id, command) }) { allOff() }
+    private val _leaving = MutableStateFlow<Set<DeviceId>>(emptySet())
+    override val leaving: StateFlow<Set<DeviceId>> = _leaving.asStateFlow()
+    private val departures = ConcurrentHashMap<DeviceId, Job>()
     private val watcher = DeviceWatcher(ctx, activityLog, notifier, { message -> report(message) }) { id, event -> schedule.onDeviceEvent(id, event) }
     private val healer = SelfHeal(ctx, adapters, { owners[it] }, { _scan.value == ScanState.SCANNING }) { adapter, found -> synchronized(this) { add(adapter, found) } }
     private val diagnostics = DiagnosticsCollector(
@@ -127,19 +132,22 @@ public class LanHome(
     override suspend fun setQuietHours(quiet: QuietHours?): Unit = notifier.setQuietHours(quiet)
     override val notifications: Flow<String> = notifier.messages
     override val location: StateFlow<HomeLocation?> = prefs.location
-    override suspend fun setLocation(latitude: Double, longitude: Double): PatchbayResult<Unit> = prefs.setLocation(latitude, longitude)
+    override suspend fun setLocation(latitude: Double, longitude: Double, label: String?): PatchbayResult<Unit> = prefs.setLocation(latitude, longitude, label)
     override val favourites: StateFlow<Set<DeviceId>> = prefs.favourites
     override suspend fun setFavourite(device: DeviceId, on: Boolean): Unit = prefs.setFavourite(device, on)
     override val scenes: StateFlow<List<Scene>> = sceneBook.scenes
-    override suspend fun saveScene(name: String, devices: List<DeviceId>): PatchbayResult<Unit> = sceneBook.save(name, devices)
+    override suspend fun saveScene(name: String, devices: List<DeviceId>, id: String?, recapture: Boolean): PatchbayResult<Unit> = sceneBook.save(name, devices, id, recapture)
+    override val shortcuts: StateFlow<List<Shortcut>> = shortcutList.shortcuts
+    override suspend fun setShortcuts(keys: List<String>): Unit = shortcutList.set(keys)
+    override suspend fun runShortcut(key: String): PatchbayResult<String> = shortcutList.run(key)
     override suspend fun runScene(id: String): PatchbayResult<Unit> = sceneBook.run(id)
     override suspend fun deleteScene(id: String): Unit = sceneBook.delete(id)
     override val automations: StateFlow<List<Automation>> = schedule.automations
     override suspend fun saveAutomation(
-        name: String, sceneId: String, hour: Int, minute: Int, days: Set<Int>, sun: String?, offsetMinutes: Int, condition: AutomationCondition?,
-    ): PatchbayResult<Unit> = schedule.save(name, sceneId, hour, minute, days, sun, offsetMinutes, condition)
-    override suspend fun saveDeviceAutomation(name: String, sceneId: String, device: DeviceId, event: DeviceEvent, condition: AutomationCondition?): PatchbayResult<Unit> =
-        schedule.saveDeviceAutomation(name, sceneId, device, event, condition)
+        name: String, sceneId: String, hour: Int, minute: Int, days: Set<Int>, sun: String?, offsetMinutes: Int, condition: AutomationCondition?, id: String?,
+    ): PatchbayResult<Unit> = schedule.save(name, sceneId, hour, minute, days, sun, offsetMinutes, condition, id)
+    override suspend fun saveDeviceAutomation(name: String, sceneId: String, device: DeviceId, event: DeviceEvent, condition: AutomationCondition?, id: String?): PatchbayResult<Unit> =
+        schedule.saveDeviceAutomation(name, sceneId, device, event, condition, id)
     override suspend fun setAutomationEnabled(id: String, enabled: Boolean): Unit = schedule.setEnabled(id, enabled)
     override suspend fun deleteAutomation(id: String): Unit = schedule.delete(id)
     override val adaptive: StateFlow<Set<DeviceId>> = adaptiveLights.adaptive
@@ -188,7 +196,7 @@ public class LanHome(
     public suspend fun tickHeal(nowMillis: Long = clock()): Unit = healer.tick(nowMillis)
 
     init {
-        sceneBook.onDeleted = { schedule.publish() }
+        sceneBook.onChanged = { schedule.publish() }
         sceneBook.load()
         activityLog.load()
         schedule.load()
@@ -196,6 +204,7 @@ public class LanHome(
         awayMode.load()
         notifier.load()
         prefs.load()
+        shortcutList.load()
         watcher.loadTrends()
         restoreSaved()
         schedule.publish() // device names for triggers, now that the saved devices are back
@@ -299,7 +308,7 @@ public class LanHome(
             is PatchbayResult.Ok -> r.value
             is PatchbayResult.Err -> {
                 // Backing out is the user's choice, not a fault: say nothing and leave nothing on screen.
-                if (r.error !is PatchbayError.Cancelled) report(r.error.message)
+                if (r.error !is PatchbayError.Cancelled) log?.warn("home", "pairing failed: ${r.error.message}")
                 return r
             }
         }
@@ -337,6 +346,19 @@ public class LanHome(
         return provider.streamLease(device).also { if (it is PatchbayResult.Ok) log?.info("home", "stream opened for a camera") }
     }
 
+    override fun forgetSoon(device: DeviceId, graceMillis: Long) {
+        _leaving.update { it + device }
+        departures.put(device, scope.launch {
+            delay(graceMillis)
+            try { withContext(NonCancellable) { forget(device) } } finally { departures.remove(device); _leaving.update { it - device } }
+        })?.cancel()
+    }
+
+    override fun keep(device: DeviceId) {
+        departures.remove(device)?.cancel()
+        _leaving.update { it - device }
+    }
+
     override suspend fun forget(device: DeviceId) {
         val name = _devices.value.firstOrNull { it.device.id == device }?.device?.name ?: return
         observers.remove(device)?.cancel()
@@ -355,21 +377,22 @@ public class LanHome(
         log?.info("home", "removed a device and its saved pairing")
     }
 
-    override suspend fun allOff(): PatchbayResult<Int> {
+    override suspend fun allOff(room: String?): SwitchedOff {
         val targets = _devices.value.filter {
             val snap = it.snapshot
-            (it.device.kind == DeviceKind.LIGHT || it.device.kind == DeviceKind.PLUG) &&
+            (it.device.kind == DeviceKind.LIGHT || it.device.kind == DeviceKind.PLUG) && (room == null || it.device.roomId?.value == room) &&
                 snap != null && snap.reachability == Reachability.ONLINE &&
                 snap.state<CapabilityState.PowerState>()?.on == true
         }
-        var failed = 0
+        val failed = HashSet<DeviceId>()
         for (t in targets) {
-            if (send(t.device.id, Command.SetPower(false)) is PatchbayResult.Err) failed++
+            if (send(t.device.id, Command.SetPower(false)) is PatchbayResult.Err) failed += t.device.id
             delay(40)
         }
-        activityLog.record("All lights and plugs", "Switched off from Patchbay (${targets.size - failed} of ${targets.size})")
-        return if (failed == 0) PatchbayResult.Ok(targets.size)
-        else PatchbayResult.Err(PatchbayError.Unreachable("$failed of ${targets.size} didn't respond"))
+        if (targets.isNotEmpty() || room == null) {
+            activityLog.record(room ?: "All lights and plugs", "Switched off from Patchbay (${targets.size - failed.size} of ${targets.size})")
+        }
+        return SwitchedOff(targets.map { it.device.id }.toSet() - failed, failed)
     }
 
     private fun refreshRooms() {
@@ -502,7 +525,7 @@ public class LanHome(
         watcher.commandSent(device)
         val r = adapter.command(device, command)
         if (r is PatchbayResult.Ok) optimistic(device, command)
-        else report((r as PatchbayResult.Err).error.message)
+        else log?.warn("home", "a command failed: ${(r as PatchbayResult.Err).error.message}") // the screen that sent it says so, next to what was tapped
         return r
     }
 

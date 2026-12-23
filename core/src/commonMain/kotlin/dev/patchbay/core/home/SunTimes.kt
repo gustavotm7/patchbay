@@ -6,8 +6,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 import kotlin.math.tan
 
-/** A home location typed by the owner. Kept on this device; used only to work out sunrise and sunset. Never read from the phone. */
-public data class HomeLocation(val latitude: Double, val longitude: Double)
+/** A home location the owner typed or picked from a list of towns ([label]). Kept on this device; used only to work out sunrise and sunset. Never read from the phone. */
+public data class HomeLocation(val latitude: Double, val longitude: Double, val label: String? = null)
 
 /**
  * Sunrise and sunset from the NOAA general solar position equations (good to a few minutes away from the poles).
