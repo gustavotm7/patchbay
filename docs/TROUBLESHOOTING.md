@@ -15,6 +15,13 @@ Govee lights answer on UDP port **4002**, which Windows Firewall blocks by defau
    ```
 4. Scan again. If the Network tab still says none found, a VPN or a guest/"AP isolation" Wi-Fi may be in the way: the phone, PC and lights must be on the same normal network.
 
+## Something wasn't found by the search
+
+1. Search again with the device switched on, and the phone or PC on the same Wi-Fi (not a guest network, no VPN).
+2. **Home → Missing a device?** names every kind that wasn't found and what it needs.
+3. Govee lights and LG TVs can be added by their IP address there (your router's device list shows it). That works where a router doesn't pass searches on.
+4. Cameras and Tuya bulbs never announce themselves and are always added by address.
+
 ## A Kasa plug is missing
 
 Use **Home → Missing a device? → Add by address → TP-Link Kasa plug** with its IP. It will appear, or say it has newer firmware (needs a TP-Link login, not supported yet), or that nothing answered at that address.

@@ -471,6 +471,18 @@ Needs a Windows or Android build that has Automations → New → When: **Device
 | EV1.10 | Turn the phone on its side; then set Android's text to its largest size | Nothing is cut off or unreachable |
 | EV1.11 | TalkBack on: switch and dim a light from its tile | It reads the name and state; "Dimmer" and "Brighter" are in its actions |
 
+## Finding devices (FD1.x, 2026-12-23)
+
+The first search on a real phone found the printer, the Google speakers and the Kasa plugs, and nothing else. Searches asked once; now they ask three times.
+
+| # | Step | Expected |
+|---|---|---|
+| FD1.1 | TVs on, then **Scan** | Takes about 5 seconds. LG TVs, Google TVs and the ecobee appear |
+| FD1.2 | Turn on LAN Control for a Govee light, then **Scan** | The light appears |
+| FD1.3 | **Missing a device?** | Names each kind that wasn't found |
+| FD1.4 | Add a Govee light or an LG TV by its IP address | It appears as a tile; a later scan doesn't add it twice |
+| FD1.5 | If something is still missing: Settings → Something not working? → share the report | The report says how many scans were sent and answered |
+
 ## Algorithm self-check (X1)
 
 | ID | Do this | Expect |

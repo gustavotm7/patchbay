@@ -85,6 +85,39 @@ class GoveeContractTest {
         assertEquals("H619A", found.getValue("aabbccddeeff0011").model)
     }
 
+    private fun patient() = GoveeLanAdapter(
+        guard, scope,
+        GoveeLanAdapter.Config(
+            scanTargets = listOf("127.0.0.2"), listenPort = 0, bindLoopbackOnly = true, scanPort = lamp.scanPort, commandPort = lamp.commandPort,
+            scanWindowMs = 2_400, statusTimeoutMs = 400, minCommandGapMs = 50,
+        ),
+    ).also { lamp.replyPort = (it.start() as PatchbayResult.Ok).value }
+
+    @Test
+    fun aLightThatMissesTheFirstTwoScansIsStillFoundOnce(): Unit = runBlocking {
+        lamp.missScans = 2
+        patient().use { a ->
+            assertEquals(listOf("1f80c5323236724e"), a.discover().toList().map { it.key })
+            assertTrue(a.adapterDiagnostics().first().contains("scans sent: 3; scan answers heard: 1"), a.adapterDiagnostics().first())
+        }
+    }
+
+    @Test
+    fun aLightCanBeAddedByItsAddressAndIsTheSameLightAScanFinds(): Unit = runBlocking {
+        lamp.missScans = 1
+        patient().use { a ->
+            val added = a.resolveManual(a.manualDevice("127.0.0.2", "Reading lamp", null).getOrNull()!!).getOrNull()!!
+            assertEquals("Reading lamp", added.displayName)
+            assertEquals("H6076", added.model)
+            assertEquals(a.discover().toList().single().key, added.key)
+            assertTrue(a.command(a.deviceId(added), Command.SetPower(false)) is PatchbayResult.Ok)
+
+            val nobody = a.resolveManual(a.manualDevice("127.0.0.77", "", null).getOrNull()!!).errorOrNull()!!
+            assertTrue(nobody.message.contains("LAN Control"), nobody.message)
+            assertTrue(a.manualDevice("8.8.8.8", "", null).errorOrNull() is PatchbayError.NetGuardDenied)
+        }
+    }
+
     @Test
     fun pairStoresNoSecret(): Unit = runBlocking {
         val d = discoverAll().first { it.key == "1f80c5323236724e" }

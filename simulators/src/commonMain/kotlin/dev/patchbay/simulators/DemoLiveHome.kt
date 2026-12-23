@@ -12,6 +12,7 @@ import dev.patchbay.core.model.CommandValidator
 import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.model.DeviceKind
 import dev.patchbay.core.model.MediaAction
+import dev.patchbay.core.model.Percent
 import dev.patchbay.core.model.PlaybackStatus
 import dev.patchbay.core.model.PrintAction
 import dev.patchbay.core.model.PrintStage
@@ -132,7 +133,7 @@ public class DemoLiveHome : LiveHome {
     )
 
     init {
-        saved["1"] = listOf(Command.SetPower(true), Command.SetBrightness(dev.patchbay.core.model.Percent(15.0)))
+        saved["1"] = listOf(Command.SetPower(true), Command.SetBrightness(Percent(15.0)))
         saved["2"] = listOf(Command.SetPower(false))
     }
 

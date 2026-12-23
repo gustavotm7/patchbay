@@ -76,6 +76,36 @@ class WebOsContractTest {
         assertEquals("lg-webos-4a3b-sim-tv", adapter.deviceId(d).value)
     }
 
+    private fun patient() = WebOsAdapter(
+        guard,
+        WebOsAdapter.Config(ssdpTargets = listOf("127.0.0.10"), ssdpPort = tv.ssdpPort, wssPort = tv.wssPort, scanWindowMs = 2_400, replyTimeoutMs = 2_000, bindLoopbackOnly = true),
+    )
+
+    @Test
+    fun aTvThatMissesTheFirstTwoSearchesIsStillFound(): Unit = runBlocking {
+        tv.missSearches = 2
+        patient().use { a -> assertEquals("lg-webos-4a3b-sim-tv", a.deviceId(a.discover().toList().single()).value) }
+    }
+
+    @Test
+    fun aTvAddedByAddressHasTheIdentityItAnnounces(): Unit = runBlocking {
+        val added = adapter.resolveManual(adapter.manualDevice("127.0.0.10", "Den TV", null).getOrNull()!!).getOrNull()!!
+        assertEquals("Den TV", added.displayName)
+        assertEquals("lg-webos-4a3b-sim-tv", adapter.deviceId(added).value)
+        assertNotNull(adapter.pair(added, RecordingPrompt()).getOrNull())
+    }
+
+    @Test
+    fun aTvThatNeverAnswersSearchesCanBeAddedAndIsNotFoundTwiceLater(): Unit = runBlocking {
+        tv.missSearches = 1
+        val added = adapter.resolveManual(adapter.manualDevice("127.0.0.10", "", null).getOrNull()!!).getOrNull()!!
+        assertEquals("lg-webos-ip-127-0-0-10", adapter.deviceId(added).value)
+        assertEquals(0, tv.issuedKeys.size, "nothing is asked of the TV before pairing")
+        assertEquals(added.key, discoverOne().key)
+
+        assertIs<PatchbayError.Unreachable>(adapter.resolveManual(adapter.manualDevice("127.0.0.78", "", null).getOrNull()!!).errorOrNull())
+    }
+
     @Test
     fun pairingShowsFingerprintThenAsksUserToAcceptOnTv(): Unit = runBlocking {
         val d = discoverOne()

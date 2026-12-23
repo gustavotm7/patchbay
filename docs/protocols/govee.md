@@ -15,6 +15,7 @@ Simulator: `simulators/src/jvmShared/.../GoveeSimulator.kt` · Contract tests: `
 | Purpose | Direction | Address / port |
 |---|---|---|
 | Scan | client → multicast | `239.255.255.250:4001` |
+| Scan, one light by address | client → device | `<device IP>:4001`, same message (govee-local-api does this for lights outside multicast reach) |
 | Scan reply, status reply | device → **client IP, port 4002** (fixed, not the request's source port) | unicast |
 | Commands, `devStatus` request | client → device | `<device-ip>:4003` |
 

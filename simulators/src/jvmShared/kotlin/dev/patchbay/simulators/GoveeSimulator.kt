@@ -44,6 +44,9 @@ public class GoveeSimulator(
     @Volatile public var offline: Boolean = false
     @Volatile public var malformedReplies: Boolean = false
 
+    /** How many scans never reach the light, as happens to multicast over Wi-Fi. */
+    @Volatile public var missScans: Int = 0
+
     /** Every command received, with a monotonic timestamp (for pacing tests). */
     public val received: MutableList<Pair<Long, String>> = CopyOnWriteArrayList()
 
@@ -82,7 +85,7 @@ public class GoveeSimulator(
         val cmd = (msg["cmd"] as? JsonPrimitive)?.content ?: return null
         val data = msg["data"] as? JsonObject ?: JsonObject(emptyMap())
         return when (cmd) {
-            "scan" -> """{"msg":{"cmd":"scan","data":{"ip":"$address","device":"$deviceId","sku":"$sku",""" +
+            "scan" -> if (missScans > 0) { missScans--; null } else """{"msg":{"cmd":"scan","data":{"ip":"$address","device":"$deviceId","sku":"$sku",""" +
                 """"bleVersionHard":"3.01.01","bleVersionSoft":"1.03.01","wifiVersionHard":"1.00.10","wifiVersionSoft":"1.02.03"}}}"""
             "devStatus" -> status()
             "turn" -> { on = data["value"]?.jsonPrimitive?.int == 1; null }

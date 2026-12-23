@@ -50,6 +50,8 @@ public class WebOsSimulator(
 
     private val bind = InetAddress.getByName(address)
     private val server: SSLServerSocket
+    /** How many searches never reach the TV, as happens to multicast over Wi-Fi. */
+    @Volatile public var missSearches: Int = 0
     private val ssdp = DatagramSocket(InetSocketAddress(bind, 0))
     private val wol = DatagramSocket(InetSocketAddress(bind, 0))
     public val wssPort: Int get() = server.localPort
@@ -84,6 +86,7 @@ public class WebOsSimulator(
             while (!ssdp.isClosed) {
                 val p = DatagramPacket(buf, buf.size)
                 if (runCatching { ssdp.receive(p) }.isFailure) break
+                if (missSearches > 0) { missSearches--; continue }
                 val reply = ("HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nLOCATION: http://$address:1990/\r\n" +
                     "SERVER: WebOS/6.0 UPnP/1.0\r\nST: urn:lge-com:service:webos-second-screen:1\r\n" +
                     "USN: uuid:4a3b-sim-tv::urn:lge-com:service:webos-second-screen:1\r\n\r\n").toByteArray()

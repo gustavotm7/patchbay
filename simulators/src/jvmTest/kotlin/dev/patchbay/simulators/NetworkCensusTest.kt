@@ -8,6 +8,7 @@ import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -57,6 +58,27 @@ class NetworkCensusTest {
         val t = found[1]
         assertEquals("WebOS/4.1.0 UPnP/1.0", t.server)
         assertEquals(listOf("LG webOS TV: local control"), t.hints)
+    }
+
+    /** Some small responders read only the first question of a datagram, and any device can miss the first datagram. */
+    @Test
+    fun aResponderThatOnlyUnderstandsOneQuestionAtATimeIsFound(): Unit = runBlocking {
+        val asked = CopyOnWriteArrayList<List<String>>()
+        val s = DatagramSocket(InetSocketAddress(InetAddress.getByName("127.0.0.9"), 0))
+        thread(isDaemon = true) {
+            val p = DatagramPacket(ByteArray(9000), 9000)
+            while (runCatching { s.receive(p) }.isSuccess) {
+                val q = (Dns.parse(p.data.copyOf(p.length)) as PatchbayResult.Ok).value.questions
+                asked += q
+                if (q == listOf("_googlecast._tcp.local")) MdnsFixtures.castResponse().let { s.send(DatagramPacket(it, it.size, p.socketAddress)) }
+            }
+        }
+        val census = NetworkCensus(NetGuard(), NetworkCensus.Config("127.0.0.9", s.localPort, "127.0.0.9", 9, windowMs = 2_400, bindLoopbackOnly = true))
+        val found = (census.run() as PatchbayResult.Ok).value
+        s.close()
+        assertEquals(listOf("Living TV"), found.map { it.friendlyName })
+        assertEquals(9, asked.size, "three rounds: one full question each, and three single ones in the last two")
+        assertTrue(listOf("_hap._tcp.local") in asked)
     }
 
     @Test

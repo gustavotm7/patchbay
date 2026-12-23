@@ -11,7 +11,7 @@ Contract tests: `simulators/src/jvmTest/.../WebOsContractTest.kt`
 
 ## Transport and trust
 
-- **Discovery:** SSDP M-SEARCH with `ST: urn:lge-com:service:webos-second-screen:1`. The TV answers by unicast.
+- **Discovery:** SSDP M-SEARCH with `ST: urn:lge-com:service:webos-second-screen:1`. The TV answers by unicast. The search is sent three times (Wi-Fi multicast is lossy); a TV can also be added by address.
 - **Connection:** `wss://<tv>:3001` only. The TV's self-signed key is **pinned on first use** (ADR 0005).
   aiowebostv tries cleartext `ws://:3000` first; **we never do**, so the client key never crosses the LAN
   unencrypted.

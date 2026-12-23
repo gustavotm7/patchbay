@@ -8,6 +8,7 @@ import dev.patchbay.core.adapter.ManualAdd
 import dev.patchbay.core.adapter.Pairing
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.RecentProblems
+import dev.patchbay.core.discovery.Asking
 import dev.patchbay.core.discovery.Ssdp
 import dev.patchbay.core.model.AdapterId
 import dev.patchbay.core.model.Capability
@@ -67,7 +68,7 @@ public class BambuAdapter(
         /** Many printers only broadcast NOTIFY to this port (Bambu Studio listens here). 0 = don't listen. */
         val notifyPort: Int = 2021,
         val mqttPort: Int = BambuReport.MQTT_PORT,
-        val scanWindowMs: Long = 2_500,
+        val scanWindowMs: Long = 4_000,
         val connectTimeoutMs: Int = 5_000,
         /** MQTT keepalive is 60 s; we ping when nothing has arrived for this long. */
         val idleMs: Int = 20_000,
@@ -146,11 +147,16 @@ public class BambuAdapter(
         search?.let { s ->
             launch {
                 s.use {
-                    for (t in config.ssdpTargets) for (port in config.ssdpPorts) {
-                        val a = (netGuard.address(t) as? PatchbayResult.Ok)?.value ?: continue
-                        it.send(a, port, Ssdp.search(BambuReport.SSDP_ST))
+                    val asking = launch {
+                        Asking.repeatedly { _ ->
+                            for (t in config.ssdpTargets) for (port in config.ssdpPorts) {
+                                val a = (netGuard.address(t) as? PatchbayResult.Ok)?.value ?: continue
+                                it.send(a, port, Ssdp.search(BambuReport.SSDP_ST))
+                            }
+                        }
                     }
                     listen(it)
+                    asking.cancel()
                 }
             }
         }

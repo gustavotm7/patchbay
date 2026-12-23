@@ -1,20 +1,24 @@
 package dev.patchbay.core.discovery
 
+import dev.patchbay.core.net.GuardedUdp
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.result.PatchbayResult
 import kotlin.random.Random
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 /**
  * The network census (brief §5, Inventory): who answers on this LAN, and what they say they are.
  *
- * Sends, once per run, from one ephemeral UDP port:
+ * Sends, three times per run ([Asking]), from one ephemeral UDP port:
  * - an mDNS DNS-SD meta-query plus PTR queries for the service types we care about. Because the source
  *   port isn't 5353, responders reply by unicast (RFC 6762 §6.7), so we never compete for port 5353.
  * - an SSDP `M-SEARCH ssdp:all` with MX=2.
  * Then it listens for [windowMs]. Replies are grouped by their LAN source address; non-LAN sources are
- * dropped by NetGuard before parsing. Polite by construction: two multicast datagrams per run.
+ * dropped by NetGuard before parsing. The repeats also ask for the things we can control one question at a time, because some small
+ * responders only read the first question of a datagram. Polite by construction: at most twelve small multicast datagrams per run.
  */
 public class NetworkCensus(
     private val netGuard: NetGuard,
@@ -25,7 +29,7 @@ public class NetworkCensus(
         val mdnsPort: Int = Dns.MDNS_PORT,
         val ssdpTarget: String = Ssdp.GROUP_V4,
         val ssdpPort: Int = Ssdp.PORT,
-        val windowMs: Long = 3_000,
+        val windowMs: Long = 4_500,
         val bindLoopbackOnly: Boolean = false,
     )
 
@@ -34,27 +38,39 @@ public class NetworkCensus(
             is PatchbayResult.Ok -> r.value
             is PatchbayResult.Err -> return r
         }
-        sock.use { s ->
-            val mdns = netGuard.address(config.mdnsTarget)
-            val ssdp = netGuard.address(config.ssdpTarget)
-            if (mdns is PatchbayResult.Ok) s.send(mdns.value, config.mdnsPort, Dns.ptrQuery(Random.nextInt(1, 0xFFFF), QUERY_TYPES))
-            if (ssdp is PatchbayResult.Ok) s.send(ssdp.value, config.ssdpPort, Ssdp.search())
-
-            val acc = LinkedHashMap<String, Builder>()
-            val deadline = System.nanoTime() + config.windowMs * 1_000_000
-            while (currentCoroutineContext().isActive) {
-                val left = ((deadline - System.nanoTime()) / 1_000_000).toInt()
-                if (left <= 0) break
-                val d = (s.receive(9_000, left) as? PatchbayResult.Ok)?.value ?: continue
-                val b = acc.getOrPut(d.from.literal) { Builder(d.from.literal) }
-                if (looksLikeHttp(d.payload)) {
-                    (Ssdp.parse(d.payload) as? PatchbayResult.Ok)?.value?.let(b::add)
-                } else {
-                    (Dns.parse(d.payload) as? PatchbayResult.Ok)?.value?.takeIf { it.isResponse }?.let(b::add)
-                }
+        return sock.use { s ->
+            coroutineScope {
+                val asking = launch { Asking.repeatedly { attempt -> ask(s, attempt) } }
+                try { PatchbayResult.Ok(listen(s)) } finally { asking.cancel() }
             }
-            return PatchbayResult.Ok(acc.values.filter { it.seen }.map { it.build() }.sortedBy { it.address })
         }
+    }
+
+    private suspend fun ask(s: GuardedUdp, attempt: Int) {
+        val mdns = (netGuard.address(config.mdnsTarget) as? PatchbayResult.Ok)?.value
+        val ssdp = (netGuard.address(config.ssdpTarget) as? PatchbayResult.Ok)?.value
+        if (mdns != null) {
+            s.send(mdns, config.mdnsPort, Dns.ptrQuery(Random.nextInt(1, 0xFFFF), QUERY_TYPES))
+            if (attempt > 0) for (type in CONTROLLABLE) s.send(mdns, config.mdnsPort, Dns.ptrQuery(Random.nextInt(1, 0xFFFF), listOf(type)))
+        }
+        if (ssdp != null) s.send(ssdp, config.ssdpPort, Ssdp.search())
+    }
+
+    private suspend fun listen(s: GuardedUdp): List<Finding> {
+        val acc = LinkedHashMap<String, Builder>()
+        val deadline = System.nanoTime() + config.windowMs * 1_000_000
+        while (currentCoroutineContext().isActive) {
+            val left = ((deadline - System.nanoTime()) / 1_000_000).toInt()
+            if (left <= 0) break
+            val d = (s.receive(9_000, left) as? PatchbayResult.Ok)?.value ?: continue
+            val b = acc.getOrPut(d.from.literal) { Builder(d.from.literal) }
+            if (looksLikeHttp(d.payload)) {
+                (Ssdp.parse(d.payload) as? PatchbayResult.Ok)?.value?.let(b::add)
+            } else {
+                (Dns.parse(d.payload) as? PatchbayResult.Ok)?.value?.takeIf { it.isResponse }?.let(b::add)
+            }
+        }
+        return acc.values.filter { it.seen }.map { it.build() }.sortedBy { it.address }
     }
 
     private class Builder(val address: String) {
@@ -121,6 +137,8 @@ public class NetworkCensus(
             "_matterc._udp.local", "_ipp._tcp.local", "_airplay._tcp.local", "_androidtvremote2._tcp.local",
             "_http._tcp.local", "_printer._tcp.local", "_raop._tcp.local", "_spotify-connect._tcp.local",
         )
+
+        private val CONTROLLABLE = listOf("_googlecast._tcp.local", "_hap._tcp.local", "_androidtvremote2._tcp.local")
 
         /** "Living-TV._googlecast._tcp.local" or "_googlecast._tcp.local" -> "_googlecast._tcp". */
         public fun serviceType(name: String): String {

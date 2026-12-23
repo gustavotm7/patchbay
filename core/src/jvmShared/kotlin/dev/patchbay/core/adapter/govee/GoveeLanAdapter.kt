@@ -4,9 +4,12 @@ import dev.patchbay.core.adapter.AdapterHealth
 import dev.patchbay.core.adapter.DeviceAdapter
 import dev.patchbay.core.adapter.DiscoveredDevice
 import dev.patchbay.core.adapter.HealthState
+import dev.patchbay.core.adapter.ManualAdd
 import dev.patchbay.core.adapter.Pairing
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.RecentProblems
+import dev.patchbay.core.discovery.Asking
+import dev.patchbay.core.home.Names
 import dev.patchbay.core.model.AdapterId
 import dev.patchbay.core.model.Capability
 import dev.patchbay.core.model.Command
@@ -29,11 +32,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -63,7 +69,7 @@ public class GoveeLanAdapter(
         /** Devices always reply to this port, regardless of our source port. 0 = ephemeral (tests only). */
         val listenPort: Int = GoveeProtocol.LISTEN_PORT,
         val commandPort: Int = GoveeProtocol.COMMAND_PORT,
-        val scanWindowMs: Long = 2_000,
+        val scanWindowMs: Long = 3_500,
         val statusTimeoutMs: Long = 1_500,
         val pollIntervalMs: Long = 5_000,
         /** Minimum gap between datagrams to one device; Govee firmware drops rapid bursts. */
@@ -75,7 +81,9 @@ public class GoveeLanAdapter(
     override val id: AdapterId = ID
     override val systemName: String = "Govee lights"
     override val discoveryNote: String =
-        "Turn on “LAN Control” for each light in the Govee app (not every model has it). Lights reply on UDP port 4002. On Windows, make sure your Wi-Fi is set to a Private network (Settings → Network → Wi-Fi → your network → Private) and that Windows Firewall allows Patchbay on it."
+        "Turn on “LAN Control” for each light in the Govee app: open the light, then its settings (not every model has it). Then scan again, or add the light by its address below. Lights reply on UDP port 4002. On Windows, make sure your Wi-Fi is set to a Private network (Settings → Network → Wi-Fi → your network → Private) and that Windows Firewall allows Patchbay on it."
+
+    override val manualAdd: ManualAdd = ManualAdd(ID, "Govee light", "Name (optional)", keyOptional = true)
 
     private val known = ConcurrentHashMap<DeviceId, LanAddress>()
     private val pendingStatus = ConcurrentHashMap<LanAddress, CompletableDeferred<GoveeProtocol.Message.Status>>()
@@ -94,6 +102,8 @@ public class GoveeLanAdapter(
     private val problems = RecentProblems()
     private val scanInfo = ConcurrentHashMap<DeviceId, Pair<GoveeProtocol.Message.ScanReply, Boolean>>()
     private val statusTimeouts = AtomicLong()
+    private val scansSent = AtomicLong()
+    private val scanAnswers = AtomicLong()
 
     private fun rejected(why: String) {
         rejectedMessages++
@@ -109,16 +119,18 @@ public class GoveeLanAdapter(
     }
 
     override fun adapterDiagnostics(): List<String> =
-        listOf("messages rejected as out of spec: $rejectedMessages; status requests that got no answer: ${statusTimeouts.get()}") + problems.list().map { "problem: $it" }
+        listOf("listening on the reply port: ${socket != null}; scans sent: ${scansSent.get()}; scan answers heard: ${scanAnswers.get()}; messages rejected as out of spec: $rejectedMessages; status requests that got no answer: ${statusTimeouts.get()}") + problems.list().map { "problem: $it" }
 
     /** Binds the listen socket and starts the receive loop. Idempotent. */
     public fun start(): PatchbayResult<Int> {
         socket?.let { return PatchbayResult.Ok(it.localPort) }
         val s = when (val r = netGuard.openUdp(config.listenPort, config.bindLoopbackOnly)) {
             is PatchbayResult.Ok -> r.value
-            is PatchbayResult.Err -> return PatchbayResult.Err(
-                PatchbayError.Unreachable("Govee needs UDP port ${config.listenPort}; is another app (e.g. Home Assistant) using it?"),
-            )
+            is PatchbayResult.Err -> {
+                val why = PatchbayError.Unreachable("Govee needs UDP port ${config.listenPort}; is another app (e.g. Home Assistant) using it?")
+                problems.add(why.message)
+                return PatchbayResult.Err(why)
+            }
         }
         socket = s
         receiver = scope.launch {
@@ -127,7 +139,7 @@ public class GoveeLanAdapter(
                 when (val m = GoveeProtocol.parse(d.payload)) {
                     is PatchbayResult.Err -> rejected(m.error.message)
                     is PatchbayResult.Ok -> when (val msg = m.value) {
-                        is GoveeProtocol.Message.ScanReply -> scanReplies.tryEmit(d.from to msg)
+                        is GoveeProtocol.Message.ScanReply -> { scanAnswers.incrementAndGet(); scanReplies.tryEmit(d.from to msg) }
                         is GoveeProtocol.Message.Status -> pendingStatus.remove(d.from)?.complete(msg)
                     }
                 }
@@ -142,26 +154,67 @@ public class GoveeLanAdapter(
         // Subscribe before sending the scan so no early reply is missed.
         val collector = launch(start = CoroutineStart.UNDISPATCHED) {
             scanReplies.collect { (from, reply) ->
-                if (seen.add(reply.deviceKey)) {
-                    val deviceId = deviceIdFor(reply.deviceKey)
-                    known[deviceId] = from
-                    scanInfo[deviceId] = reply to (reply.claimedIp == from.literal)
-                    send(
-                        DiscoveredDevice(
-                            adapter = ID, key = reply.deviceKey, address = from.literal, port = config.commandPort,
-                            kind = DeviceKind.LIGHT, vendor = "Govee", model = reply.sku, displayName = null,
-                            controlPath = ControlPath.LOCAL_AFTER_SETUP, seenAt = EpochMillis(clock()),
-                        ),
-                    )
-                }
+                if (seen.add(reply.deviceKey)) send(remember(from, reply, name = null))
             }
         }
-        for (t in config.scanTargets) {
-            val target = (netGuard.address(t) as? PatchbayResult.Ok)?.value ?: continue
-            paced(target) { s.send(target, config.scanPort, GoveeProtocol.scan) }
+        val asking = launch {
+            Asking.repeatedly {
+                for (t in config.scanTargets) (netGuard.address(t) as? PatchbayResult.Ok)?.value?.let { askWho(s, it) }
+            }
         }
         delay(config.scanWindowMs)
+        asking.cancel()
         collector.cancel()
+    }
+
+    private suspend fun askWho(s: GuardedUdp, target: LanAddress) {
+        val r = paced(target) { s.send(target, config.scanPort, GoveeProtocol.scan) }
+        if (r is PatchbayResult.Err) problems.add("scan could not be sent: ${r.error::class.simpleName}") else scansSent.incrementAndGet()
+    }
+
+    private fun remember(from: LanAddress, reply: GoveeProtocol.Message.ScanReply, name: String?): DiscoveredDevice {
+        val deviceId = deviceIdFor(reply.deviceKey)
+        known[deviceId] = from
+        scanInfo[deviceId] = reply to (reply.claimedIp == from.literal)
+        return DiscoveredDevice(
+            adapter = ID, key = reply.deviceKey, address = from.literal, port = config.commandPort,
+            kind = DeviceKind.LIGHT, vendor = "Govee", model = reply.sku, displayName = name,
+            controlPath = ControlPath.LOCAL_AFTER_SETUP, seenAt = EpochMillis(clock()),
+        )
+    }
+
+    /** For Add by address: a placeholder; [resolveManual] then asks the light who it is. */
+    override fun manualDevice(address: String, key: String, choice: String?): PatchbayResult<DiscoveredDevice> {
+        val a = when (val r = netGuard.address(address)) {
+            is PatchbayResult.Ok -> r.value
+            is PatchbayResult.Err -> return r
+        }
+        return PatchbayResult.Ok(
+            DiscoveredDevice(
+                adapter = ID, key = "pending", address = a.literal, port = config.commandPort, kind = DeviceKind.LIGHT, vendor = "Govee", model = null,
+                displayName = Names.clean(key), controlPath = ControlPath.LOCAL_AFTER_SETUP, seenAt = EpochMillis(clock()),
+            ),
+        )
+    }
+
+    /** Lights answer the same scan message sent straight to them, which works where the router doesn't pass multicast on. */
+    override suspend fun resolveManual(found: DiscoveredDevice): PatchbayResult<DiscoveredDevice> {
+        val addr = when (val r = netGuard.address(found.address)) {
+            is PatchbayResult.Ok -> r.value
+            is PatchbayResult.Err -> return r
+        }
+        (start() as? PatchbayResult.Err)?.let { return it }
+        val s = socket ?: return PatchbayResult.Err(PatchbayError.Unreachable("Govee adapter not started"))
+        val reply = withTimeoutOrNull(config.scanWindowMs) {
+            coroutineScope {
+                val answer = async(start = CoroutineStart.UNDISPATCHED) { scanReplies.first { it.first == addr }.second }
+                val asking = launch { Asking.repeatedly { askWho(s, addr) } }
+                answer.await().also { asking.cancel() }
+            }
+        } ?: return PatchbayResult.Err(
+            PatchbayError.Unreachable("No Govee light answered at that address. Turn on “LAN Control” for it in the Govee app (not every model has it), and check the IP."),
+        )
+        return PatchbayResult.Ok(remember(addr, reply, found.displayName))
     }
 
     override fun restore(device: DeviceId, address: String, pairing: Pairing?): PatchbayResult<Unit> =

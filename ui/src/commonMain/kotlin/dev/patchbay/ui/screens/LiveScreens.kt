@@ -446,7 +446,11 @@ internal fun MissingDevicePanel(live: LiveHome) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 PText("Missing a device?", Patchbay.type.bodyStrong)
-                PText("What to check, and how to add cameras and Tuya bulbs.", Patchbay.type.caption, c.textSecondary)
+                PText(
+                    if (silent.isEmpty()) "What to check, and how to add a device by its address."
+                    else "Not found: ${silent.joinToString(", ") { it.name }}. See what each one needs, or add it by its address.",
+                    Patchbay.type.caption, c.textSecondary,
+                )
             }
             HSpace(Space.m)
             PButton(if (open) "Close" else "Help", { open = !open })

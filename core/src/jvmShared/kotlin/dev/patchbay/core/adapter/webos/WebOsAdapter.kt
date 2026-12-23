@@ -4,10 +4,14 @@ import dev.patchbay.core.adapter.AdapterHealth
 import dev.patchbay.core.adapter.DeviceAdapter
 import dev.patchbay.core.adapter.DiscoveredDevice
 import dev.patchbay.core.adapter.HealthState
+import dev.patchbay.core.adapter.ManualAdd
 import dev.patchbay.core.adapter.Pairing
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.RecentProblems
+import dev.patchbay.core.discovery.Asking
+import dev.patchbay.core.discovery.DeviceKey
 import dev.patchbay.core.discovery.Ssdp
+import dev.patchbay.core.home.Names
 import dev.patchbay.core.model.AdapterId
 import dev.patchbay.core.model.Capability
 import dev.patchbay.core.model.CapabilityState
@@ -19,6 +23,7 @@ import dev.patchbay.core.model.DeviceSnapshot
 import dev.patchbay.core.model.EpochMillis
 import dev.patchbay.core.model.MediaAction
 import dev.patchbay.core.model.Reachability
+import dev.patchbay.core.net.GuardedUdp
 import dev.patchbay.core.net.LanAddress
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.net.WakeOnLan
@@ -36,6 +41,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -62,7 +68,7 @@ public class WebOsAdapter(
         val ssdpTargets: List<String> = listOf(Ssdp.GROUP_V4),
         val ssdpPort: Int = Ssdp.PORT,
         val wssPort: Int = Ssap.WSS_PORT,
-        val scanWindowMs: Long = 2_500,
+        val scanWindowMs: Long = 4_000,
         val replyTimeoutMs: Int = 4_000,
         val pairingTimeoutMs: Int = 60_000,
         val pollIntervalMs: Long = 5_000,
@@ -77,8 +83,9 @@ public class WebOsAdapter(
     override fun trustChanged(device: DeviceId): Boolean = device in trustBroken
     override suspend fun unpair(device: DeviceId) { trustBroken -= device }
     override val systemName: String = "LG TVs"
-    override val discoveryNote: String = "The TV must be on, on the same network, with “LG Connect Apps” (or “Mobile TV On”) enabled in its settings."
+    override val discoveryNote: String = "The TV must be on, on the same network, with “LG Connect Apps” (or “Mobile TV On”) enabled in its settings. If a scan still misses it, add it by its address below."
     override val requiresPairing: Boolean = true
+    override val manualAdd: ManualAdd = ManualAdd(ID, "LG TV", "Name (optional)", keyOptional = true)
 
     private class Known(val address: LanAddress, val clientKey: String?, val pin: String?, val name: String)
 
@@ -125,30 +132,71 @@ public class WebOsAdapter(
     override fun discover(): Flow<DiscoveredDevice> = channelFlow {
         val sock = (netGuard.openUdp(0, config.bindLoopbackOnly) as? PatchbayResult.Ok)?.value ?: return@channelFlow
         sock.use { s ->
-            for (t in config.ssdpTargets) {
-                val a = (netGuard.address(t) as? PatchbayResult.Ok)?.value ?: continue
-                s.send(a, config.ssdpPort, Ssdp.search(Ssap.SSDP_ST))
+            val asking = launch {
+                Asking.repeatedly {
+                    for (t in config.ssdpTargets) (netGuard.address(t) as? PatchbayResult.Ok)?.value?.let { s.send(it, config.ssdpPort, Ssdp.search(Ssap.SSDP_ST)) }
+                }
             }
             val seen = HashSet<String>()
             val deadline = System.nanoTime() + config.scanWindowMs * 1_000_000
             while (currentCoroutineContext().isActive) {
                 val left = ((deadline - System.nanoTime()) / 1_000_000).toInt()
                 if (left <= 0) break
-                val d = (s.receive(4_096, left) as? PatchbayResult.Ok)?.value ?: continue
-                val reply = (Ssdp.parse(d.payload) as? PatchbayResult.Ok)?.value ?: continue
-                if (reply.st?.contains("webos-second-screen") != true) continue
-                val key = reply.usn?.substringAfter("uuid:")?.substringBefore("::")?.filter { it.isLetterOrDigit() || it == '-' }?.take(48)
-                    ?.takeIf { it.isNotEmpty() } ?: d.from.literal.replace('.', '-').replace(':', '-')
-                if (!seen.add(key)) continue
-                known.putIfAbsent(DeviceId("lg-webos-$key"), Known(d.from, null, null, "LG TV"))
-                send(
-                    DiscoveredDevice(
-                        adapter = ID, key = key, address = d.from.literal, port = config.wssPort, kind = DeviceKind.TV,
-                        vendor = "LG", model = "webOS TV", displayName = null,
-                        controlPath = ControlPath.LOCAL, seenAt = EpochMillis(clock()),
-                    ),
-                )
+                val (from, key) = nextTv(s, left) ?: continue
+                if (seen.add(key)) send(found(from, key, null))
             }
+            asking.cancel()
+        }
+    }
+
+    /** The next answer from an LG TV within [timeoutMs]: where it came from and the TV's key. */
+    private suspend fun nextTv(s: GuardedUdp, timeoutMs: Int): Pair<LanAddress, String>? {
+        val d = (s.receive(4_096, timeoutMs) as? PatchbayResult.Ok)?.value ?: return null
+        val reply = (Ssdp.parse(d.payload) as? PatchbayResult.Ok)?.value ?: return null
+        if (reply.st?.contains("webos-second-screen") != true) return null
+        // A TV that was added by address, before it ever answered a search, stays the same TV.
+        val byAddress = DeviceKey.byAddress(d.from.literal)
+        if (known[DeviceId("lg-webos-$byAddress")]?.address == d.from) return d.from to byAddress
+        val key = reply.usn?.substringAfter("uuid:")?.substringBefore("::")?.filter { it.isLetterOrDigit() || it == '-' }?.take(48)?.takeIf { it.isNotEmpty() }
+        return d.from to (key ?: d.from.literal.replace('.', '-').replace(':', '-'))
+    }
+
+    private fun found(from: LanAddress, key: String, name: String?): DiscoveredDevice {
+        known.putIfAbsent(DeviceId("lg-webos-$key"), Known(from, null, null, "LG TV"))
+        return DiscoveredDevice(
+            adapter = ID, key = key, address = from.literal, port = config.wssPort, kind = DeviceKind.TV, vendor = "LG", model = "webOS TV",
+            displayName = name, controlPath = ControlPath.LOCAL, seenAt = EpochMillis(clock()),
+        )
+    }
+
+    /** For Add by address: a placeholder; [resolveManual] then looks whether a TV is there. */
+    override fun manualDevice(address: String, key: String, choice: String?): PatchbayResult<DiscoveredDevice> {
+        val a = when (val r = netGuard.address(address)) {
+            is PatchbayResult.Ok -> r.value
+            is PatchbayResult.Err -> return r
+        }
+        return PatchbayResult.Ok(
+            DiscoveredDevice(
+                adapter = ID, key = "pending", address = a.literal, port = config.wssPort, kind = DeviceKind.TV, vendor = "LG", model = "webOS TV",
+                displayName = Names.clean(key), controlPath = ControlPath.LOCAL, seenAt = EpochMillis(clock()),
+            ),
+        )
+    }
+
+    /** Asks the TV directly who it is; one that doesn't say is still accepted if its control port is open. Nothing is sent to that port before pairing. */
+    override suspend fun resolveManual(found: DiscoveredDevice): PatchbayResult<DiscoveredDevice> {
+        val addr = when (val r = netGuard.address(found.address)) {
+            is PatchbayResult.Ok -> r.value
+            is PatchbayResult.Err -> return r
+        }
+        val said = (netGuard.openUdp(0, config.bindLoopbackOnly) as? PatchbayResult.Ok)?.value?.use { s ->
+            s.send(addr, config.ssdpPort, Ssdp.search(Ssap.SSDP_ST, mx = 1))
+            nextTv(s, DIRECT_ANSWER_MS)?.takeIf { it.first == addr }?.second
+        }
+        if (said != null) return PatchbayResult.Ok(found(addr, said, found.displayName))
+        return when (val r = netGuard.connectTcp(addr, config.wssPort, 2_000)) {
+            is PatchbayResult.Ok -> { r.value.close(); PatchbayResult.Ok(found(addr, DeviceKey.byAddress(addr.literal), found.displayName)) }
+            is PatchbayResult.Err -> PatchbayResult.Err(PatchbayError.Unreachable("No LG TV answered at that address. Check the IP, and that the TV is on."))
         }
     }
 
@@ -395,6 +443,7 @@ public class WebOsAdapter(
 
     public companion object {
         public val ID: AdapterId = AdapterId("lg-webos")
+        private const val DIRECT_ANSWER_MS = 1_500
         private const val MAX_URIS = 24
     }
 }
