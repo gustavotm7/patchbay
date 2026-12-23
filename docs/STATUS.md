@@ -50,7 +50,7 @@ what was fixed since: `docs/adr/0018-review-follow-ups.md`. Everything it left o
 
 | Area | State | Verified how |
 |---|---|---|
-| CI | **9 jobs:** policy (with the compiled-code self-test), JVM tests (cold cache, compiled-code check), screenshots (including the UI behaviour tests), Android APK (R8 + lint + permission allowlist), Android app started on an emulator, Windows MSI and portable zip (compiled-code check, the app started), desktop start-up, interop, SBOM. All 9 green at `113411f` (run 124) | GitHub Actions on `ci/verification-bootstrap` |
+| CI | **9 jobs:** policy (with the compiled-code self-test), JVM tests (cold cache, compiled-code check), screenshots (including the UI behaviour tests), Android APK (R8 + lint + permission allowlist), Android app started on an emulator (debug and minified release), Windows MSI and portable zip (compiled-code check, the app started), desktop start-up, interop, SBOM. All 9 green at `5be54e2` (run 128) | GitHub Actions on `ci/verification-bootstrap` |
 | Dependency verification | Strict checksums for every artifact, plus publisher signatures against a committed keyring (ADR 0019); covers Android/Compose/AGP 9.4.1 | Every build |
 | Demo home UI | Floor plan, thermostat, printer, design system, in dark/light/night, phone and desktop | Screenshot renders (`docs/design/screens/`) |
 | **NetGuard** | LAN-only TCP/UDP/multicast; no DNS, no proxies; non-LAN inbound dropped | 18 unit tests (policy + sockets) |
@@ -97,11 +97,13 @@ what was fixed since: `docs/adr/0018-review-follow-ups.md`. Everything it left o
 
 ## Get the builds
 
-Latest build: version **0.1.121 (b6d41e7)**, CI run `50884431925` (all 8 jobs green; the links below are all from it). Settings → About shows that label. You need to be signed in to GitHub. The links work until **2027-03-21**.
+Latest build: version **0.1.128 (5be54e2)**, CI run `51298460833` (all 9 jobs green; the links below are all from it). Settings → About shows that label. You need to be signed in to GitHub. The links work until **2027-03-23**.
 
-- Windows portable (no install, recommended): https://github.com/gustavotm7/patchbay/actions/runs/50884431925/artifacts/17475275005
-- Android (install `app-android-debug.apk` from inside; ignore the unsigned release one): https://github.com/gustavotm7/patchbay/actions/runs/50884431925/artifacts/17473727405
-- Windows MSI (optional installer): https://github.com/gustavotm7/patchbay/actions/runs/50884431925/artifacts/17474960803
+- Android (install `app-android-debug.apk` from inside; the unsigned release one is for the store): https://github.com/gustavotm7/patchbay/actions/runs/51298460833/artifacts/17647909084
+- Windows portable (no install): https://github.com/gustavotm7/patchbay/actions/runs/51298460833/artifacts/17646784649
+- Windows MSI (optional installer): https://github.com/gustavotm7/patchbay/actions/runs/51298460833/artifacts/17647966928
+
+Android test builds are each signed with a throwaway key, so a new one can't update an old one: make a backup in Settings, uninstall, install, restore (or add the fixed debug key, `docs/RELEASE.md`).
 
 Then run the ten steps in `docs/HARDWARE_TEST.md`, "First contact"; the per-device sections after it are for later. Older notes, ideas and the Phase 0 report are in `docs/archive/`.
 
