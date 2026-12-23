@@ -4,7 +4,7 @@ Read this, then `docs/PLAN.md` (what we are doing and why) and `docs/STATUS.md` 
 
 ## Current state (2026-12-23)
 
-- **Goal:** a Play Store closed test with real people. `docs/PLAN.md` has the milestones; milestone 1 (first five minutes on Android) is done. **Next is
+- **Goal:** a Play Store closed test with real people. `docs/PLAN.md` has the milestones; milestones 1 and 1b (first five minutes, everyday polish) are done. **Next is
   milestone 2: the owner's ten steps on a phone** (`docs/HARDWARE_TEST.md`), then fixing what it finds.
 - The owner reports that everything tried so far worked. Details aren't recorded; ask which devices and which app.
 - Branch `ci/verification-bootstrap` holds everything; `main` is the 2026-11-05 baseline and still the default branch (only the owner can change that).
@@ -14,6 +14,8 @@ Read this, then `docs/PLAN.md` (what we are doing and why) and `docs/STATUS.md` 
 - Dependency verification needs signatures as well as checksums (`docs/SUPPLY_CHAIN.md`). Never make it lenient; for a new signer run the `verification-bootstrap` workflow.
   "Repository MavenRepo is disabled" with HTTP 429 is Maven Central's rate limit, not verification: wait and rerun.
 - Shared UI pieces live in `ui/.../designsystem/Inputs.kt` and `ui/.../screens/Common.kt`: use them instead of a new text field, copy button, header or pairing flow.
+  Every message goes through `LocalNotices` (`Notices.kt`): never a text next to a button. `Setup` holds pairing, naming and placing for a screen.
+  Screens are tested through `show { }`, which provides the message bar; `DemoLiveHome` is a working pretend home for renders and the demo.
   What the Android shell provides to the shared UI: `LocalBackHandler`, `LocalLanAccess`, `LocalCameraPlayer`.
 
 ## Paste this to start a new session

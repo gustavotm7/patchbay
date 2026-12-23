@@ -455,6 +455,22 @@ Needs a Windows or Android build that has Automations → New → When: **Device
 | AU1.12 | After dark (or make a window with **Between** that includes the current time, for example 00:00 until 23:59), repeat | The scene runs |
 | AU1.13 | Make an automation with **Only at home**, turn Away mode on (Automations → Away), trigger it; then turn Away mode off and trigger it again | Away: "Not run: … only runs when you are at home". Home: it runs |
 
+## Everyday use on a phone (EV1.x, 2026-12-23)
+
+| # | Step | Expected |
+|---|---|---|
+| EV1.1 | Drag sideways on a light that is on | The bar and the percentage follow; the light dims when you let go. Scrolling up and down still scrolls |
+| EV1.2 | A room with something on → **Turn off**, then **Undo** | Only that room goes off, then comes back |
+| EV1.3 | Settings → App lock → After 15 minutes; leave for 5 minutes and return | No fingerprint asked |
+| EV1.4 | Settings → App lock → Only for settings and cameras; close Patchbay fully and open it | Lights work at once; Settings and a camera ask |
+| EV1.5 | Settings → Widget and quick tile → pick a light → **Add widget**; tap it on the home screen | The light switches; the widget says so within a few seconds, also when Patchbay was closed |
+| EV1.6 | **Add tile**, then tap it in Quick Settings, also from the lock screen | Works; on the lock screen it asks for the phone's own unlock first |
+| EV1.7 | Edit a scene: rename it, add a device, save, run it | The old devices keep their saved levels |
+| EV1.8 | Turn off a device's power at the wall, then tap its tile | A message at the bottom with **Try again** |
+| EV1.9 | Remove a device, then **Undo** | It is back, still paired |
+| EV1.10 | Turn the phone on its side; then set Android's text to its largest size | Nothing is cut off or unreachable |
+| EV1.11 | TalkBack on: switch and dim a light from its tile | It reads the name and state; "Dimmer" and "Brighter" are in its actions |
+
 ## Algorithm self-check (X1)
 
 | ID | Do this | Expect |

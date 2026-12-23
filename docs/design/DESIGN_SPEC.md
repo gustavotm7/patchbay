@@ -39,7 +39,7 @@ Renders: `docs/design/screens/` (produced by the `screens` CI job; see §11).
 4. **Values are first-class.** Tabular figures, units always shown, and an inline trend where history
    helps. A number is never shown without its unit.
 5. **Controls mirror physics.** Each control behaves like the physical quantity it changes (§5).
-6. **Space is navigation.** The floor plan is home base. You go to a room, then a device.
+6. **Rooms are navigation.** The home screen lists devices by room; a device is one tap away. (The floor plan of v1 was only ever in the demo and is gone, ADR 0021.)
 
 ## 2. Colour roles
 
@@ -116,11 +116,11 @@ with a ▲ marker.
 
 ## 7. Platform layouts
 
-- **Phone:** single pane. Floor plan → room → device, with a back affordance naming the parent. Exposure
-  summary and "Needs a look" sit under the plan. Large targets. Phase 2 adds widgets and Quick Settings tiles.
-- **Desktop:** multi-pane. Navigation rail (208 dp) | floor plan with device names | 408 dp inspector.
-  Keyboard-first: every target is focusable, with a 2 dp primary-colour focus ring, and a Ctrl+K command
-  bar (Phase 2). The rail footer always shows **"NetGuard: LAN only · 0 internet connections"**.
+- **Phone:** three tabs along the bottom (Home, Automations, Settings). A device opens over the list; Back returns to the same place in it. Messages appear at the
+  bottom with at most one action.
+- **On its side, or from 600 dp wide:** the tabs move to the left edge. **From 840 dp:** the open device sits beside the list.
+- **Desktop:** navigation rail | list | the open device. Ctrl+K finds anything.
+- **Large text:** choices that no longer fit side by side become a list, tiles go to one column, and nothing has a fixed height. Tab labels stop growing at 1.3×.
 - **Title bar — decided 2026-11-05: native Windows decorations.** This keeps native resize and Windows 11 snap
   layouts, and the app keeps bundling Temurin. Follow-up: theme the native bar dark via DWM when the app is
   in a dark theme. The JetBrains Runtime custom-title-bar option is not pursued.
@@ -150,9 +150,6 @@ bouncy animation, and no greeting. Navigation glyphs ("‹") are text, not emoji
 
 ## 11. Screenshot catalogue
 
-`ScreenshotTest` renders 22 PNGs from `DemoHome` simulator data (deterministic, fixed clock 19:30 UTC):
+`ScreenshotTest` renders the live app's screens from fixed test data (deterministic):
 
-- `home_phone_{dark,light,night}`, `thermostat_phone_*`, `printer_phone_*` — 412 dp wide @2×, full scroll height
-- `home_desktop_*`, `thermostat_desktop_*`, `printer_desktop_*` — 1440 × 900 dp @1×
-- `designsystem_*` — token sheet
-- `home_phone_dark_fold` — above-the-fold phone view
+- See `screens/README.md` for the list.

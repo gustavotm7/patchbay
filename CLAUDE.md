@@ -22,7 +22,8 @@ Full brief: `docs/BRIEF.md`. Decisions: `docs/adr/`. Threat model: `docs/THREAT_
 5. **Explicit device trust.** TOFU + certificate/key pinning. Show the fingerprint at pairing, store it,
    and alert loudly if it changes. Never use trust-all managers or bypass hostname verification
    (CI grep enforces this).
-6. **App lock.** Biometric/PIN on Android, a PIN on Windows (Windows Hello is a possible later addition). Configurable auto-lock.
+6. **App lock.** Biometric/PIN on Android, a PIN on Windows (Windows Hello is a possible later addition). The owner chooses when it asks again:
+   1 minute (default), 15 minutes, 1 hour, or only for settings and cameras (ADR 0021). It always starts locked. Only what the owner picked as a shortcut runs outside it.
    Codes are masked; Android secret screens use `FLAG_SECURE`.
 7. **Logs are local and redacted.** No secrets, tokens, access codes or full serials. Export only on
    explicit user action.

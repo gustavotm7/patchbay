@@ -8,7 +8,7 @@ Last updated: 2026-12-23. Work branch: **`ci/verification-bootstrap`** (ahead of
 ## Now (2026-12-23): towards a Play Store beta
 
 The owner reports that everything tried so far worked. `docs/PLAN.md` is the plan from here: seven milestones to a closed test with real people.
-Milestone 1, the first five minutes on Android, is done (ADR 0020; what was found and fixed is listed in the plan). Next is the owner's ten steps on a phone.
+Milestones 1 and 1b, the first five minutes on Android and everyday polish, are done (ADRs 0020 and 0021; the plan lists what changed). Next is the owner's ten steps on a phone.
 Rows below that say "not yet tried" are from before that report and will be updated from its results.
 
 ## Latest review (2026-12-07)
@@ -29,7 +29,7 @@ Pushed on 2026-12-21 (GitHub refused the push until then). CI run 121 (`50884431
 | E3 on Android | The job "Android app starts" installs the debug APK on an API 37 emulator with an AOSP image (no Google services, like a phone without Play), starts it from its launcher activity and checks it with `tools/android-smoke.sh`: ready, Android Keystore protecting the key, the session log named as agreed with no errors, Android asking for the local network permission (declined), no crash, same process in front after 15 s | Green in CI at `113411f` (run 124); the script also against a stand-in adb in twelve planted cases |
 | E4 Android updates | An optional fixed debug key for CI builds, off until you add two secrets (`docs/RELEASE.md`) | Gradle configuration only; no Android SDK here |
 | E5, E8 untrue text | Network screen and docs corrected | Golden re-recorded |
-| E6 demo honesty | The demo says which of its parts the live app lacks (floor plan, vendor guesses, cloud-only list) | 13 goldens re-recorded |
+| E6 demo honesty | Since 2026-12-23 the demo is the real app on pretend devices (ADR 0021) | Behaviour tests |
 | F-H1 Cast key renewal | Device authentication at pairing pins the device certificate; a renewed TLS key is accepted only when the device signs it with that certificate (**Proposed**, needs your OK) | 16 new tests, including an impostor and a bad signature |
 | F-H2 compiled code | `tools/check-bytecode.py` reads every class that ships (hub, whole Windows app folder) for sockets, DNS, programs, code loading, TLS overrides and links | Self-test (planted classes); 4 611 and 12 697 classes here |
 | F-M7 interop in CI | A CI job runs the independent clients (HAP-python, tinytuya, python-kasa, pychromecast, androidtvremote2, paho-mqtt, govee-local-api, bscpylgtv, ffmpeg), hash-locked | All pass here |
@@ -52,7 +52,7 @@ what was fixed since: `docs/adr/0018-review-follow-ups.md`. Everything it left o
 |---|---|---|
 | CI | **9 jobs:** policy (with the compiled-code self-test), JVM tests (cold cache, compiled-code check), screenshots (including the UI behaviour tests), Android APK (R8 + lint + permission allowlist), Android app started on an emulator (debug and minified release), Windows MSI and portable zip (compiled-code check, the app started), desktop start-up, interop, SBOM. All 9 green at `5be54e2` (run 128) | GitHub Actions on `ci/verification-bootstrap` |
 | Dependency verification | Strict checksums for every artifact, plus publisher signatures against a committed keyring (ADR 0019); covers Android/Compose/AGP 9.4.1 | Every build |
-| Demo home UI | Floor plan, thermostat, printer, design system, in dark/light/night, phone and desktop | Screenshot renders (`docs/design/screens/`) |
+| Demo home | The real screens on pretend devices that answer to every control; nothing touches the network | Behaviour tests and renders (`docs/design/screens/`) |
 | **NetGuard** | LAN-only TCP/UDP/multicast; no DNS, no proxies; non-LAN inbound dropped | 18 unit tests (policy + sockets) |
 | **Session log** | `patchbay_<platform>_<YYYYMMDD-HHMMSS>.log`, redacted, size-rotated, retention | 8 tests |
 | **Govee LAN** | Discover, power, brightness, colour temperature, RGB; strict parser; anti-spoofing; pacing and back-off | 10 codec tests + 8 contract tests vs simulator + 2 LanHome tests |

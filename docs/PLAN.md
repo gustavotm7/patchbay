@@ -36,6 +36,15 @@ If that holds for most testers, the MVP works. Everything in this plan either ma
   package names turned into imports.
 - CI had only ever started the debug build. It now starts the minified release build too, which is what people install.
 
+### Everyday polish (milestone 1b, 2026-12-23)
+
+- **Speed:** drag a lit tile to dim it; switch off one room; choose when the lock asks again; a widget and a Quick Settings tile.
+- **Changing your mind:** scenes and automations can be edited; automations are made in three steps without typing sunset formulas; a device is named and
+  placed as soon as it is found or paired; the town is picked from a list.
+- **Feedback:** messages at the bottom with Try again or Undo, for a failed command, all off and removal.
+- **Less clutter:** three tabs instead of five, settings as short pages that say how they are set, a volume slider, buttons that repeat while held.
+- **Finish:** landscape, tablet and double-size text; screen reader labels and actions; the demo is the real app.
+
 ## Scope of the MVP
 
 **In:** the Android phone app; Govee lights, TP-Link Kasa plugs, LG TVs, Chromecast and Google TV, Bambu printers, ecobee; rooms, scenes, all off,
@@ -51,6 +60,7 @@ controls, new automation kinds.
 | # | Milestone | Who | Done when |
 |---|---|---|---|
 | 1 | **First five minutes** | Claude | Done 2026-12-23: behaviour tests, new design renders, CI |
+| 1b | **Everyday polish** | Claude | Done 2026-12-23: the owner's usability list (see "Everyday polish" below), tests, CI |
 | 2 | **Your phone pass** (45 minutes) | You | The ten steps in `HARDWARE_TEST.md` pass on your phone; the shared report is back |
 | 3 | **Fixes from it** | Claude | Every failed step reproduced in a simulator, fixed and passed by you |
 | 4 | **Ready for strangers** | Both | The list below is ticked |
@@ -62,14 +72,14 @@ Milestones 2, 5 and 6 need people and calendar time; they set the pace, not the 
 
 ### Milestone 4 checklist
 
-- [ ] A demo that is the real app with pretend devices. Today's demo is an older floor-plan design; reviewers and testers without devices need to see what they'd get.
+- [x] A demo that is the real app with pretend devices.
 - [ ] KLAP for newer TP-Link plugs, **if** milestone 2 or 5 meets one. It needs the TP-Link account's credentials typed once and used only on the LAN, so it needs an ADR and your approval.
 - [ ] A welcome list "Which of these do you own?" that sets expectations before the first search.
-- [ ] Licences page (IBM Plex fonts and the open-source libraries require notices).
+- [ ] Licences page: the typeface and the town list are credited in About; the open-source libraries still need theirs.
 - [ ] Privacy policy page, support address, store text and screenshots. The privacy form should be short: nothing is collected.
 - [ ] Your signing key and an upload build (`docs/RELEASE.md`); CI already produces the bundle.
 - [ ] Decide whether background watching ships in the first store build (Google reviews that service type case by case).
-- [ ] Large-font and TalkBack pass on the main path.
+- [ ] TalkBack pass on a real phone (labels and actions are in and tested; nobody has listened to it yet). Large text is rendered and checked.
 
 ### Store facts that shape the schedule (checked 2026-12-23; confirm in the Play Console)
 
