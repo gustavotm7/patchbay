@@ -8,7 +8,7 @@ Last updated: 2026-12-23. Work branch: **`ci/verification-bootstrap`** (ahead of
 ## Now (2026-12-23): towards a Play Store beta
 
 The owner reports that everything tried so far worked. `docs/PLAN.md` is the plan from here: seven milestones to a closed test with real people.
-Milestones 1 and 1b, the first five minutes on Android and everyday polish, are done (ADRs 0020 and 0021; the plan lists what changed). Next is the owner's ten steps on a phone.
+Milestones 1 and 1b, the first five minutes on Android and everyday polish, are done (ADRs 0020 and 0021; the plan lists what changed). The owner's phone test has begun (2026-12-23): the printer, Google speakers and Kasa plugs were found, the rest not. Searches now ask three times and Govee lights and LG TVs can be added by address (HARDWARE_TEST FD1.x). Next: whether the others now appear, and the rest of the ten steps.
 Rows below that say "not yet tried" are from before that report and will be updated from its results.
 
 ## Latest review (2026-12-07)
@@ -50,7 +50,7 @@ what was fixed since: `docs/adr/0018-review-follow-ups.md`. Everything it left o
 
 | Area | State | Verified how |
 |---|---|---|
-| CI | **9 jobs:** policy (with the compiled-code self-test), JVM tests (cold cache, compiled-code check), screenshots (including the UI behaviour tests), Android APK (R8 + lint + permission allowlist), Android app started on an emulator (debug and minified release), Windows MSI and portable zip (compiled-code check, the app started), desktop start-up, interop, SBOM. All 9 green at `e0c7f44` (run 131) | GitHub Actions on `ci/verification-bootstrap` |
+| CI | **9 jobs:** policy (with the compiled-code self-test), JVM tests (cold cache, compiled-code check), screenshots (including the UI behaviour tests), Android APK (R8 + lint + permission allowlist), Android app started on an emulator (debug and minified release), Windows MSI and portable zip (compiled-code check, the app started), desktop start-up, interop, SBOM. All 9 green at `e318c66` (run 133) | GitHub Actions on `ci/verification-bootstrap` |
 | Dependency verification | Strict checksums for every artifact, plus publisher signatures against a committed keyring (ADR 0019); covers Android/Compose/AGP 9.4.1 | Every build |
 | Demo home | The real screens on pretend devices that answer to every control; nothing touches the network | Behaviour tests and renders (`docs/design/screens/`) |
 | **NetGuard** | LAN-only TCP/UDP/multicast; no DNS, no proxies; non-LAN inbound dropped | 18 unit tests (policy + sockets) |
@@ -97,11 +97,11 @@ what was fixed since: `docs/adr/0018-review-follow-ups.md`. Everything it left o
 
 ## Get the builds
 
-Latest build: version **0.1.131 (e0c7f44)**, CI run `51377128368` (all 9 jobs green; the links below are all from it). Settings → About shows that label. You need to be signed in to GitHub. The links work until **2027-03-23**.
+Latest build: version **0.1.133 (e318c66)**, CI run `51383441529` (all 9 jobs green; the links below are all from it). Settings → About shows that label. You need to be signed in to GitHub. The links work until **2027-03-23**.
 
-- Android (install `app-android-debug.apk` from inside; the unsigned release one is for the store): https://github.com/gustavotm7/patchbay/actions/runs/51377128368/artifacts/17681027870
-- Windows portable (no install): https://github.com/gustavotm7/patchbay/actions/runs/51377128368/artifacts/17681514006
-- Windows MSI (optional installer): https://github.com/gustavotm7/patchbay/actions/runs/51377128368/artifacts/17681202816
+- Android (install `app-android-debug.apk` from inside; the unsigned release one is for the store): https://github.com/gustavotm7/patchbay/actions/runs/51383441529/artifacts/17684346507
+- Windows portable (no install): https://github.com/gustavotm7/patchbay/actions/runs/51383441529/artifacts/17683219416
+- Windows MSI (optional installer): https://github.com/gustavotm7/patchbay/actions/runs/51383441529/artifacts/17685125643
 
 Android test builds are each signed with a throwaway key, so a new one can't update an old one: make a backup in Settings, uninstall, install, restore (or add the fixed debug key, `docs/RELEASE.md`).
 
