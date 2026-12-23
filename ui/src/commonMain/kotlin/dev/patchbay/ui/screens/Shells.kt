@@ -1,17 +1,12 @@
 package dev.patchbay.ui.screens
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import kotlinx.coroutines.launch
-import androidx.compose.foundation.focusable
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,20 +20,38 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.patchbay.core.home.LiveHome
 import dev.patchbay.core.model.CapabilityState
+import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceId
+import dev.patchbay.core.model.DeviceSnapshot
 import dev.patchbay.core.model.Home
 import dev.patchbay.core.model.RoomId
 import dev.patchbay.core.model.TrendSource
@@ -53,12 +66,13 @@ import dev.patchbay.ui.designsystem.Panel
 import dev.patchbay.ui.designsystem.Patchbay
 import dev.patchbay.ui.designsystem.Shapes
 import dev.patchbay.ui.designsystem.Space
-import dev.patchbay.ui.designsystem.Segmented
 import dev.patchbay.ui.designsystem.StatusTag
 import dev.patchbay.ui.designsystem.Tone
 import dev.patchbay.ui.designsystem.ToneMarker
 import dev.patchbay.ui.designsystem.VFill
 import dev.patchbay.ui.designsystem.VSpace
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 
 /** Desktop sections. The demo home is labelled as a demo so it can't be mistaken for your real devices. */
 enum class Section(val label: String) { INVENTORY("Devices"), AUTOMATIONS("Automations"), LEDGER("Activity"), EXPOSURE("Network"), HOME("Demo home"), SETTINGS("Settings") }
@@ -94,8 +108,8 @@ fun DesktopShell(
     var barOpen by remember { mutableStateOf(false) }
     var liveSelected by remember { mutableStateOf<DeviceId?>(null) }
     val rootFocus = remember { FocusRequester() }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    androidx.compose.runtime.LaunchedEffect(barOpen) { if (!barOpen) rootFocus.requestFocus() }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(barOpen) { if (!barOpen) rootFocus.requestFocus() }
     Box(
         modifier.fillMaxSize().background(c.background)
             .focusRequester(rootFocus).focusable()
@@ -165,7 +179,7 @@ fun DesktopShell(
 /** Everything the command bar offers: screens, scenes, "all off", and every device (open it; lights and plugs can also be switched). */
 private fun paletteItems(
     live: LiveHome,
-    scope: kotlinx.coroutines.CoroutineScope,
+    scope: CoroutineScope,
     onOpenDevice: (DeviceId) -> Unit,
     onSection: (Section) -> Unit,
 ): List<PaletteItem> = buildList {
@@ -174,9 +188,9 @@ private fun paletteItems(
     live.devices.value.forEach { d ->
         add(PaletteItem(d.device.name, "open") { onOpenDevice(d.device.id) })
         if (tileToggles(d)) {
-            val on = d.snapshot?.state<dev.patchbay.core.model.CapabilityState.PowerState>()?.on == true
+            val on = d.snapshot?.state<CapabilityState.PowerState>()?.on == true
             add(PaletteItem((if (on) "Turn off " else "Turn on ") + d.device.name, if (on) "off" else "on") {
-                scope.launch { live.send(d.device.id, dev.patchbay.core.model.Command.SetPower(!on)) }
+                scope.launch { live.send(d.device.id, Command.SetPower(!on)) }
             })
         }
     }
@@ -277,7 +291,7 @@ fun RoomInspector(home: Home, roomId: RoomId, onFocus: (Focus) -> Unit) {
     }
 }
 
-private fun summary(s: dev.patchbay.core.model.DeviceSnapshot?): String {
+private fun summary(s: DeviceSnapshot?): String {
     if (s == null) return ""
     s.state<CapabilityState.PrintJobState>()?.let { return "${Fmt.percent(it.progress.value)} %" }
     s.state<CapabilityState.ThermostatState>()?.let { return "${Fmt.celsius(it.current.value)} °C" }
@@ -335,9 +349,9 @@ fun PhoneApp(home: Home, trends: TrendSource, nowLabel: String, live: LiveHome? 
     var tab by remember { mutableStateOf(PhoneTab.DEVICES) }
     Column(Modifier.fillMaxSize().background(c.background)) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            androidx.compose.animation.Crossfade(
+            Crossfade(
                 targetState = tab,
-                animationSpec = androidx.compose.animation.core.tween(Patchbay.motion.medium, easing = Patchbay.motion.easing),
+                animationSpec = tween(Patchbay.motion.medium, easing = Patchbay.motion.easing),
                 label = "tab",
             ) { shownTab -> when (shownTab) {
                 PhoneTab.DEVICES -> LiveScreenPhone(live)
@@ -366,7 +380,7 @@ private fun BottomBar(selected: PhoneTab, tabs: List<PhoneTab>, onSelect: (Phone
                     .semantics { this.selected = sel }
                     .clickable(role = Role.Tab) { onSelect(t) },
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+                verticalArrangement = Arrangement.Center,
             ) {
                 TabIcon(t, sel, color, Modifier.size(24.dp))
                 VSpace(Space.xxs)
@@ -378,17 +392,17 @@ private fun BottomBar(selected: PhoneTab, tabs: List<PhoneTab>, onSelect: (Phone
 
 /** Plain geometric tab icons (no icon font): tiles, a signal ring, a floor plan. Filled when selected. */
 @Composable
-private fun TabIcon(tab: PhoneTab, selected: Boolean, color: androidx.compose.ui.graphics.Color, modifier: Modifier) {
+private fun TabIcon(tab: PhoneTab, selected: Boolean, color: Color, modifier: Modifier) {
     val cutout = Patchbay.colors.surface
-    androidx.compose.foundation.Canvas(modifier) {
+    Canvas(modifier) {
         val sw = 1.75.dp.toPx()
-        val st = androidx.compose.ui.graphics.drawscope.Stroke(sw)
+        val st = Stroke(sw)
         val s = size.minDimension
         when (tab) {
             PhoneTab.DEVICES -> for (i in 0..1) for (j in 0..1) {
-                val tl = androidx.compose.ui.geometry.Offset(s * (0.1f + 0.46f * i), s * (0.1f + 0.46f * j))
-                val sz = androidx.compose.ui.geometry.Size(s * 0.34f, s * 0.34f)
-                val r = androidx.compose.ui.geometry.CornerRadius(s * 0.09f)
+                val tl = Offset(s * (0.1f + 0.46f * i), s * (0.1f + 0.46f * j))
+                val sz = Size(s * 0.34f, s * 0.34f)
+                val r = CornerRadius(s * 0.09f)
                 if (selected) drawRoundRect(color, tl, sz, r) else drawRoundRect(color, tl, sz, r, style = st)
             }
             PhoneTab.NETWORK -> {
@@ -398,7 +412,7 @@ private fun TabIcon(tab: PhoneTab, selected: Boolean, color: androidx.compose.ui
             PhoneTab.AUTOMATIONS -> {
                 // A ring with a play triangle: "run this".
                 drawCircle(color, s * 0.42f - sw / 2, style = st)
-                val tri = androidx.compose.ui.graphics.Path().apply {
+                val tri = Path().apply {
                     moveTo(s * 0.42f, s * 0.32f); lineTo(s * 0.70f, s * 0.5f); lineTo(s * 0.42f, s * 0.68f); close()
                 }
                 if (selected) drawPath(tri, color) else drawPath(tri, color, style = st)
@@ -406,27 +420,27 @@ private fun TabIcon(tab: PhoneTab, selected: Boolean, color: androidx.compose.ui
             PhoneTab.ACTIVITY -> {
                 // A clock: a ring with two hands.
                 drawCircle(color, s * 0.42f - sw / 2, style = st)
-                drawLine(color, androidx.compose.ui.geometry.Offset(s * 0.5f, s * 0.5f), androidx.compose.ui.geometry.Offset(s * 0.5f, s * 0.26f), sw)
-                drawLine(color, androidx.compose.ui.geometry.Offset(s * 0.5f, s * 0.5f), androidx.compose.ui.geometry.Offset(s * 0.68f, s * 0.58f), sw)
+                drawLine(color, Offset(s * 0.5f, s * 0.5f), Offset(s * 0.5f, s * 0.26f), sw)
+                drawLine(color, Offset(s * 0.5f, s * 0.5f), Offset(s * 0.68f, s * 0.58f), sw)
             }
             PhoneTab.SETTINGS -> {
                 // Three sliders: a line each, with a knob at a different position.
                 for ((i, k) in listOf(0.3f, 0.65f, 0.45f).withIndex()) {
                     val y = s * (0.22f + 0.28f * i)
-                    drawLine(color, androidx.compose.ui.geometry.Offset(s * 0.1f, y), androidx.compose.ui.geometry.Offset(s * 0.9f, y), sw)
-                    drawCircle(cutout, s * 0.11f, androidx.compose.ui.geometry.Offset(s * k, y))
-                    if (selected) drawCircle(color, s * 0.11f, androidx.compose.ui.geometry.Offset(s * k, y))
-                    else drawCircle(color, s * 0.11f, androidx.compose.ui.geometry.Offset(s * k, y), style = st)
+                    drawLine(color, Offset(s * 0.1f, y), Offset(s * 0.9f, y), sw)
+                    drawCircle(cutout, s * 0.11f, Offset(s * k, y))
+                    if (selected) drawCircle(color, s * 0.11f, Offset(s * k, y))
+                    else drawCircle(color, s * 0.11f, Offset(s * k, y), style = st)
                 }
             }
             PhoneTab.PLAN -> {
-                val tl = androidx.compose.ui.geometry.Offset(s * 0.1f, s * 0.14f)
-                val sz = androidx.compose.ui.geometry.Size(s * 0.8f, s * 0.72f)
-                val r = androidx.compose.ui.geometry.CornerRadius(s * 0.08f)
+                val tl = Offset(s * 0.1f, s * 0.14f)
+                val sz = Size(s * 0.8f, s * 0.72f)
+                val r = CornerRadius(s * 0.08f)
                 if (selected) drawRoundRect(color, tl, sz, r) else drawRoundRect(color, tl, sz, r, style = st)
                 val line = if (selected) cutout else color
-                drawLine(line, androidx.compose.ui.geometry.Offset(s * 0.42f, s * 0.14f), androidx.compose.ui.geometry.Offset(s * 0.42f, s * 0.86f), sw)
-                drawLine(line, androidx.compose.ui.geometry.Offset(s * 0.42f, s * 0.5f), androidx.compose.ui.geometry.Offset(s * 0.9f, s * 0.5f), sw)
+                drawLine(line, Offset(s * 0.42f, s * 0.14f), Offset(s * 0.42f, s * 0.86f), sw)
+                drawLine(line, Offset(s * 0.42f, s * 0.5f), Offset(s * 0.9f, s * 0.5f), sw)
             }
         }
     }

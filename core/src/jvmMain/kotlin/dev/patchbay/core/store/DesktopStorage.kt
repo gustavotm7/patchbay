@@ -5,10 +5,10 @@ import app.cash.sqldelight.driver.jdbc.sqlite.JdbcSqliteDriver
 import com.sun.jna.Platform
 import com.sun.jna.platform.win32.Crypt32Util
 import dev.patchbay.core.db.PatchbayDb
-import org.sqlite.mc.SQLiteMCSqlCipherConfig
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.attribute.PosixFilePermissions
+import org.sqlite.mc.SQLiteMCSqlCipherConfig
 
 /** Desktop/hub encrypted database (ADR 0003): SQLCipher 4 format via SQLite3MultipleCiphers. */
 public object DesktopStorage {

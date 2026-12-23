@@ -9,12 +9,13 @@ import dev.patchbay.core.model.Percent
 import dev.patchbay.core.model.Rgb
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
-import kotlinx.serialization.json.JsonPrimitive
-import kotlinx.serialization.json.booleanOrNull
-import kotlinx.serialization.json.intOrNull
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.intOrNull
 
 /**
  * An explicit allowlist of the data points a Tuya bulb may be sent or read (ADR 0007): power, mode, brightness, colour
@@ -116,7 +117,7 @@ public class TuyaBulbProfile private constructor(
     }
 
     private fun fromHsv(h: Double, s: Double, v: Double): Rgb {
-        val c = v * s; val x = c * (1 - kotlin.math.abs((h / 60) % 2 - 1)); val m = v - c
+        val c = v * s; val x = c * (1 - abs((h / 60) % 2 - 1)); val m = v - c
         val (r, g, b) = when {
             h < 60 -> Triple(c, x, 0.0); h < 120 -> Triple(x, c, 0.0); h < 180 -> Triple(0.0, c, x)
             h < 240 -> Triple(0.0, x, c); h < 300 -> Triple(x, 0.0, c); else -> Triple(c, 0.0, x)

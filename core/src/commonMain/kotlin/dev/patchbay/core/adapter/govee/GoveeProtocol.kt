@@ -9,6 +9,7 @@ import dev.patchbay.core.result.PatchbayResult
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonObjectBuilder
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.longOrNull
@@ -65,7 +66,7 @@ public object GoveeProtocol {
         }
     }
 
-    private fun envelope(cmd: String, data: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit): ByteArray =
+    private fun envelope(cmd: String, data: JsonObjectBuilder.() -> Unit): ByteArray =
         buildJsonObject {
             putJsonObject("msg") {
                 put("cmd", cmd)

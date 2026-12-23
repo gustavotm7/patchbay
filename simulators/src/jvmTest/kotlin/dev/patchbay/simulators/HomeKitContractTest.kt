@@ -1,6 +1,7 @@
 package dev.patchbay.simulators
 
 import dev.patchbay.core.adapter.HealthState
+import dev.patchbay.core.adapter.Pairing
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.cast.CastAdapter
 import dev.patchbay.core.adapter.homekit.HomeKitAdapter
@@ -21,10 +22,6 @@ import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.result.errorOrNull
 import dev.patchbay.core.result.getOrNull
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -32,6 +29,11 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 /** The real HomeKitAdapter against a simulated thermostat whose crypto comes from the JDK, not from the adapter's own code. */
 class HomeKitContractTest {
@@ -134,7 +136,7 @@ class HomeKitContractTest {
         assertIs<PatchbayError.Cancelled>(adapter.pair(d, prompt).errorOrNull())
         assertNotNull(prompt.fingerprint)
         assertEquals(64, prompt.fingerprint!!.length)
-        withTimeout(5_000) { while (thermostat.isPaired) kotlinx.coroutines.delay(20) } // the pairing was removed again
+        withTimeout(5_000) { while (thermostat.isPaired) delay(20) } // the pairing was removed again
     }
 
     @Test
@@ -253,7 +255,7 @@ class HomeKitContractTest {
         assertFalse(adapter.trustChanged(id))
     }
 
-    private suspend fun pairWithFlags(sim: HomeKitSimulator, ff: Int?): PatchbayResult<dev.patchbay.core.adapter.Pairing> {
+    private suspend fun pairWithFlags(sim: HomeKitSimulator, ff: Int?): PatchbayResult<Pairing> {
         findings = listOf(finding(sim, ff = ff))
         val d = adapter.discover().toList().single()
         return adapter.pair(d, Prompt("314-15-926"))

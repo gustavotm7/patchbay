@@ -24,6 +24,12 @@ import dev.patchbay.core.net.LanAddress
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.min
+import kotlin.math.roundToLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
@@ -36,11 +42,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonPrimitive
-import java.io.IOException
-import java.security.MessageDigest
-import java.util.concurrent.ConcurrentHashMap
-import kotlin.math.min
-import kotlin.math.roundToLong
 
 /**
  * Thermostats that speak HomeKit (HAP over IP), ecobee first. Local only: pairing with the setup code, then an encrypted
@@ -311,7 +312,7 @@ public class HomeKitAdapter(
                     e.kind == HapException.Kind.IO && reused && mayRetry -> null
                     else -> PatchbayResult.Err(PatchbayError.Unreachable("HomeKit session failed: ${e.message}"))
                 }
-            } catch (e: java.net.SocketTimeoutException) {
+            } catch (e: SocketTimeoutException) {
                 drop(device)
                 timeouts++; problems.add("timeout")
                 if (reused && mayRetry) { retriesAfterDrop++; null } else PatchbayResult.Err(PatchbayError.Timeout("thermostat didn't answer"))

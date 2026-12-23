@@ -7,6 +7,10 @@ import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.store.InMemoryHomeStore
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -14,10 +18,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 /** The point of a backup: pair once, lose the phone, restore on a new one, and the device is back without pairing again. */
 class BackupRoundTripTest {

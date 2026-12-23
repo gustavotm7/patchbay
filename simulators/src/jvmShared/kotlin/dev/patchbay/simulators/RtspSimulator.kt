@@ -1,8 +1,11 @@
 package dev.patchbay.simulators
 
+import java.io.IOException
+import java.io.InputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
+import java.net.Socket
 import java.net.SocketException
 import java.security.MessageDigest
 import java.util.Base64
@@ -62,7 +65,7 @@ public class RtspSimulator(
         }
     }
 
-    private fun serve(c: java.net.Socket) = c.use {
+    private fun serve(c: Socket) = c.use {
         it.soTimeout = 2_000
         try {
             val inp = it.getInputStream()
@@ -110,7 +113,7 @@ public class RtspSimulator(
                 out.flush()
                 if (method == "TEARDOWN") return@use
             }
-        } catch (e: java.io.IOException) {
+        } catch (e: IOException) {
             // client went away or went quiet
         }
     }
@@ -133,7 +136,7 @@ public class RtspSimulator(
         return ("RTSP/1.0 $status $reason\r\nCSeq: $cseq\r\n" + headers.joinToString("") { "$it\r\n" } + "\r\n").toByteArray()
     }
 
-    private fun readHeaders(inp: java.io.InputStream): String? {
+    private fun readHeaders(inp: InputStream): String? {
         val sb = StringBuilder()
         while (sb.length < 8192) {
             val b = inp.read()

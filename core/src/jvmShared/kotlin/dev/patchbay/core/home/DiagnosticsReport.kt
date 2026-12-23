@@ -3,6 +3,7 @@ package dev.patchbay.core.home
 import dev.patchbay.core.discovery.Finding
 import dev.patchbay.core.log.Redactor
 import dev.patchbay.core.net.NetGuardStats
+import kotlin.math.abs
 
 /** One system (adapter) as the report shows it. [lines] are the adapter's own diagnostics: shapes, counters, the last few things it could not handle. */
 public data class SystemReport(val name: String, val adapterId: String, val paired: Int, val found: Int?, val scanNote: String?, val lines: List<String>)
@@ -157,7 +158,7 @@ public object DiagnosticsReport {
 
     private fun offset(minutes: Int): String {
         val sign = if (minutes < 0) "-" else "+"
-        val m = kotlin.math.abs(minutes)
+        val m = abs(minutes)
         return "%s%02d:%02d".format(sign, m / 60, m % 60)
     }
 }

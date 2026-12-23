@@ -2,12 +2,9 @@ package dev.patchbay.ui.screens
 
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.runtime.remember
-import dev.patchbay.ui.designsystem.animatedColor
-import dev.patchbay.ui.designsystem.pressScale
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -18,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -31,6 +29,7 @@ import dev.patchbay.core.home.LiveDevice
 import dev.patchbay.core.model.Capability
 import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.DeviceKind
+import dev.patchbay.core.model.PlaybackStatus
 import dev.patchbay.core.model.PrintStage
 import dev.patchbay.core.model.Reachability
 import dev.patchbay.ui.designsystem.DeviceGlyph
@@ -39,6 +38,8 @@ import dev.patchbay.ui.designsystem.PText
 import dev.patchbay.ui.designsystem.Patchbay
 import dev.patchbay.ui.designsystem.Shapes
 import dev.patchbay.ui.designsystem.Space
+import dev.patchbay.ui.designsystem.animatedColor
+import dev.patchbay.ui.designsystem.pressScale
 
 /** One line of status for a tile: what the device is doing, or why it can't be reached. */
 internal fun tileStatus(d: LiveDevice): String {
@@ -63,10 +64,10 @@ internal fun tileStatus(d: LiveDevice): String {
         // Chromecasts and speakers have no power state: show what they're doing.
         if (s.state<CapabilityState.PowerState>() == null) {
             return when (m.status) {
-                dev.patchbay.core.model.PlaybackStatus.PLAYING -> "Playing" + (m.title?.let { " · $it" } ?: "")
-                dev.patchbay.core.model.PlaybackStatus.PAUSED -> "Paused"
-                dev.patchbay.core.model.PlaybackStatus.BUFFERING -> "Buffering"
-                dev.patchbay.core.model.PlaybackStatus.IDLE -> "Idle"
+                PlaybackStatus.PLAYING -> "Playing" + (m.title?.let { " · $it" } ?: "")
+                PlaybackStatus.PAUSED -> "Paused"
+                PlaybackStatus.BUFFERING -> "Buffering"
+                PlaybackStatus.IDLE -> "Idle"
             }
         }
     }

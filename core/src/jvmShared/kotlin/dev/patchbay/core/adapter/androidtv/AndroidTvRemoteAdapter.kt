@@ -8,6 +8,7 @@ import dev.patchbay.core.adapter.Pairing
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.RecentProblems
 import dev.patchbay.core.adapter.cast.CastAdapter
+import dev.patchbay.core.discovery.DeviceKey
 import dev.patchbay.core.model.AdapterId
 import dev.patchbay.core.model.Capability
 import dev.patchbay.core.model.Command
@@ -24,14 +25,6 @@ import dev.patchbay.core.net.tls.ClientIdentity
 import dev.patchbay.core.net.tls.PinnedTls
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
-import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -41,7 +34,16 @@ import java.security.MessageDigest
 import java.security.cert.X509Certificate
 import java.security.interfaces.RSAPublicKey
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.min
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 
 /**
  * Google TV, Android TV and Chromecast with Google TV as a remote control (Android TV Remote v2): TLS on 6467 for pairing (the TV shows
@@ -87,7 +89,7 @@ public class AndroidTvRemoteAdapter(
 
     private val problems = RecentProblems()
     private val kindsSeen = ConcurrentHashMap<DeviceId, MutableSet<String>>()
-    private val sessionsOpened = java.util.concurrent.atomic.AtomicInteger()
+    private val sessionsOpened = AtomicInteger()
 
     private fun rejected(why: String) {
         rejectedMessages++
@@ -111,7 +113,7 @@ public class AndroidTvRemoteAdapter(
             if (f.services.none { it.startsWith("_androidtvremote2._tcp") }) continue
             emit(
                 DiscoveredDevice(
-                    adapter = ID, key = dev.patchbay.core.discovery.DeviceKey.of(f.ids["_androidtvremote2._tcp"], f.address, minLength = 4), address = f.address,
+                    adapter = ID, key = DeviceKey.of(f.ids["_androidtvremote2._tcp"], f.address, minLength = 4), address = f.address,
                     port = config.remotePort, kind = DeviceKind.MEDIA_RECEIVER, vendor = "Android TV", model = f.model?.take(32) ?: "Google TV",
                     displayName = ((f.friendlyName?.take(40)?.takeIf { it.isNotBlank() } ?: "TV") + " remote"),
                     controlPath = ControlPath.LOCAL_AFTER_SETUP, seenAt = EpochMillis(clock()),

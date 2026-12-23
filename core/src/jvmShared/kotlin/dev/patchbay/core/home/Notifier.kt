@@ -1,11 +1,12 @@
 package dev.patchbay.core.home
 
+import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.util.concurrent.ConcurrentHashMap
 
 /** Short messages worth interrupting for (a changed security key, a device going offline), with a per-kind rate limit and the owner's quiet hours. */
 internal class Notifier(private val ctx: HomeContext) {
@@ -33,7 +34,7 @@ internal class Notifier(private val ctx: HomeContext) {
         if (!urgent) {
             val q = _quiet.value
             if (q != null) {
-                val t = java.time.Instant.ofEpochMilli(now).atZone(ctx.zone)
+                val t = Instant.ofEpochMilli(now).atZone(ctx.zone)
                 if (q.contains(t.hour * 60 + t.minute)) return
             }
         }

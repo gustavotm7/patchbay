@@ -1,14 +1,20 @@
 package dev.patchbay.core.home
 
+import dev.patchbay.core.model.Capability
+import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceId
+import dev.patchbay.core.model.Kelvin
+import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.result.PatchbayResult
+import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.abs
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.concurrent.ConcurrentHashMap
 
 /** Lights whose white colour follows the day: cool at midday, warm in the evening, never overriding a change the owner makes. */
 internal class AdaptiveLighting(
@@ -41,24 +47,24 @@ internal class AdaptiveLighting(
      * until you switch it off and on again. Colour-mode lights are never touched.
      */
     fun tick(nowMillis: Long) {
-        val t = java.time.Instant.ofEpochMilli(nowMillis).atZone(ctx.zone)
+        val t = Instant.ofEpochMilli(nowMillis).atZone(ctx.zone)
         val minute = t.hour * 60 + t.minute
         for (id in _adaptive.value) {
             val live = ctx.devices.value.firstOrNull { it.device.id == id } ?: continue
             val snap = live.snapshot ?: continue
-            if (snap.reachability != dev.patchbay.core.model.Reachability.ONLINE) continue
-            if (snap.state<dev.patchbay.core.model.CapabilityState.PowerState>()?.on != true) {
+            if (snap.reachability != Reachability.ONLINE) continue
+            if (snap.state<CapabilityState.PowerState>()?.on != true) {
                 applied.remove(id); overridden.remove(id); continue
             }
-            val k = snap.state<dev.patchbay.core.model.CapabilityState.ColourTemperatureState>()?.kelvin?.value ?: continue
+            val k = snap.state<CapabilityState.ColourTemperatureState>()?.kelvin?.value ?: continue
             val last = applied[id]
-            if (last != null && nowMillis - (appliedAt[id] ?: 0L) > 20_000 && kotlin.math.abs(k - last) > 250) overridden += id
+            if (last != null && nowMillis - (appliedAt[id] ?: 0L) > 20_000 && abs(k - last) > 250) overridden += id
             if (id in overridden) continue
-            val cap = live.device.capability<dev.patchbay.core.model.Capability.ColourTemperature>() ?: continue
+            val cap = live.device.capability<Capability.ColourTemperature>() ?: continue
             val target = AdaptiveCurve.kelvinAt(minute).coerceIn(cap.warmest.value, cap.coolest.value)
-            if (kotlin.math.abs(k - target) > 100) {
+            if (abs(k - target) > 100) {
                 applied[id] = target; appliedAt[id] = nowMillis
-                ctx.scope.launch { send(id, Command.SetColourTemperature(dev.patchbay.core.model.Kelvin(target))) }
+                ctx.scope.launch { send(id, Command.SetColourTemperature(Kelvin(target))) }
             }
         }
     }

@@ -2,6 +2,7 @@
 
 package dev.patchbay.ui
 
+import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsEnabled
@@ -11,17 +12,16 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
-import androidx.compose.ui.test.ComposeUiTest
 import dev.patchbay.core.lock.AppLock
 import dev.patchbay.ui.designsystem.PText
 import dev.patchbay.ui.designsystem.Patchbay
 import dev.patchbay.ui.screens.LockController
 import dev.patchbay.ui.screens.LockGate
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /** The app lock as a person meets it on Windows: a PIN pad that hides what is typed and keeps the app's content away until the PIN is right. */
 class LockBehaviourTest {

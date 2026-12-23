@@ -2,9 +2,9 @@ package dev.patchbay.core.discovery
 
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.result.PatchbayResult
+import kotlin.random.Random
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.isActive
-import kotlin.random.Random
 
 /**
  * The network census (brief §5, Inventory): who answers on this LAN, and what they say they are.

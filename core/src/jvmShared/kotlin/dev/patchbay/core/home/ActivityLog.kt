@@ -1,5 +1,7 @@
 package dev.patchbay.core.home
 
+import java.time.Instant
+import java.time.ZoneId
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,12 +38,12 @@ internal class ActivityLog(private val ctx: HomeContext) {
         }
     }
 
-    fun csv(): String = LedgerCsv.of(_entries.value) { java.time.Instant.ofEpochMilli(it).toString() }
+    fun csv(): String = LedgerCsv.of(_entries.value) { Instant.ofEpochMilli(it).toString() }
 
     fun timeLabel(epochMillis: Long): String {
-        val zone = java.time.ZoneId.systemDefault()
-        val t = java.time.Instant.ofEpochMilli(epochMillis).atZone(zone)
-        val today = java.time.Instant.ofEpochMilli(ctx.clock()).atZone(zone).toLocalDate()
+        val zone = ZoneId.systemDefault()
+        val t = Instant.ofEpochMilli(epochMillis).atZone(zone)
+        val today = Instant.ofEpochMilli(ctx.clock()).atZone(zone).toLocalDate()
         val hhmm = "%02d:%02d".format(t.hour, t.minute)
         return when (t.toLocalDate()) {
             today -> "Today $hhmm"

@@ -9,8 +9,6 @@ import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.store.HomeStore
 import dev.patchbay.core.store.StoredDevice
 import dev.patchbay.core.store.StoredPairing
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import java.nio.ByteBuffer
 import java.security.GeneralSecurityException
 import java.security.SecureRandom
@@ -21,6 +19,8 @@ import javax.crypto.SecretKeyFactory
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.PBEKeySpec
 import javax.crypto.spec.SecretKeySpec
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 
 /**
  * An encrypted, passphrase-protected copy of what it takes to get back to a working home on a new phone or laptop: the devices, their pairings

@@ -9,6 +9,12 @@ import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.store.InMemoryHomeStore
+import java.io.File
+import java.security.KeyStore
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -16,12 +22,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import java.io.File
-import java.security.KeyStore
-import java.util.concurrent.atomic.AtomicInteger
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 /** A device that has moved while Patchbay was running comes back by itself, searches are rate-limited, and they never start before a device has been offline a while. */
 class SelfHealTest {

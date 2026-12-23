@@ -2,6 +2,7 @@ package dev.patchbay.core.home
 
 import dev.patchbay.core.discovery.Finding
 import dev.patchbay.core.model.ControlPath
+import dev.patchbay.core.model.Device
 
 /**
  * The Exposure Map as data and as an exportable text report (brief §5): for every device, how it can be
@@ -82,7 +83,7 @@ public data class ExposureReport(val entries: List<Entry>, val generatedAt: Stri
         public fun build(
             managed: List<LiveDevice>,
             census: List<Finding>,
-            known: List<dev.patchbay.core.model.Device> = emptyList(),
+            known: List<Device> = emptyList(),
             generatedAt: String,
         ): ExposureReport {
             val entries = ArrayList<Entry>()

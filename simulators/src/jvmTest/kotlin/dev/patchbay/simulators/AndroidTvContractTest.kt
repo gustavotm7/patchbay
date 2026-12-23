@@ -9,6 +9,7 @@ import dev.patchbay.core.discovery.Finding
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.model.DeviceKind
+import dev.patchbay.core.model.DeviceSnapshot
 import dev.patchbay.core.model.MediaAction
 import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.model.RemoteKey
@@ -17,6 +18,14 @@ import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.result.errorOrNull
 import dev.patchbay.core.result.getOrNull
+import java.io.File
+import java.security.KeyStore
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,14 +36,6 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import java.io.File
-import java.security.KeyStore
-import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.test.AfterTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 /** Contract test: the real AndroidTvRemoteAdapter against a simulated Google TV (independent protobuf and hash maths) over loopback TLS. */
 class AndroidTvContractTest {
@@ -100,7 +101,7 @@ class AndroidTvContractTest {
     @Test
     fun theSessionStartsAnswersPingsAndDeliversKeyPresses(): Unit = runBlocking {
         val id = pairedId()
-        val snaps = CopyOnWriteArrayList<dev.patchbay.core.model.DeviceSnapshot>()
+        val snaps = CopyOnWriteArrayList<DeviceSnapshot>()
         scope.launch { adapter.observe(id).collect { snaps += it } }
         withTimeout(8_000) { while (snaps.none { it.reachability == Reachability.ONLINE }) delay(30) }
         withTimeout(5_000) { while (tv.pongs < 2) delay(30) } // pings from the TV are answered

@@ -10,17 +10,17 @@ import dev.patchbay.core.model.DeviceSnapshot
 import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.result.getOrNull
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Contract test for Cast device authentication (ADR 0019): a Cast device that renews its TLS key is still trusted when it proves it holds the

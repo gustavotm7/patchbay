@@ -3,7 +3,6 @@ package dev.patchbay.ui.screens
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class PaletteTest {
     private fun item(t: String) = PaletteItem(t, "") {}

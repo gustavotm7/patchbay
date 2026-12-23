@@ -3,6 +3,7 @@ package dev.patchbay.core.adapter.tuya
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -97,7 +98,7 @@ public object TuyaProtocol {
     /** The query a "device22" device wants: the data points listed by number, each with a null value. */
     public fun dpQueryByNumberJson(deviceId: String, dpIds: List<String>, nowSeconds: Long): ByteArray = buildJsonObject {
         put("devId", deviceId); put("uid", deviceId); put("t", nowSeconds.toString())
-        put("dps", JsonObject(dpIds.associateWith { kotlinx.serialization.json.JsonNull }))
+        put("dps", JsonObject(dpIds.associateWith { JsonNull }))
     }.toString().encodeToByteArray()
 
     /** Protocol 3.4 and 3.5 ask for the data points with an empty JSON object. */

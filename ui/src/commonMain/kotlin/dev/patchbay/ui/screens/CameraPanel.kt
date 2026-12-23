@@ -1,9 +1,9 @@
 package dev.patchbay.ui.screens
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -15,8 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import dev.patchbay.core.adapter.StreamLease
 import dev.patchbay.core.home.LiveDevice
-import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.model.Reachability
+import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.ui.designsystem.Legend
 import dev.patchbay.ui.designsystem.PButton
 import dev.patchbay.ui.designsystem.PText

@@ -10,6 +10,7 @@ import dev.patchbay.core.store.HomeStore
 import dev.patchbay.core.store.InMemoryHomeStore
 import dev.patchbay.core.store.StoredDevice
 import dev.patchbay.core.store.StoredPairing
+import java.nio.ByteBuffer
 import java.util.Base64
 import kotlin.random.Random
 import kotlin.test.Test
@@ -176,7 +177,7 @@ class BackupTest {
         val file = fast(sampleStore())
         for (iterations in listOf(Int.MAX_VALUE, 1_200_001, 99_999, 0, -5)) {
             val hostile = file.copyOf()
-            java.nio.ByteBuffer.wrap(hostile).putInt(6, iterations)
+            ByteBuffer.wrap(hostile).putInt(6, iterations)
             val started = System.nanoTime()
             val r = Backup.restoreBytes(InMemoryHomeStore(), hostile, pass, 7, minIterations = 100_000)
             assertTrue(r is PatchbayResult.Err)

@@ -1,5 +1,6 @@
 package dev.patchbay.simulators
 
+import dev.patchbay.core.adapter.Pairing
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.tuya.TuyaBulbProfile
 import dev.patchbay.core.adapter.tuya.TuyaLearnProfile
@@ -13,15 +14,16 @@ import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.result.errorOrNull
 import dev.patchbay.core.result.getOrNull
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.JsonPrimitive
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Two reply habits of real Tuya devices that the tinytuya library documents: an empty acknowledgement frame before the data of a query, and "device22" devices
@@ -39,11 +41,11 @@ class TuyaQuirksTest {
 
     private inner class Rig(version: String, val address: String) : AutoCloseable {
         val bulb = TuyaSimulator(address, devId, key, version = version)
-        val now = java.util.concurrent.atomic.AtomicLong(1_000_000L)
+        val now = AtomicLong(1_000_000L)
         val adapter = TuyaLocalAdapter(NetGuard(), TuyaLocalAdapter.Config(port = bulb.port, ioTimeoutMs = 800, pollIntervalMs = 100, maxBackoffMs = 400), clock = { now.get() })
         override fun close() = bulb.close()
 
-        suspend fun pair(label: String = TuyaBulbProfile.V2.label, withKey: String = key): PatchbayResult<dev.patchbay.core.adapter.Pairing> {
+        suspend fun pair(label: String = TuyaBulbProfile.V2.label, withKey: String = key): PatchbayResult<Pairing> {
             val d = adapter.manualDevice(address, devId, label).getOrNull()!!
             return adapter.pair(d, Prompt(withKey))
         }

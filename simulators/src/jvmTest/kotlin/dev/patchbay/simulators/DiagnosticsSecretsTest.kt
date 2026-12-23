@@ -19,6 +19,13 @@ import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.result.getOrNull
+import java.io.File
+import java.security.KeyStore
+import java.util.Base64
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -29,13 +36,6 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import java.io.File
-import java.security.KeyStore
-import java.util.Base64
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 /**
  * What each adapter says about itself for the diagnostics report must be facts about shape and behaviour, never the secrets it holds. Each test

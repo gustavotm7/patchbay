@@ -6,6 +6,7 @@ import androidx.compose.foundation.interaction.HoverInteraction
 import androidx.compose.foundation.interaction.InteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
@@ -55,7 +56,7 @@ internal class FocusAndPressIndication(private val colors: PatchbayColors) : Ind
         override fun ContentDrawScope.draw() {
             drawContent()
             // Rounded like the controls: a pill for short elements, a 22 dp card radius for tall ones.
-            val r = androidx.compose.ui.geometry.CornerRadius(minOf(size.minDimension / 2f, 22.dp.toPx()))
+            val r = CornerRadius(minOf(size.minDimension / 2f, 22.dp.toPx()))
             if (pressed > 0) drawRoundRect(colors.text.copy(alpha = 0.12f), cornerRadius = r)
             else if (hovered > 0) drawRoundRect(colors.text.copy(alpha = 0.06f), cornerRadius = r)
             if (focused > 0) {

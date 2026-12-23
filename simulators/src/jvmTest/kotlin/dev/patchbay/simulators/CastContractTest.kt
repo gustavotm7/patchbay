@@ -1,6 +1,7 @@
 package dev.patchbay.simulators
 
 import dev.patchbay.core.adapter.DiscoveredDevice
+import dev.patchbay.core.adapter.HealthState
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.cast.CastAdapter
 import dev.patchbay.core.discovery.Finding
@@ -8,6 +9,7 @@ import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.model.DeviceKind
+import dev.patchbay.core.model.DeviceSnapshot
 import dev.patchbay.core.model.MediaAction
 import dev.patchbay.core.model.PlaybackStatus
 import dev.patchbay.core.model.Reachability
@@ -16,6 +18,15 @@ import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.result.errorOrNull
 import dev.patchbay.core.result.getOrNull
+import java.io.File
+import java.security.KeyStore
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -27,15 +38,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
-import java.io.File
-import java.security.KeyStore
-import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.test.AfterTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 /** Contract test: the real CastAdapter against a simulated Chromecast over loopback TLS. */
 class CastContractTest {
@@ -70,7 +72,7 @@ class CastContractTest {
         return p.deviceId
     }
 
-    private fun CopyOnWriteArrayList<dev.patchbay.core.model.DeviceSnapshot>.latest() = lastOrNull { it.reachability == Reachability.ONLINE }
+    private fun CopyOnWriteArrayList<DeviceSnapshot>.latest() = lastOrNull { it.reachability == Reachability.ONLINE }
 
     @Test
     fun discoversOnlyCastDevicesWithTheirNameAndModel(): Unit = runBlocking {
@@ -96,7 +98,7 @@ class CastContractTest {
     @Test
     fun observeReportsVolumeAppAndNowPlaying(): Unit = runBlocking {
         val id = paired()
-        val snaps = CopyOnWriteArrayList<dev.patchbay.core.model.DeviceSnapshot>()
+        val snaps = CopyOnWriteArrayList<DeviceSnapshot>()
         scope.launch { adapter.observe(id).collect { snaps += it } }
         withTimeout(5_000) { while (snaps.latest()?.state<CapabilityState.MediaState>()?.title != "Song") delay(20) }
         val s = snaps.latest()!!
@@ -111,7 +113,7 @@ class CastContractTest {
     @Test
     fun volumeMuteAndTransportCommandsReachTheDevice(): Unit = runBlocking {
         val id = paired()
-        val snaps = CopyOnWriteArrayList<dev.patchbay.core.model.DeviceSnapshot>()
+        val snaps = CopyOnWriteArrayList<DeviceSnapshot>()
         scope.launch { adapter.observe(id).collect { snaps += it } }
         withTimeout(5_000) { while (snaps.latest()?.state<CapabilityState.MediaState>()?.title != "Song") delay(20) }
 
@@ -131,7 +133,7 @@ class CastContractTest {
     @Test
     fun unsupportedCommandsAndNothingPlayingAreRefused(): Unit = runBlocking {
         val id = paired()
-        val snaps = CopyOnWriteArrayList<dev.patchbay.core.model.DeviceSnapshot>()
+        val snaps = CopyOnWriteArrayList<DeviceSnapshot>()
         scope.launch { adapter.observe(id).collect { snaps += it } }
         withTimeout(5_000) { while (snaps.latest()?.state<CapabilityState.MediaState>()?.title != "Song") delay(20) }
         assertIs<PatchbayError.Unsupported>(adapter.command(id, Command.SetPower(true)).errorOrNull())
@@ -161,7 +163,7 @@ class CastContractTest {
             a2.restore(p.deviceId, "127.0.0.80", p)
             val snap = withTimeout(5_000) { a2.observe(p.deviceId).first() }
             assertEquals(Reachability.DEGRADED, snap.reachability)
-            assertEquals(dev.patchbay.core.adapter.HealthState.TRUST_CHANGED, a2.health(p.deviceId).state)
+            assertEquals(HealthState.TRUST_CHANGED, a2.health(p.deviceId).state)
         } finally {
             impostor.close()
         }
@@ -184,10 +186,10 @@ class CastContractTest {
             // The impostor goes away and the genuine device is back on the same address and port: the alert must not clear by itself, and nothing may reconnect.
             impostor.close()
             real = CastSimulator("127.0.0.80", keystore("device-a.p12"), "testpass".toCharArray(), port = port)
-            val seen = CopyOnWriteArrayList<dev.patchbay.core.model.DeviceSnapshot>()
+            val seen = CopyOnWriteArrayList<DeviceSnapshot>()
             withTimeoutOrNull(2_500) { a2.observe(p.deviceId).collect { seen += it } }
             assertTrue(a2.trustChanged(p.deviceId))
-            assertEquals(dev.patchbay.core.adapter.HealthState.TRUST_CHANGED, a2.health(p.deviceId).state)
+            assertEquals(HealthState.TRUST_CHANGED, a2.health(p.deviceId).state)
             assertTrue(seen.none { it.reachability == Reachability.ONLINE })
 
             // Only removing the device and pairing again clears it.
@@ -203,7 +205,7 @@ class CastContractTest {
         val id = paired()
         cast.offline = true
         val snaps = withTimeout(10_000) {
-            val out = CopyOnWriteArrayList<dev.patchbay.core.model.DeviceSnapshot>()
+            val out = CopyOnWriteArrayList<DeviceSnapshot>()
             scope.launch { adapter.observe(id).collect { out += it } }
             while (out.size < 3) delay(50)
             out.toList()

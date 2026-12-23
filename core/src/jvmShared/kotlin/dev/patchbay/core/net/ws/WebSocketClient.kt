@@ -2,12 +2,14 @@ package dev.patchbay.core.net.ws
 
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
+import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.nio.ByteBuffer
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
@@ -41,7 +43,7 @@ public class WebSocketClient private constructor(
      * the server closed the connection.
      */
     public fun receiveText(): PatchbayResult<String?> {
-        val message = java.io.ByteArrayOutputStream()
+        val message = ByteArrayOutputStream()
         var textMessage = false
         try {
             while (true) {
@@ -87,7 +89,7 @@ public class WebSocketClient private constructor(
     }
 
     private fun writeFrame(opcode: Int, payload: ByteArray) {
-        val header = java.io.ByteArrayOutputStream()
+        val header = ByteArrayOutputStream()
         header.write(0x80 or opcode)
         when {
             payload.size < 126 -> header.write(0x80 or payload.size)
@@ -162,7 +164,7 @@ public class WebSocketClient private constructor(
         }
 
         private fun readHead(inp: InputStream): String? {
-            val buf = java.io.ByteArrayOutputStream()
+            val buf = ByteArrayOutputStream()
             var last4 = 0
             while (buf.size() < MAX_HANDSHAKE) {
                 val b = inp.read()
@@ -175,7 +177,7 @@ public class WebSocketClient private constructor(
         }
 
         private fun decodeUtf8(b: ByteArray): String? = runCatching {
-            Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(b)).toString()
+            Charsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(b)).toString()
         }.getOrNull()
 
         private fun bad(why: String): PatchbayResult.Err = PatchbayResult.Err(PatchbayError.ProtocolViolation("websocket: $why"))

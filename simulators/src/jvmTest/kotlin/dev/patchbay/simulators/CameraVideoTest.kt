@@ -1,6 +1,7 @@
 package dev.patchbay.simulators
 
 import dev.patchbay.core.adapter.StreamLease
+import dev.patchbay.core.adapter.rtsp.RtspStreamClient
 import dev.patchbay.core.media.CameraVideo
 import dev.patchbay.core.media.FfmpegLocator
 import dev.patchbay.core.media.VideoDecoder
@@ -8,11 +9,6 @@ import dev.patchbay.core.model.StreamProtocol
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.errorOrNull
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.nio.file.Files
 import java.util.concurrent.CopyOnWriteArrayList
@@ -22,6 +18,11 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 class CameraVideoTest {
     private fun rtp(seq: Int, payload: ByteArray): ByteArray =
@@ -67,7 +68,7 @@ class CameraVideoTest {
             val sim = RtspSimulator("127.0.0.86", "cam", "secret", mode = RtspSimulator.Mode.NONE)
             sim.sdp = sdp; sim.rtpPackets = packets
             try {
-                val video = CameraVideo(NetGuard(), fake, dev.patchbay.core.adapter.rtsp.RtspStreamClient.Config(connectTimeoutMs = 2_000, readTimeoutMs = 100, stallMs = 5_000))
+                val video = CameraVideo(NetGuard(), fake, RtspStreamClient.Config(connectTimeoutMs = 2_000, readTimeoutMs = 100, stallMs = 5_000))
                 val job = async(Dispatchers.Default) { video.play(StreamLease("rtsp://${sim.address}:${sim.port}/${sim.path}", StreamProtocol.RTSP)) { } }
                 withTimeout(8_000) { while (!args.exists() || args.length() == 0L) delay(20) }
                 val text = args.readText()
@@ -92,7 +93,7 @@ class CameraVideoTest {
         sim.rtpPackets = listOf(rtp(1, byteArrayOf(0x41) + jpeg), rtp(2, byteArrayOf(0x41) + jpeg))
         try {
             val frames = CopyOnWriteArrayList<ByteArray>()
-            val video = CameraVideo(NetGuard(), cat, dev.patchbay.core.adapter.rtsp.RtspStreamClient.Config(connectTimeoutMs = 2_000, readTimeoutMs = 100, stallMs = 5_000))
+            val video = CameraVideo(NetGuard(), cat, RtspStreamClient.Config(connectTimeoutMs = 2_000, readTimeoutMs = 100, stallMs = 5_000))
             val job = async(Dispatchers.Default) {
                 video.play(StreamLease("rtsp://${sim.address}:${sim.port}/${sim.path}", StreamProtocol.RTSP), VideoDecoder.withCommand(listOf("/bin/cat"))) { frames += it }
             }

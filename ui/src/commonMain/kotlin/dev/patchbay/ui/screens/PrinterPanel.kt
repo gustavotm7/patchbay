@@ -37,11 +37,11 @@ import dev.patchbay.core.model.Metric
 import dev.patchbay.core.model.PrintAction
 import dev.patchbay.core.model.PrintStage
 import dev.patchbay.core.model.Severity
+import dev.patchbay.core.model.Trend
 import dev.patchbay.core.model.TrendSource
 import dev.patchbay.ui.designsystem.ButtonKind
-import dev.patchbay.ui.designsystem.Fill
-import dev.patchbay.ui.designsystem.FormFactor
 import dev.patchbay.ui.designsystem.Fmt
+import dev.patchbay.ui.designsystem.FormFactor
 import dev.patchbay.ui.designsystem.HSpace
 import dev.patchbay.ui.designsystem.Hairline
 import dev.patchbay.ui.designsystem.Legend
@@ -206,7 +206,7 @@ fun PrinterPanel(
 }
 
 @Composable
-private fun HeaterRow(name: String, r: HeaterReading, trend: dev.patchbay.core.model.Trend?) {
+private fun HeaterRow(name: String, r: HeaterReading, trend: Trend?) {
     val c = Patchbay.colors
     val heating = r.target != null
     ValueRow(

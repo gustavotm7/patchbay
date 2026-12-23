@@ -1,20 +1,27 @@
 package dev.patchbay.simulators
 
+import java.io.IOException
+import java.io.InputStream
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketException
+import java.nio.ByteBuffer
+import java.security.SecureRandom
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.zip.CRC32
+import javax.crypto.Cipher
+import javax.crypto.Mac
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+import kotlin.concurrent.thread
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
-import java.net.InetAddress
-import java.net.InetSocketAddress
-import java.net.ServerSocket
-import java.net.SocketException
-import java.nio.ByteBuffer
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.CopyOnWriteArrayList
-import java.util.zip.CRC32
-import javax.crypto.Cipher
-import javax.crypto.spec.SecretKeySpec
-import kotlin.concurrent.thread
 
 /**
  * A fake Tuya bulb speaking local protocol 3.3, 3.4 or 3.5 ([version]; its own independent framing, CRC, HMAC and AES code, so a mistake in
@@ -64,8 +71,8 @@ public class TuyaSimulator(
     @Volatile public var device22Retcode: Int = 0
 
     /** How many normal queries and how many by-number queries the device has received. */
-    public val normalQueries: java.util.concurrent.atomic.AtomicInteger = java.util.concurrent.atomic.AtomicInteger()
-    public val numberQueries: java.util.concurrent.atomic.AtomicInteger = java.util.concurrent.atomic.AtomicInteger()
+    public val normalQueries: AtomicInteger = AtomicInteger()
+    public val numberQueries: AtomicInteger = AtomicInteger()
 
     /** The data-point maps received in control frames, in order. */
     public val writes: MutableList<Map<String, JsonPrimitive>> = CopyOnWriteArrayList()
@@ -83,7 +90,7 @@ public class TuyaSimulator(
         }
     }
 
-    private fun serve(c: java.net.Socket) = c.use {
+    private fun serve(c: Socket) = c.use {
         it.soTimeout = 2_000
         try {
             if (offline) return@use
@@ -144,24 +151,24 @@ public class TuyaSimulator(
     // ---- protocols 3.4 and 3.5 -------------------------------------------------------------------
 
     private val rawKey: ByteArray = localKey.toByteArray(Charsets.US_ASCII)
-    private val random = java.security.SecureRandom()
+    private val random = SecureRandom()
 
     private fun hmac(k: ByteArray, vararg parts: ByteArray): ByteArray =
-        javax.crypto.Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(k, "HmacSHA256")); parts.forEach { update(it) } }.doFinal()
+        Mac.getInstance("HmacSHA256").apply { init(SecretKeySpec(k, "HmacSHA256")); parts.forEach { update(it) } }.doFinal()
 
     private fun ecb(mode: Int, k: ByteArray, b: ByteArray, padding: String = "PKCS5Padding"): ByteArray =
         Cipher.getInstance("AES/ECB/$padding").apply { init(mode, SecretKeySpec(k, "AES")) }.doFinal(b)
 
     private fun gcm(mode: Int, k: ByteArray, iv: ByteArray, aad: ByteArray, b: ByteArray): ByteArray =
         Cipher.getInstance("AES/GCM/NoPadding").apply {
-            init(mode, SecretKeySpec(k, "AES"), javax.crypto.spec.GCMParameterSpec(128, iv))
+            init(mode, SecretKeySpec(k, "AES"), GCMParameterSpec(128, iv))
             if (aad.isNotEmpty()) updateAAD(aad)
         }.doFinal(b)
 
     private class Msg(val seq: Int, val cmd: Int, val plain: ByteArray)
 
     /** Reads and opens one client message under [k], or null if the client hung up or the message does not check out. */
-    private fun readSecure(inp: java.io.InputStream, k: ByteArray): Msg? {
+    private fun readSecure(inp: InputStream, k: ByteArray): Msg? {
         if (version == "3.4") {
             val head = ByteArray(16).also { readFully(inp, it) }
             val bb = ByteBuffer.wrap(head)
@@ -201,7 +208,7 @@ public class TuyaSimulator(
         return head + iv + sealed + byteArrayOf(0, 0, 0x99.toByte(), 0x66)
     }
 
-    private fun serveSecure(c: java.net.Socket) = c.use {
+    private fun serveSecure(c: Socket) = c.use {
         it.soTimeout = 2_000
         try {
             if (offline) return@use
@@ -272,11 +279,11 @@ public class TuyaSimulator(
         null
     }
 
-    private fun readFully(inp: java.io.InputStream, b: ByteArray) {
+    private fun readFully(inp: InputStream, b: ByteArray) {
         var off = 0
         while (off < b.size) {
             val r = inp.read(b, off, b.size - off)
-            if (r < 0) throw java.io.IOException("eof")
+            if (r < 0) throw IOException("eof")
             off += r
         }
     }

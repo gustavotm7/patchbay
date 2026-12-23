@@ -9,6 +9,11 @@ import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.store.InMemoryHomeStore
+import java.nio.file.Files
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -16,11 +21,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import java.nio.file.Files
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 /** The report a person copies from Settings, built from a real `LanHome` with two real adapters and secrets that must never appear in it. */
 class LanHomeDiagnosticsTest {

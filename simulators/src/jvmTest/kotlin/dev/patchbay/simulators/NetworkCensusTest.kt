@@ -2,10 +2,8 @@ package dev.patchbay.simulators
 
 import dev.patchbay.core.discovery.Dns
 import dev.patchbay.core.discovery.NetworkCensus
-
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.result.PatchbayResult
-import kotlinx.coroutines.runBlocking
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -14,6 +12,7 @@ import kotlin.concurrent.thread
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 
 class NetworkCensusTest {
 

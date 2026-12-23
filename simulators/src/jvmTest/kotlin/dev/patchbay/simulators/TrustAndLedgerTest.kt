@@ -7,7 +7,9 @@ import dev.patchbay.core.db.PatchbayDb
 import dev.patchbay.core.discovery.Finding
 import dev.patchbay.core.home.LanHome
 import dev.patchbay.core.model.CapabilityState
+import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceId
+import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
@@ -15,13 +17,6 @@ import dev.patchbay.core.result.errorOrNull
 import dev.patchbay.core.store.DesktopStorage
 import dev.patchbay.core.store.InMemoryHomeStore
 import dev.patchbay.core.store.SqlHomeStore
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.nio.file.Files
 import java.security.KeyStore
@@ -31,6 +26,13 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 /** The key-change alert, removing a device, the activity history and "all off", end to end through LanHome. */
 class TrustAndLedgerTest {
@@ -61,7 +63,7 @@ class TrustAndLedgerTest {
             val id = home.devices.value.single().device.id
             assertTrue(home.devices.value.single().needsPairing)
             assertTrue(home.pair(id, Prompt()) is PatchbayResult.Ok)
-            withTimeout(8_000) { while (home.devices.value.single().snapshot?.reachability != dev.patchbay.core.model.Reachability.ONLINE) delay(50) }
+            withTimeout(8_000) { while (home.devices.value.single().snapshot?.reachability != Reachability.ONLINE) delay(50) }
             assertFalse(home.devices.value.single().trustChanged)
 
             // Something else takes over the address with a different key.
@@ -78,7 +80,7 @@ class TrustAndLedgerTest {
             home.scan()
             assertTrue(home.devices.value.single().needsPairing)
             assertTrue(home.pair(id, Prompt()) is PatchbayResult.Ok)
-            withTimeout(15_000) { while (home.devices.value.single().snapshot?.reachability != dev.patchbay.core.model.Reachability.ONLINE) delay(50) }
+            withTimeout(15_000) { while (home.devices.value.single().snapshot?.reachability != Reachability.ONLINE) delay(50) }
             assertFalse(home.devices.value.single().trustChanged)
         } finally {
             impostor?.close(); original.close(); scope.cancel()
@@ -161,7 +163,7 @@ class TrustAndLedgerTest {
         s.close()
         val s2 = open(db, lamp, strip)
         assertEquals(listOf(lampId), s2.home.devices.value.map { it.device.id }) // gone for good
-        assertIs<PatchbayError.Unreachable>(s2.home.send(stripId, dev.patchbay.core.model.Command.SetPower(true)).errorOrNull())
+        assertIs<PatchbayError.Unreachable>(s2.home.send(stripId, Command.SetPower(true)).errorOrNull())
         s2.close(); lamp.close(); strip.close()
     }
 }

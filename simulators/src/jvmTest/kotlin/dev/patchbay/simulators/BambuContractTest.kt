@@ -1,9 +1,11 @@
 package dev.patchbay.simulators
 
+import dev.patchbay.core.adapter.HealthState
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.bambu.BambuAdapter
 import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.Command
+import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.model.DeviceSnapshot
 import dev.patchbay.core.model.PrintAction
 import dev.patchbay.core.model.PrintStage
@@ -13,6 +15,14 @@ import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.result.errorOrNull
 import dev.patchbay.core.result.getOrNull
+import java.io.File
+import java.security.KeyStore
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -23,14 +33,6 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import java.io.File
-import java.security.KeyStore
-import java.util.concurrent.CopyOnWriteArrayList
-import kotlin.test.AfterTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 /** Contract test: the real BambuAdapter against a simulated H2D (MQTT over loopback TLS). */
 class BambuContractTest {
@@ -60,7 +62,7 @@ class BambuContractTest {
         scope.cancel(); adapter.close(); printer.close()
     }
 
-    private suspend fun paired(): dev.patchbay.core.model.DeviceId {
+    private suspend fun paired(): DeviceId {
         val d = adapter.discover().toList().single()
         val p = adapter.pair(d, Prompt("12345678")).getOrNull()!!
         adapter.restore(p.deviceId, d.address, p)
@@ -152,7 +154,7 @@ class BambuContractTest {
             a2.restore(p.deviceId, "127.0.0.21", p)
             val first = withTimeout(10_000) { a2.observe(p.deviceId).first() }
             assertEquals(Reachability.DEGRADED, first.reachability)
-            assertEquals(dev.patchbay.core.adapter.HealthState.TRUST_CHANGED, a2.health(p.deviceId).state)
+            assertEquals(HealthState.TRUST_CHANGED, a2.health(p.deviceId).state)
             assertTrue(impostor.commands.isEmpty())
         } finally {
             impostor.close()

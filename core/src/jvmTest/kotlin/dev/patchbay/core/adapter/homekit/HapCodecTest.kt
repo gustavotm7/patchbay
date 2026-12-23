@@ -1,6 +1,7 @@
 package dev.patchbay.core.adapter.homekit
 
 import java.math.BigInteger
+import java.security.MessageDigest
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -132,6 +133,6 @@ internal class TestSrpServer(setupCode: String, private val salt: ByteArray, pri
         val hGroup = SrpClient.sha512(SrpClient.unsigned(SrpClient.N)).zip(SrpClient.sha512(SrpClient.unsigned(SrpClient.G))) { p, q -> (p.toInt() xor q.toInt()).toByte() }.toByteArray()
         return SrpClient.sha512(hGroup, SrpClient.sha512(SrpClient.USER.toByteArray()), salt, SrpClient.padded(BigInteger(1, a)), SrpClient.padded(bPub), sessionKey(a))
     }
-    fun verifyClientProof(a: ByteArray, proof: ByteArray): Boolean = java.security.MessageDigest.isEqual(expectedProof(a), proof)
+    fun verifyClientProof(a: ByteArray, proof: ByteArray): Boolean = MessageDigest.isEqual(expectedProof(a), proof)
     fun serverProof(a: ByteArray, clientProof: ByteArray): ByteArray = SrpClient.sha512(SrpClient.padded(BigInteger(1, a)), clientProof, sessionKey(a))
 }

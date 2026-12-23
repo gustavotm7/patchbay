@@ -1,5 +1,7 @@
 package dev.patchbay.simulators
 
+import dev.patchbay.core.net.tls.ClientIdentity
+import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.OutputStream
 import java.net.InetAddress
@@ -45,7 +47,7 @@ public class CastSimulator(
 
         public companion object {
             public fun generate(name: String = "Cast device"): Identity {
-                val b = dev.patchbay.core.net.tls.ClientIdentity.generate(name).toBytes() // 2-byte length, certificate DER, PKCS#8 key
+                val b = ClientIdentity.generate(name).toBytes() // 2-byte length, certificate DER, PKCS#8 key
                 val n = ((b[0].toInt() and 0xff) shl 8) or (b[1].toInt() and 0xff)
                 val key = KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(b.copyOfRange(2 + n, b.size)))
                 return Identity(b.copyOfRange(2, 2 + n), key)
@@ -189,7 +191,7 @@ public class CastSimulator(
     // ---- independent protobuf (varint + length-delimited only) ----
 
     private class Pb {
-        val o = java.io.ByteArrayOutputStream()
+        val o = ByteArrayOutputStream()
         fun v(x: Int) { var n = x; while (n >= 0x80) { o.write((n and 0x7f) or 0x80); n = n ushr 7 }; o.write(n) }
         fun varint(f: Int, x: Int) { o.write(f shl 3); v(x) }
         fun bytes(f: Int, b: ByteArray) { o.write((f shl 3) or 2); v(b.size); o.write(b) }
@@ -215,7 +217,7 @@ public class CastSimulator(
     private class Msg(val src: String, val dest: String, val ns: String, val payload: String, val binary: ByteArray?)
 
     private fun encode(src: String, dest: String, ns: String, payload: String): ByteArray {
-        val o = java.io.ByteArrayOutputStream()
+        val o = ByteArrayOutputStream()
         fun v(x: Int) { var n = x; while (n >= 0x80) { o.write((n and 0x7f) or 0x80); n = n ushr 7 }; o.write(n) }
         fun s(f: Int, t: String) { val b = t.toByteArray(); o.write((f shl 3) or 2); v(b.size); o.write(b) }
         o.write(0x08); o.write(0); s(2, src); s(3, dest); s(4, ns); o.write(0x28); o.write(0); s(6, payload)

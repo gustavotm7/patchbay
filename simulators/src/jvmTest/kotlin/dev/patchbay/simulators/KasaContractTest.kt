@@ -12,6 +12,14 @@ import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.result.errorOrNull
 import dev.patchbay.core.result.getOrNull
+import java.net.InetAddress
+import java.net.ServerSocket
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,12 +28,6 @@ import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlin.test.AfterTest
-import kotlin.test.BeforeTest
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 /** Contract test: the real KasaAdapter against simulated plugs over real loopback UDP and TCP. */
 class KasaContractTest {
@@ -128,7 +130,7 @@ class KasaContractTest {
     @Test
     fun addByAddressExplainsNewerFirmwareVersusWrongAddress(): Unit = runBlocking {
         // 127.0.0.60 answers on the "web port" but not on the Kasa port: the signature of a KLAP-only plug.
-        val web = java.net.ServerSocket(0, 5, java.net.InetAddress.getByName("127.0.0.60"))
+        val web = ServerSocket(0, 5, InetAddress.getByName("127.0.0.60"))
         try {
             val klap = KasaAdapter(guard, scope, KasaAdapter.Config(port = lamp.port, webPort = web.localPort, ioTimeoutMs = 500))
             val e1 = klap.resolveManual(klap.manualDevice("127.0.0.60", "", null).getOrNull()!!).errorOrNull()

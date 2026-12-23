@@ -1,6 +1,8 @@
 package dev.patchbay.simulators
 
 import dev.patchbay.core.adapter.kasa.KasaProtocol
+import java.io.IOException
+import java.io.InputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -111,7 +113,7 @@ public class KasaSimulator(
                             byteArrayOf((n ushr 24).toByte(), (n ushr 16).toByte(), (n ushr 8).toByte(), n.toByte()) + w
                         }
                         c.getOutputStream().apply { write(out); flush() }
-                    } catch (e: java.io.IOException) {
+                    } catch (e: IOException) {
                         // peer went away: nothing to do
                     }
                 }
@@ -119,11 +121,11 @@ public class KasaSimulator(
         }
     }
 
-    private fun readFully(inp: java.io.InputStream, b: ByteArray) {
+    private fun readFully(inp: InputStream, b: ByteArray) {
         var off = 0
         while (off < b.size) {
             val r = inp.read(b, off, b.size - off)
-            if (r < 0) throw java.io.IOException("eof")
+            if (r < 0) throw IOException("eof")
             off += r
         }
     }

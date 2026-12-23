@@ -7,6 +7,7 @@ import dev.patchbay.core.adapter.HealthState
 import dev.patchbay.core.adapter.Pairing
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.RecentProblems
+import dev.patchbay.core.discovery.DeviceKey
 import dev.patchbay.core.discovery.Finding
 import dev.patchbay.core.model.AdapterId
 import dev.patchbay.core.model.Capability
@@ -22,9 +23,19 @@ import dev.patchbay.core.model.PlaybackStatus
 import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.net.LanAddress
 import dev.patchbay.core.net.NetGuard
+import dev.patchbay.core.net.TlsConnection
 import dev.patchbay.core.net.tls.PinnedTls
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
+import java.io.DataInputStream
+import java.io.IOException
+import java.io.OutputStream
+import java.net.SocketTimeoutException
+import java.security.SecureRandom
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -33,14 +44,6 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
-import java.io.DataInputStream
-import java.io.IOException
-import java.io.OutputStream
-import java.net.SocketTimeoutException
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicInteger
-import kotlin.math.min
-import kotlin.math.roundToInt
 
 /**
  * Chromecast, Google TV and Cast speakers over Cast v2: TLS on 8009 with a trust-on-first-use key pin (ADR 0005),
@@ -92,7 +95,7 @@ public class CastAdapter(
      */
     private class Known(val address: LanAddress, val pairedPin: String?, val pin: String?, val name: String, val deviceKey: String?)
 
-    private class Session(val tls: dev.patchbay.core.net.TlsConnection, val out: OutputStream) {
+    private class Session(val tls: TlsConnection, val out: OutputStream) {
         @Volatile var transportId: String? = null
         @Volatile var mediaSessionId: Int? = null
         @Volatile var volume: Double? = null
@@ -118,7 +121,7 @@ public class CastAdapter(
     private val namespacesSeen = ConcurrentHashMap<DeviceId, MutableSet<String>>()
     private val sessionsOpened = AtomicInteger()
     private val renewals = ConcurrentHashMap<DeviceId, Int>()
-    private val random = java.security.SecureRandom()
+    private val random = SecureRandom()
 
     private fun rejected(why: String) {
         rejectedMessages++
@@ -147,7 +150,7 @@ public class CastAdapter(
             val model = f.model?.take(32)
             emit(
                 DiscoveredDevice(
-                    adapter = ID, key = dev.patchbay.core.discovery.DeviceKey.of(f.ids["_googlecast._tcp"], f.address, minLength = 8), address = f.address, port = config.port,
+                    adapter = ID, key = DeviceKey.of(f.ids["_googlecast._tcp"], f.address, minLength = 8), address = f.address, port = config.port,
                     kind = kindFor(model), vendor = "Google Cast", model = model ?: "Cast device",
                     displayName = f.friendlyName?.take(48)?.takeIf { it.isNotBlank() },
                     controlPath = ControlPath.LOCAL_AFTER_SETUP, seenAt = EpochMillis(clock()),
@@ -213,7 +216,7 @@ public class CastAdapter(
      * Sends a device-authentication challenge on a fresh connection (before CONNECT) and checks the reply against the TLS certificate this
      * connection presented. Returns the device certificate's key hash. With [pinned], only that device certificate is accepted.
      */
-    private fun authenticate(tls: dev.patchbay.core.net.TlsConnection, pinned: String?): PatchbayResult<String> {
+    private fun authenticate(tls: TlsConnection, pinned: String?): PatchbayResult<String> {
         val nonce = ByteArray(NONCE_BYTES).also { random.nextBytes(it) }
         return try {
             val presented = tls.socket.session.peerCertificates.firstOrNull()?.encoded
@@ -405,7 +408,7 @@ public class CastAdapter(
      * the pinned device certificate signed it. Any other outcome is an error; only [PatchbayError.Unreachable] (the second connection never
      * got as far as TLS) leaves the decision for a later attempt.
      */
-    private suspend fun renewedKey(device: DeviceId, k: Known): PatchbayResult<dev.patchbay.core.net.TlsConnection> {
+    private suspend fun renewedKey(device: DeviceId, k: Known): PatchbayResult<TlsConnection> {
         val deviceKey = k.deviceKey ?: return PatchbayResult.Err(PatchbayError.Unauthorized("no device certificate was pinned at pairing"))
         val tls = when (val r = netGuard.connectTls(k.address, config.port, pinnedSha256 = null, deviceName = k.name, timeoutMs = config.connectTimeoutMs)) {
             is PatchbayResult.Ok -> r.value

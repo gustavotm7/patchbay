@@ -8,6 +8,7 @@ import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.model.DeviceKind
 import dev.patchbay.core.model.DeviceSnapshot
 import dev.patchbay.core.model.EpochMillis
+import dev.patchbay.core.model.StreamProtocol
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import kotlinx.coroutines.flow.Flow
@@ -169,7 +170,7 @@ public data class ManualAdd(
  * A short-lived, in-memory handle for playing a device's stream. [url] may carry credentials, so it is held only
  * while the user is watching, never logged, never persisted, never displayed. [toString] redacts it.
  */
-public class StreamLease(public val url: String, public val protocol: dev.patchbay.core.model.StreamProtocol) {
+public class StreamLease(public val url: String, public val protocol: StreamProtocol) {
     override fun toString(): String = "StreamLease(protocol=$protocol, url=<redacted>)"
 }
 

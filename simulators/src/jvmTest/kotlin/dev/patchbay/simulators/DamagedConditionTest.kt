@@ -3,12 +3,12 @@ package dev.patchbay.simulators
 import dev.patchbay.core.home.LanHome
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.store.InMemoryHomeStore
+import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlin.test.Test
-import kotlin.test.assertEquals
 
 /** A condition that cannot be read back must never turn into "no condition": that automation is switched off, the others are untouched. */
 class DamagedConditionTest {

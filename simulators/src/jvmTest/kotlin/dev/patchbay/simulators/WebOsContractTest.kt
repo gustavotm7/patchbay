@@ -1,28 +1,34 @@
 package dev.patchbay.simulators
 
 import dev.patchbay.core.adapter.DiscoveredDevice
+import dev.patchbay.core.adapter.HealthState
+import dev.patchbay.core.adapter.Pairing
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.webos.WebOsAdapter
 import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.Command
+import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.net.NetGuard
+import dev.patchbay.core.net.tls.PinnedTls
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.result.errorOrNull
 import dev.patchbay.core.result.getOrNull
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.security.KeyStore
+import java.security.cert.X509Certificate
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 /** Contract test: the real WebOsAdapter against a simulated TV over loopback TLS + WebSocket. */
 class WebOsContractTest {
@@ -56,7 +62,7 @@ class WebOsContractTest {
 
     private suspend fun discoverOne(): DiscoveredDevice = adapter.discover().toList().single()
 
-    private suspend fun pairAndRestore(): dev.patchbay.core.model.DeviceId {
+    private suspend fun pairAndRestore(): DeviceId {
         val d = discoverOne()
         val p = adapter.pair(d, RecordingPrompt()).getOrNull()!!
         adapter.restore(p.deviceId, d.address, p)
@@ -115,7 +121,7 @@ class WebOsContractTest {
         assertEquals(false, tv.on)
         // Wake-on-LAN with the MAC learned over the authenticated session.
         assertTrue(adapter.command(id, Command.SetPower(true)) is PatchbayResult.Ok)
-        withTimeout(2_000) { while (!tv.on) kotlinx.coroutines.delay(20) }
+        withTimeout(2_000) { while (!tv.on) delay(20) }
     }
 
     @Test
@@ -128,14 +134,14 @@ class WebOsContractTest {
         val restarted = WebOsAdapter(guard, WebOsAdapter.Config(wssPort = tv.wssPort, bindLoopbackOnly = true, wolTargets = listOf("127.0.0.10"), wolPort = tv.wolPort))
         restarted.restore(p.deviceId, d.address, p)
         assertTrue(restarted.command(p.deviceId, Command.SetPower(true)) is PatchbayResult.Ok)
-        withTimeout(2_000) { while (!tv.on) kotlinx.coroutines.delay(20) }
+        withTimeout(2_000) { while (!tv.on) delay(20) }
     }
 
     @Test
     fun powerOnWithoutAnyKnownMacExplainsWhy(): Unit = runBlocking {
         val d = discoverOne()
         val p = adapter.pair(d, RecordingPrompt()).getOrNull()!!
-        val keyOnly = dev.patchbay.core.adapter.Pairing(p.deviceId, p.secret.decodeToString().substringBefore('\n').encodeToByteArray(), p.pinnedFingerprint)
+        val keyOnly = Pairing(p.deviceId, p.secret.decodeToString().substringBefore('\n').encodeToByteArray(), p.pinnedFingerprint)
         adapter.restore(p.deviceId, d.address, keyOnly) // e.g. paired by an older build
         val err = adapter.command(p.deviceId, Command.SetPower(true)).errorOrNull()
         assertIs<PatchbayError.Unsupported>(err)
@@ -155,7 +161,7 @@ class WebOsContractTest {
             val a2 = WebOsAdapter(guard, WebOsAdapter.Config(wssPort = impostor.wssPort, replyTimeoutMs = 2_000, bindLoopbackOnly = true))
             a2.restore(pairing.deviceId, "127.0.0.11", pairing)
             assertIs<PatchbayError.TrustChanged>(a2.command(pairing.deviceId, Command.SetVolume(5)).errorOrNull())
-            assertEquals(dev.patchbay.core.adapter.HealthState.TRUST_CHANGED, a2.health(pairing.deviceId).state)
+            assertEquals(HealthState.TRUST_CHANGED, a2.health(pairing.deviceId).state)
             assertEquals(0, impostor.requests.size) // nothing, not even the client key, reached it
         } finally {
             impostor.close()
@@ -163,5 +169,5 @@ class WebOsContractTest {
     }
 
     private fun pinOf(name: String): String =
-        dev.patchbay.core.net.tls.PinnedTls.spkiSha256(keystore(name).getCertificate("device") as java.security.cert.X509Certificate)
+        PinnedTls.spkiSha256(keystore(name).getCertificate("device") as X509Certificate)
 }

@@ -4,16 +4,18 @@ import dev.patchbay.core.adapter.StreamLease
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
+import java.io.OutputStream
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URLDecoder
 import kotlin.random.Random
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.withContext
 
 /**
  * Plays a camera's H.264 or H.265 video over RTSP with RTP interleaved on the one TCP connection (RFC 2326 §10.12), through [NetGuard].
@@ -74,7 +76,7 @@ public class RtspStreamClient(
         val base = "rtsp://$hostPart:${t.port}/${t.path}"
         return withContext(Dispatchers.IO) {
             socket.soTimeout = config.readTimeoutMs
-            val job = currentCoroutineContext()[kotlinx.coroutines.Job]
+            val job = currentCoroutineContext()[Job]
             try {
                 socket.use { s ->
                     val conn = Conn(s.getInputStream().buffered(), s.getOutputStream(), t) { job?.isActive != false }
@@ -109,7 +111,7 @@ public class RtspStreamClient(
         is PatchbayResult.Err -> fail(this)
     }
 
-    private inner class Conn(val input: InputStream, val out: java.io.OutputStream, val t: Target, val stillWanted: () -> Boolean) {
+    private inner class Conn(val input: InputStream, val out: OutputStream, val t: Target, val stillWanted: () -> Boolean) {
         private var cseq = 1
         private var challenge: RtspProtocol.Challenge? = null
         private var lastData = clock()

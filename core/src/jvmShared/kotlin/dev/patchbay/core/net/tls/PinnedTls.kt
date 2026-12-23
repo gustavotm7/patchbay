@@ -4,6 +4,7 @@ import java.net.Socket
 import java.security.MessageDigest
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
+import javax.net.ssl.KeyManager
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLEngine
 import javax.net.ssl.SSLSocket
@@ -30,7 +31,7 @@ public object PinnedTls {
      * Creates a context that accepts exactly the key whose SPKI hash is [pinnedSha256], or, when it's
      * null (first use), any key, recording what it saw in [observed] so pairing can show it to the user.
      */
-    public fun context(pinnedSha256: String?, observed: ObservedKey, clientKeys: Array<javax.net.ssl.KeyManager>? = null): SSLContext {
+    public fun context(pinnedSha256: String?, observed: ObservedKey, clientKeys: Array<KeyManager>? = null): SSLContext {
         val tm = PinningTrustManager(pinnedSha256, observed)
         return SSLContext.getInstance("TLS").apply { init(clientKeys, arrayOf(tm), null) }
     }

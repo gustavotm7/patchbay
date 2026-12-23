@@ -2,11 +2,13 @@ package dev.patchbay.simulators
 
 import dev.patchbay.core.net.tls.ClientCertCapture
 import java.io.ByteArrayOutputStream
+import java.io.EOFException
 import java.io.InputStream
 import java.io.OutputStream
 import java.math.BigInteger
 import java.net.InetAddress
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
@@ -79,9 +81,9 @@ public class AndroidTvSimulator(
 
     private fun readFrame(inp: InputStream): ByteArray {
         var len = 0; var shift = 0
-        while (true) { val b = inp.read(); if (b < 0) throw java.io.EOFException(); len = len or ((b and 0x7F) shl shift); if (b and 0x80 == 0) break; shift += 7 }
+        while (true) { val b = inp.read(); if (b < 0) throw EOFException(); len = len or ((b and 0x7F) shl shift); if (b and 0x80 == 0) break; shift += 7 }
         val out = ByteArray(len); var off = 0
-        while (off < len) { val r = inp.read(out, off, len - off); if (r < 0) throw java.io.EOFException(); off += r }
+        while (off < len) { val r = inp.read(out, off, len - off); if (r < 0) throw EOFException(); off += r }
         return out
     }
 
@@ -158,7 +160,7 @@ public class AndroidTvSimulator(
                     10 in m.blobs -> decode(m.blobs.getValue(10)).let { keys += (it.ints[1] ?: 0L).toInt() to (it.ints[2] ?: 0L).toInt() }
                 }
                 out.flush()
-            } catch (e: java.net.SocketTimeoutException) {
+            } catch (e: SocketTimeoutException) {
                 if (started) { out.write(framed(field(8, intField(1, (++n).toLong()) + intField(2, 1)))); out.flush() }
             }
         }

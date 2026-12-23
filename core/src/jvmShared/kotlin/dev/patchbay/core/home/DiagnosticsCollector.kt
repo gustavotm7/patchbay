@@ -5,6 +5,7 @@ import dev.patchbay.core.discovery.Finding
 import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.net.NetGuardStats
+import java.time.Instant
 import kotlinx.coroutines.flow.StateFlow
 
 /** Gathers what the home knows into a [DiagnosticsInput] and builds the report behind "Copy diagnostics". Reads only; no network. */
@@ -55,7 +56,7 @@ internal class DiagnosticsCollector(
                 found = found?.takeIf { it.discoverable }?.found, scanNote = found?.note, lines = safeLines { a.adapterDiagnostics() },
             )
         }
-        val offsetMinutes = ctx.zone.rules.getOffset(java.time.Instant.ofEpochMilli(now)).totalSeconds / 60
+        val offsetMinutes = ctx.zone.rules.getOffset(Instant.ofEpochMilli(now)).totalSeconds / 60
         return DiagnosticsReport.build(
             DiagnosticsInput(
                 header = header + listOf(

@@ -1,9 +1,16 @@
 package dev.patchbay.ui.screens
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,15 +18,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,39 +34,39 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
-import dev.patchbay.core.home.ExposureReport
 import dev.patchbay.core.home.LiveDevice
 import dev.patchbay.core.home.LiveHome
 import dev.patchbay.core.home.ScanState
 import dev.patchbay.core.model.CapabilityState
+import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.model.DeviceKind
+import dev.patchbay.core.model.PrintStage
 import dev.patchbay.core.model.Reachability
+import dev.patchbay.core.result.PatchbayError
+import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.ui.designsystem.ButtonKind
-import dev.patchbay.ui.designsystem.animatedColor
-import dev.patchbay.ui.designsystem.DeviceGlyph
 import dev.patchbay.ui.designsystem.Fmt
 import dev.patchbay.ui.designsystem.HSpace
-import dev.patchbay.ui.designsystem.Hairline
 import dev.patchbay.ui.designsystem.Legend
 import dev.patchbay.ui.designsystem.PButton
 import dev.patchbay.ui.designsystem.PText
-import dev.patchbay.ui.designsystem.PToggle
 import dev.patchbay.ui.designsystem.Panel
-import dev.patchbay.ui.designsystem.Segmented
-import dev.patchbay.ui.designsystem.Shapes
 import dev.patchbay.ui.designsystem.Patchbay
+import dev.patchbay.ui.designsystem.Shapes
 import dev.patchbay.ui.designsystem.Space
-import dev.patchbay.ui.designsystem.StatusTag
 import dev.patchbay.ui.designsystem.Tone
 import dev.patchbay.ui.designsystem.ToneMarker
 import dev.patchbay.ui.designsystem.VSpace
+import dev.patchbay.ui.designsystem.animatedColor
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // The home screen: header and summary, needs-attention list, scene pills, device tiles by room, and the phone/desktop list-and-detail layouts.
@@ -120,7 +127,7 @@ internal fun homeSummary(devices: List<LiveDevice>): String {
     val on = online.count { (it.device.kind == DeviceKind.LIGHT || it.device.kind == DeviceKind.PLUG) && it.snapshot?.state<CapabilityState.PowerState>()?.on == true }
     if (on > 0) parts += "$on on"
     online.firstNotNullOfOrNull { it.snapshot?.state<CapabilityState.ThermostatState>() }?.let { parts += "${Fmt.celsius(it.current.value)}\u00A0°C" }
-    online.firstNotNullOfOrNull { it.snapshot?.state<CapabilityState.PrintJobState>()?.takeIf { j -> j.stage == dev.patchbay.core.model.PrintStage.PRINTING } }
+    online.firstNotNullOfOrNull { it.snapshot?.state<CapabilityState.PrintJobState>()?.takeIf { j -> j.stage == PrintStage.PRINTING } }
         ?.let { parts += "print ${Fmt.percent(it.progress.value)}\u00A0%" }
     return parts.joinToString(" · ")
 }
@@ -231,8 +238,8 @@ internal fun SceneStrip(live: LiveHome) {
             PButton(sc.name, {
                 scope.launch {
                     message = when (val r = live.runScene(sc.id)) {
-                        is dev.patchbay.core.result.PatchbayResult.Ok -> "${sc.name}: done"
-                        is dev.patchbay.core.result.PatchbayResult.Err -> r.error.message
+                        is PatchbayResult.Ok -> "${sc.name}: done"
+                        is PatchbayResult.Err -> r.error.message
                     }
                 }
             })
@@ -240,8 +247,8 @@ internal fun SceneStrip(live: LiveHome) {
         PButton("All off", {
             scope.launch {
                 message = when (val r = live.allOff()) {
-                    is dev.patchbay.core.result.PatchbayResult.Ok -> if (r.value == 0) "Everything is already off" else "Switched off ${r.value}"
-                    is dev.patchbay.core.result.PatchbayResult.Err -> r.error.message
+                    is PatchbayResult.Ok -> if (r.value == 0) "Everything is already off" else "Switched off ${r.value}"
+                    is PatchbayResult.Err -> r.error.message
                 }
             }
         }, kind = ButtonKind.SECONDARY)
@@ -260,26 +267,26 @@ internal fun SceneStrip(live: LiveHome) {
 @Composable
 internal fun LiveTile(live: LiveHome, d: LiveDevice, selected: Boolean, onSelect: (DeviceId) -> Unit, pairing: PairingDialogState, modifier: Modifier) {
     val scope = rememberCoroutineScope()
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+    val haptic = LocalHapticFeedback.current
     val toggles = tileToggles(d)
     val actualOn = d.snapshot?.state<CapabilityState.PowerState>()?.on == true
     var pending by remember(d.device.id) { mutableStateOf<Boolean?>(null) }
-    androidx.compose.runtime.LaunchedEffect(actualOn) { pending = null }
-    androidx.compose.runtime.LaunchedEffect(pending) { if (pending != null) { kotlinx.coroutines.delay(3_000); pending = null } }
+    LaunchedEffect(actualOn) { pending = null }
+    LaunchedEffect(pending) { if (pending != null) { delay(3_000); pending = null } }
     DeviceTile(
         d, selected,
         onPrimary = {
             when {
                 d.needsPairing -> scope.launch {
                     val r = live.pair(d.device.id, pairing)
-                    pairing.done((r as? dev.patchbay.core.result.PatchbayResult.Err)?.error?.takeIf { it !is dev.patchbay.core.result.PatchbayError.Cancelled }?.message)
+                    pairing.done((r as? PatchbayResult.Err)?.error?.takeIf { it !is PatchbayError.Cancelled }?.message)
                 }
                 toggles -> {
                     val target = !(pending ?: actualOn)
                     pending = target
-                    haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     scope.launch {
-                        if (live.send(d.device.id, dev.patchbay.core.model.Command.SetPower(target)) is dev.patchbay.core.result.PatchbayResult.Err) pending = null
+                        if (live.send(d.device.id, Command.SetPower(target)) is PatchbayResult.Err) pending = null
                     }
                 }
                 else -> onSelect(d.device.id)
@@ -328,23 +335,23 @@ fun LiveScreenPhone(live: LiveHome, modifier: Modifier = Modifier) {
     val c = Patchbay.colors
     val all by live.devices.collectAsState()
     // A removed device has no page to show: go back to the list.
-    androidx.compose.runtime.LaunchedEffect(all, selected) { if (selected != null && all.none { it.device.id == selected }) selected = null }
+    LaunchedEffect(all, selected) { if (selected != null && all.none { it.device.id == selected }) selected = null }
     Column(modifier.fillMaxSize().background(c.background)) {
         val sel = selected
         val m = Patchbay.motion
-        androidx.compose.animation.AnimatedContent(
+        AnimatedContent(
             targetState = sel,
             modifier = Modifier.fillMaxSize(),
             transitionSpec = {
                 val forward = targetState != null
-                val slide = androidx.compose.animation.core.tween<androidx.compose.ui.unit.IntOffset>(m.medium + 60, easing = m.easing)
-                val fade = androidx.compose.animation.core.tween<Float>(m.medium, easing = m.easing)
+                val slide = tween<IntOffset>(m.medium + 60, easing = m.easing)
+                val fade = tween<Float>(m.medium, easing = m.easing)
                 if (forward) {
-                    (androidx.compose.animation.slideInHorizontally(slide) { it / 5 } + androidx.compose.animation.fadeIn(fade)) togetherWith
-                        (androidx.compose.animation.slideOutHorizontally(slide) { -it / 8 } + androidx.compose.animation.fadeOut(fade))
+                    (slideInHorizontally(slide) { it / 5 } + fadeIn(fade)) togetherWith
+                        (slideOutHorizontally(slide) { -it / 8 } + fadeOut(fade))
                 } else {
-                    (androidx.compose.animation.slideInHorizontally(slide) { -it / 8 } + androidx.compose.animation.fadeIn(fade)) togetherWith
-                        (androidx.compose.animation.slideOutHorizontally(slide) { it / 5 } + androidx.compose.animation.fadeOut(fade))
+                    (slideInHorizontally(slide) { -it / 8 } + fadeIn(fade)) togetherWith
+                        (slideOutHorizontally(slide) { it / 5 } + fadeOut(fade))
                 }
             },
             label = "device-page",
@@ -472,8 +479,8 @@ internal fun ManualAddPanel(live: LiveHome) {
                     "Add", {
                         scope.launch {
                             when (val r = live.addManually(option.adapter, address, key, option.choices.getOrNull(profile))) {
-                                is dev.patchbay.core.result.PatchbayResult.Ok -> { error = null; open = false; address = ""; key = "" }
-                                is dev.patchbay.core.result.PatchbayResult.Err -> error = r.error.message
+                                is PatchbayResult.Ok -> { error = null; open = false; address = ""; key = "" }
+                                is PatchbayResult.Err -> error = r.error.message
                             }
                         }
                     },

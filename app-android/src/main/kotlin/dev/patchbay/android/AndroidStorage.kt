@@ -9,13 +9,13 @@ import app.cash.sqldelight.db.SqlDriver
 import app.cash.sqldelight.driver.android.AndroidSqliteDriver
 import dev.patchbay.core.db.PatchbayDb
 import dev.patchbay.core.store.KeyWrapper
-import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 import java.io.File
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
 
 /**
  * Wraps the database key with an AES-256-GCM key that never leaves Android Keystore (ADR 0003).

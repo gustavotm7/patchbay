@@ -4,39 +4,43 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import dev.patchbay.core.result.PatchbayResult
-import dev.patchbay.ui.designsystem.ButtonKind
-import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import dev.patchbay.core.home.LiveHome
+import dev.patchbay.core.home.QuietHours
+import dev.patchbay.core.result.PatchbayResult
+import dev.patchbay.ui.designsystem.ButtonKind
 import dev.patchbay.ui.designsystem.Legend
 import dev.patchbay.ui.designsystem.PButton
 import dev.patchbay.ui.designsystem.PText
+import dev.patchbay.ui.designsystem.PToggle
 import dev.patchbay.ui.designsystem.Panel
 import dev.patchbay.ui.designsystem.Patchbay
 import dev.patchbay.ui.designsystem.PatchbayColors
 import dev.patchbay.ui.designsystem.PatchbayPalettes
 import dev.patchbay.ui.designsystem.Segmented
+import dev.patchbay.ui.designsystem.Shapes
 import dev.patchbay.ui.designsystem.Space
 import dev.patchbay.ui.designsystem.VSpace
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /** Which palette to use. System follows the OS light/dark setting; Night is the warm, very dim bedroom theme. */
 enum class Appearance(val label: String) {
@@ -76,7 +80,7 @@ class AppSettings(
 )
 
 @Composable
-fun SettingsScreen(s: AppSettings, modifier: Modifier = Modifier, live: dev.patchbay.core.home.LiveHome? = null, onOpenDemo: (() -> Unit)? = null) {
+fun SettingsScreen(s: AppSettings, modifier: Modifier = Modifier, live: LiveHome? = null, onOpenDemo: (() -> Unit)? = null) {
     val c = Patchbay.colors
     Column(modifier) {
         PText("Settings", Patchbay.type.largeTitle)
@@ -105,7 +109,7 @@ fun SettingsScreen(s: AppSettings, modifier: Modifier = Modifier, live: dev.patc
             Panel(Modifier.fillMaxWidth()) {
                 Legend("Background")
                 VSpace(Space.xs)
-                dev.patchbay.ui.designsystem.PToggle(s.backgroundLabel, s.trayMode, s.onTrayMode)
+                PToggle(s.backgroundLabel, s.trayMode, s.onTrayMode)
                 VSpace(Space.xs)
                 PText(s.backgroundNote, Patchbay.type.caption, c.textSecondary)
             }
@@ -155,7 +159,7 @@ fun SettingsScreen(s: AppSettings, modifier: Modifier = Modifier, live: dev.patc
  * problems). It has no names, passwords, codes or readings, and it is only copied when asked; you can read it first.
  */
 @Composable
-private fun DiagnosticsPanel(s: AppSettings, live: dev.patchbay.core.home.LiveHome) {
+private fun DiagnosticsPanel(s: AppSettings, live: LiveHome) {
     val c = Patchbay.colors
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -190,7 +194,7 @@ private fun DiagnosticsPanel(s: AppSettings, live: dev.patchbay.core.home.LiveHo
  * (only that opens it), copied to the clipboard when asked and read back from it when asked. Restoring replaces what is saved, so it takes a second tap.
  */
 @Composable
-private fun BackupPanel(live: dev.patchbay.core.home.LiveHome) {
+private fun BackupPanel(live: LiveHome) {
     val c = Patchbay.colors
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -252,7 +256,7 @@ private fun BackupPanel(live: dev.patchbay.core.home.LiveHome) {
 
 /** The owner types an approximate latitude and longitude, used only to work out sunrise and sunset. Never read from the phone. */
 @Composable
-private fun HomeLocationPanel(live: dev.patchbay.core.home.LiveHome) {
+private fun HomeLocationPanel(live: LiveHome) {
     val c = Patchbay.colors
     val loc by live.location.collectAsState()
     val scope = rememberCoroutineScope()
@@ -286,14 +290,14 @@ private fun HomeLocationPanel(live: dev.patchbay.core.home.LiveHome) {
         PButton("Save location", {
             val la = lat.toDoubleOrNull(); val lo = lon.toDoubleOrNull()
             if (la == null || lo == null) error = "Enter numbers, for example 51.5 and -0.12"
-            else scope.launch { error = (live.setLocation(la, lo) as? dev.patchbay.core.result.PatchbayResult.Err)?.error?.message }
+            else scope.launch { error = (live.setLocation(la, lo) as? PatchbayResult.Err)?.error?.message }
         })
     }
 }
 
 /** Alerts (offline, print finished) stay silent between two times; a changed device key still gets through. */
 @Composable
-private fun QuietHoursPanel(live: dev.patchbay.core.home.LiveHome) {
+private fun QuietHoursPanel(live: LiveHome) {
     val c = Patchbay.colors
     val quiet by live.quietHours.collectAsState()
     val scope = rememberCoroutineScope()
@@ -302,9 +306,9 @@ private fun QuietHoursPanel(live: dev.patchbay.core.home.LiveHome) {
     var error by remember { mutableStateOf<String?>(null) }
     VSpace(Space.m)
     Panel(Modifier.fillMaxWidth()) {
-        dev.patchbay.ui.designsystem.PToggle(
+        PToggle(
             "Quiet hours", quiet != null,
-            { on -> scope.launch { live.setQuietHours(if (on) dev.patchbay.core.home.QuietHours.parse("$from-$to") ?: dev.patchbay.core.home.QuietHours(22 * 60, 7 * 60) else null) } },
+            { on -> scope.launch { live.setQuietHours(if (on) QuietHours.parse("$from-$to") ?: QuietHours(22 * 60, 7 * 60) else null) } },
         )
         VSpace(Space.xs)
         PText("No alerts for a device that stops answering or a print that finishes. A changed security key still alerts, and everything is still in Activity.", Patchbay.type.caption, c.textSecondary)
@@ -326,7 +330,7 @@ private fun QuietHoursPanel(live: dev.patchbay.core.home.LiveHome) {
             error?.let { VSpace(Space.xs); PText(it, Patchbay.type.caption, c.alarm) }
             VSpace(Space.s)
             PButton("Save times", {
-                val q = dev.patchbay.core.home.QuietHours.parse("$from-$to")
+                val q = QuietHours.parse("$from-$to")
                 if (q == null) error = "Use 24-hour times like 22:00 and 07:00, and make them different"
                 else { error = null; scope.launch { live.setQuietHours(q) } }
             })
@@ -335,4 +339,4 @@ private fun QuietHoursPanel(live: dev.patchbay.core.home.LiveHome) {
 }
 
 private fun Modifier.androidx_border(c: PatchbayColors): Modifier =
-    this.border(Space.hair, c.outline, dev.patchbay.ui.designsystem.Shapes.control).padding(Space.m)
+    this.border(Space.hair, c.outline, Shapes.control).padding(Space.m)

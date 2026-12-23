@@ -2,6 +2,7 @@ package dev.patchbay.core.adapter.homekit
 
 import java.io.ByteArrayOutputStream
 import java.math.BigInteger
+import java.security.GeneralSecurityException
 import java.security.MessageDigest
 import javax.crypto.Cipher
 import javax.crypto.Mac
@@ -88,7 +89,7 @@ internal object Aead {
         if (sealed.size < TAG) return null
         return try {
             cipher(Cipher.DECRYPT_MODE, key, nonce).apply { updateAAD(aad) }.doFinal(sealed)
-        } catch (e: java.security.GeneralSecurityException) {
+        } catch (e: GeneralSecurityException) {
             null
         }
     }
@@ -104,7 +105,7 @@ internal object Aead {
      */
     private val transformation: String by lazy {
         listOf("ChaCha20-Poly1305", "ChaCha20/Poly1305/NoPadding").firstOrNull { name ->
-            try { Cipher.getInstance(name); true } catch (e: java.security.GeneralSecurityException) { false }
+            try { Cipher.getInstance(name); true } catch (e: GeneralSecurityException) { false }
         } ?: "ChaCha20-Poly1305"
     }
 

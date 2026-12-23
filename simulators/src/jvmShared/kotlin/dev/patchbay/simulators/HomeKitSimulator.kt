@@ -1,6 +1,7 @@
 package dev.patchbay.simulators
 
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.math.BigInteger
@@ -82,7 +83,7 @@ public class HomeKitSimulator(
 
     private fun acceptLoop() {
         while (true) {
-            val s = try { server.accept() } catch (e: java.io.IOException) { return }
+            val s = try { server.accept() } catch (e: IOException) { return }
             if (offline) { s.close(); continue }
             sockets += s
             thread(isDaemon = true) { try { serve(s) } catch (_: Exception) {} finally { try { s.close() } catch (_: Exception) {} } }

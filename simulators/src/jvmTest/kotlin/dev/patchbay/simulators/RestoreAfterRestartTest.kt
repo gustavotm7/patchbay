@@ -13,6 +13,10 @@ import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.store.InMemoryHomeStore
 import dev.patchbay.core.store.StoredDevice
 import dev.patchbay.core.store.StoredPairing
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -20,10 +24,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 /**
  * Devices that need a pairing (a key, a code, a pinned certificate) come back after a restart too: paired ones are polled with what was saved, and

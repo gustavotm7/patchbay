@@ -5,10 +5,11 @@ import dev.patchbay.core.adapter.rtsp.RtspStreamClient
 import dev.patchbay.core.media.CameraVideo
 import dev.patchbay.core.model.StreamProtocol
 import dev.patchbay.core.net.NetGuard
-import kotlinx.coroutines.runBlocking
+import java.io.ByteArrayOutputStream
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 
 /**
  * Interop with an independent RTP packetizer: tools/interop/rtsp_ffmpeg_server.py serves video that ffmpeg encoded and packetized, and this plays it with
@@ -21,7 +22,7 @@ class RtspFfmpegInteropTest {
         val port = System.getenv("PATCHBAY_RTSP_PORT")?.toIntOrNull() ?: skipInterop("PATCHBAY_RTSP_PORT is not set")
         val out = System.getenv("PATCHBAY_RTSP_OUT")?.let(::File) ?: skipInterop("PATCHBAY_RTSP_OUT is not set")
         val client = RtspStreamClient(NetGuard(), RtspStreamClient.Config(readTimeoutMs = 200, stallMs = 5_000))
-        val delivered = java.io.ByteArrayOutputStream()
+        val delivered = ByteArrayOutputStream()
         var count = 0
         // The server hangs up after the last packet, so the stream ends with an error; what matters is what arrived before it.
         client.stream(StreamLease("rtsp://127.0.0.1:$port/live", StreamProtocol.RTSP)) { nal -> delivered.write(nal); count++ }

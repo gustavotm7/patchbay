@@ -1,5 +1,6 @@
 package dev.patchbay.core.boot
 
+import dev.patchbay.core.store.FileKeyWrapper
 import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
@@ -27,7 +28,7 @@ class BootstrapTest {
     @Test
     fun brokenStorageFallsBackToMemoryNeverPlaintext() {
         val root: File = Files.createTempDirectory("pbboot2").toFile()
-        val wrapper = dev.patchbay.core.store.FileKeyWrapper(root)
+        val wrapper = FileKeyWrapper(root)
         Bootstrap.start("hub", root, wrapper, openDb = { _, _ -> error("SQLCipher missing") }).use { s ->
             s.store.putSetting("k", "v")
             assertEquals("v", s.store.setting("k"))

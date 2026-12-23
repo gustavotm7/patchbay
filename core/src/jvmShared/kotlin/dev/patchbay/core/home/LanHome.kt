@@ -2,11 +2,16 @@ package dev.patchbay.core.home
 
 import dev.patchbay.core.adapter.DeviceAdapter
 import dev.patchbay.core.adapter.DiscoveredDevice
+import dev.patchbay.core.adapter.ManualAdd
 import dev.patchbay.core.adapter.Pairing
 import dev.patchbay.core.adapter.PairingPrompt
+import dev.patchbay.core.adapter.StreamLease
+import dev.patchbay.core.adapter.StreamProvider
+import dev.patchbay.core.backup.Backup
 import dev.patchbay.core.discovery.Finding
 import dev.patchbay.core.discovery.NetworkCensus
 import dev.patchbay.core.log.SessionLog
+import dev.patchbay.core.model.AdapterId
 import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.CommandValidator
@@ -16,6 +21,8 @@ import dev.patchbay.core.model.DeviceKind
 import dev.patchbay.core.model.DeviceSnapshot
 import dev.patchbay.core.model.EpochMillis
 import dev.patchbay.core.model.Reachability
+import dev.patchbay.core.model.RoomId
+import dev.patchbay.core.model.TrendSource
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.net.NetGuardStats
 import dev.patchbay.core.result.PatchbayError
@@ -23,6 +30,12 @@ import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.store.HomeStore
 import dev.patchbay.core.store.StoredDevice
 import dev.patchbay.core.store.StoredPairing
+import java.time.ZoneId
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.random.Random
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -36,7 +49,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.concurrent.ConcurrentHashMap
 
 private const val OBSERVER_RETRY_MS = 5_000L
 private const val OBSERVER_RETRY_MAX_MS = 60_000L
@@ -57,8 +69,8 @@ public class LanHome(
     private val store: HomeStore? = null,
     private val censusEngine: NetworkCensus? = null,
     private val clock: () -> Long = { System.currentTimeMillis() },
-    private val zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
-    private val random: kotlin.random.Random = kotlin.random.Random.Default,
+    private val zone: ZoneId = ZoneId.systemDefault(),
+    private val random: Random = Random.Default,
 ) : LiveHome {
 
     // Everything below is declared before `init` runs: restoring saved devices starts observers that use all of it at once.
@@ -85,9 +97,9 @@ public class LanHome(
     private val pairings = ConcurrentHashMap<DeviceId, Pairing>()
 
     /** Every write the session makes goes through this; a restored backup freezes it (see [FreezableStore]). */
-    private val frozenWrites = java.util.concurrent.atomic.AtomicInteger()
+    private val frozenWrites = AtomicInteger()
     private val live: FreezableStore? = store?.let { s -> FreezableStore(s) { if (frozenWrites.incrementAndGet() == 1) log?.warn("home", "a backup was restored: changes are not saved until Patchbay is restarted") } }
-    private val extraSources = java.util.concurrent.CopyOnWriteArrayList<Pair<String, () -> List<String>>>()
+    private val extraSources = CopyOnWriteArrayList<Pair<String, () -> List<String>>>()
     private val ctx = HomeContext(scope, clock, zone, random, live, log, devices)
     private val activityLog = ActivityLog(ctx)
     private val notifier = Notifier(ctx)
@@ -107,7 +119,7 @@ public class LanHome(
     override val activity: StateFlow<List<LedgerEntry>> = activityLog.entries
     override fun timeLabel(epochMillis: Long): String = activityLog.timeLabel(epochMillis)
     override fun activityCsv(): String = activityLog.csv()
-    override val trends: dev.patchbay.core.model.TrendSource = watcher.trends
+    override val trends: TrendSource = watcher.trends
     override val quietHours: StateFlow<QuietHours?> = notifier.quietHours
     override suspend fun setQuietHours(quiet: QuietHours?): Unit = notifier.setQuietHours(quiet)
     override val notifications: Flow<String> = notifier.messages
@@ -138,7 +150,7 @@ public class LanHome(
         val s = store ?: return PatchbayResult.Err(PatchbayError.Unsupported("Nothing is saved on this device, so there is nothing to back up"))
         val chars = passphrase.toCharArray()
         return try {
-            withContext(Dispatchers.Default) { dev.patchbay.core.backup.Backup.create(s, chars, clock()) }
+            withContext(Dispatchers.Default) { Backup.create(s, chars, clock()) }
         } finally {
             chars.fill('\u0000')
         }
@@ -148,7 +160,7 @@ public class LanHome(
         val s = store ?: return PatchbayResult.Err(PatchbayError.Unsupported("Nothing is saved on this device, so there is nowhere to restore to"))
         val chars = passphrase.toCharArray()
         val r = try {
-            withContext(Dispatchers.Default) { dev.patchbay.core.backup.Backup.restore(s, text, chars, clock()) }
+            withContext(Dispatchers.Default) { Backup.restore(s, text, chars, clock()) }
         } finally {
             chars.fill('\u0000')
         }
@@ -197,7 +209,7 @@ public class LanHome(
         scope.launch {
             while (true) {
                 delay(15_000)
-                try { tickHeal() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { log?.warn("home", "quiet rescan failed: ${e.javaClass.simpleName}") }
+                try { tickHeal() } catch (e: CancellationException) { throw e } catch (e: Exception) { log?.warn("home", "quiet rescan failed: ${e.javaClass.simpleName}") }
             }
         }
     }
@@ -258,7 +270,7 @@ public class LanHome(
                 try {
                     adapter.observe(id).collect { snap -> wait = OBSERVER_RETRY_MS; updateSnapshot(snap) }
                     return@launch
-                } catch (e: kotlinx.coroutines.CancellationException) {
+                } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     log?.warn("home", "observing ${id.value.take(8)} failed (${e.javaClass.simpleName}); trying again in ${wait / 1000} s")
@@ -271,7 +283,7 @@ public class LanHome(
 
     /** Runs one round of a periodic job; anything but cancellation is logged (class name only, never the message) and the job runs again next round. */
     private inline fun guarded(what: String, block: () -> Unit) {
-        try { block() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { log?.warn("home", "$what failed (${e.javaClass.simpleName}); it will run again") }
+        try { block() } catch (e: CancellationException) { throw e } catch (e: Exception) { log?.warn("home", "$what failed (${e.javaClass.simpleName}); it will run again") }
     }
 
     override suspend fun pair(device: DeviceId, prompt: PairingPrompt): PatchbayResult<Unit> {
@@ -295,9 +307,9 @@ public class LanHome(
         return PatchbayResult.Ok(Unit)
     }
 
-    override val manualAdd: List<dev.patchbay.core.adapter.ManualAdd> = adapters.mapNotNull { it.manualAdd }
+    override val manualAdd: List<ManualAdd> = adapters.mapNotNull { it.manualAdd }
 
-    override suspend fun addManually(adapter: dev.patchbay.core.model.AdapterId, address: String, key: String, choice: String?): PatchbayResult<DeviceId> {
+    override suspend fun addManually(adapter: AdapterId, address: String, key: String, choice: String?): PatchbayResult<DeviceId> {
         val a = adapters.firstOrNull { it.id == adapter } ?: return PatchbayResult.Err(PatchbayError.InvalidArgument("unknown system"))
         val first = when (val r = a.manualDevice(address.trim(), key.trim(), choice)) {
             is PatchbayResult.Ok -> r.value
@@ -312,8 +324,8 @@ public class LanHome(
         return PatchbayResult.Ok(a.deviceId(found))
     }
 
-    override suspend fun streamLease(device: DeviceId): PatchbayResult<dev.patchbay.core.adapter.StreamLease> {
-        val provider = owners[device] as? dev.patchbay.core.adapter.StreamProvider
+    override suspend fun streamLease(device: DeviceId): PatchbayResult<StreamLease> {
+        val provider = owners[device] as? StreamProvider
             ?: return PatchbayResult.Err(PatchbayError.Unsupported("this device has no stream"))
         if (pendingPairing.containsKey(device)) return PatchbayResult.Err(PatchbayError.Unauthorized("pair this device first"))
         return provider.streamLease(device).also { if (it is PatchbayResult.Ok) log?.info("home", "stream opened for a camera") }
@@ -361,7 +373,7 @@ public class LanHome(
     override suspend fun assignRoom(device: DeviceId, room: String?) {
         val name = room?.trim()?.replace(Regex("\\s+"), " ")
         if (room != null && (name.isNullOrEmpty() || name.length > 24 || !name.all { it.isLetterOrDigit() || it == ' ' || it == '-' })) return
-        val roomId = name?.let { dev.patchbay.core.model.RoomId(it) }
+        val roomId = name?.let { RoomId(it) }
         synchronized(this) {
             _devices.update { list -> list.map { if (it.device.id == device) it.copy(device = it.device.copy(roomId = roomId)) else it } }
             refreshRooms()
@@ -392,7 +404,7 @@ public class LanHome(
             coroutineScope {
                 val censusJob = censusEngine?.let { c -> async { c.run() } }
                 // All adapters listen at once, so a scan takes as long as the slowest one, not the sum.
-                val counts = ConcurrentHashMap<dev.patchbay.core.model.AdapterId, Int>()
+                val counts = ConcurrentHashMap<AdapterId, Int>()
                 adapters.map { a ->
                     launch { a.discover().collect { found -> counts.merge(a.id, 1, Int::plus); synchronized(this@LanHome) { add(a, found) } } }
                 }.forEach { it.join() }
@@ -403,7 +415,7 @@ public class LanHome(
                     null -> {}
                 }
             }
-        } catch (e: kotlinx.coroutines.CancellationException) {
+        } catch (e: CancellationException) {
             _scan.value = ScanState.IDLE
             throw e
         } catch (e: Exception) {

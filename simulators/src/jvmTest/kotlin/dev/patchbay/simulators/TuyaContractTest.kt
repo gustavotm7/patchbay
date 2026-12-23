@@ -3,9 +3,12 @@ package dev.patchbay.simulators
 import dev.patchbay.core.adapter.DiscoveredDevice
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.tuya.TuyaBulbProfile
+import dev.patchbay.core.adapter.tuya.TuyaLearnProfile
 import dev.patchbay.core.adapter.tuya.TuyaLocalAdapter
 import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.Command
+import dev.patchbay.core.model.DeviceId
+import dev.patchbay.core.model.DeviceKind
 import dev.patchbay.core.model.Kelvin
 import dev.patchbay.core.model.Percent
 import dev.patchbay.core.model.Reachability
@@ -15,18 +18,18 @@ import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.result.errorOrNull
 import dev.patchbay.core.result.getOrNull
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.take
-import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonPrimitive
 
 /** Contract test: the real TuyaLocalAdapter against a simulated Tuya bulb (protocol 3.3) over loopback TCP. Protocols 3.4 and 3.5: [TuyaSecureVersionsTest]. */
 class TuyaContractTest {
@@ -48,7 +51,7 @@ class TuyaContractTest {
     private fun found(profile: TuyaBulbProfile = TuyaBulbProfile.V2, id: String = devId): DiscoveredDevice =
         adapter.manualDevice("127.0.0.50", id, profile.label).getOrNull()!!
 
-    private suspend fun paired(): dev.patchbay.core.model.DeviceId {
+    private suspend fun paired(): DeviceId {
         val p = adapter.pair(found(), Prompt(key)).getOrNull()!!
         adapter.restore(p.deviceId, "127.0.0.50", p)
         return p.deviceId
@@ -173,15 +176,15 @@ class TuyaContractTest {
 
     @Test
     fun learnModeShowsDataPointsAndWritesNothing(): Unit = runBlocking {
-        val d = adapter.manualDevice("127.0.0.50", devId, dev.patchbay.core.adapter.tuya.TuyaLearnProfile.label).getOrNull()!!
-        assertEquals(dev.patchbay.core.model.DeviceKind.APPLIANCE, d.kind)
+        val d = adapter.manualDevice("127.0.0.50", devId, TuyaLearnProfile.label).getOrNull()!!
+        assertEquals(DeviceKind.APPLIANCE, d.kind)
         val p = adapter.pair(d, Prompt(key)).getOrNull()!!
         adapter.restore(p.deviceId, "127.0.0.50", p)
         assertTrue(adapter.capabilities(p.deviceId).isEmpty())
         val snap = withTimeout(5_000) { adapter.observe(p.deviceId).first { it.reachability == Reachability.ONLINE } }
-        val dps = snap.state<dev.patchbay.core.model.CapabilityState.DiagnosticValues>()!!.values
+        val dps = snap.state<CapabilityState.DiagnosticValues>()!!.values
         assertTrue("20" in dps && "24" in dps)
-        assertIs<PatchbayError.Unsupported>(adapter.command(p.deviceId, dev.patchbay.core.model.Command.SetPower(true)).errorOrNull())
-        assertIs<PatchbayError.Unsupported>(adapter.command(p.deviceId, dev.patchbay.core.model.Command.SetVolume(3)).errorOrNull())
+        assertIs<PatchbayError.Unsupported>(adapter.command(p.deviceId, Command.SetPower(true)).errorOrNull())
+        assertIs<PatchbayError.Unsupported>(adapter.command(p.deviceId, Command.SetVolume(3)).errorOrNull())
     }
 }

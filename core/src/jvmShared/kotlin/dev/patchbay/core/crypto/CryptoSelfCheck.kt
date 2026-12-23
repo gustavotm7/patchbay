@@ -1,5 +1,6 @@
 package dev.patchbay.core.crypto
 
+import java.security.GeneralSecurityException
 import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.MessageDigest
@@ -34,7 +35,7 @@ public object CryptoSelfCheck {
 
     private val checks: List<Pair<String, () -> Unit>> = listOf(
         "ChaCha20-Poly1305 (HomeKit)" to {
-            val name = listOf("ChaCha20-Poly1305", "ChaCha20/Poly1305/NoPadding").first { n -> try { Cipher.getInstance(n); true } catch (e: java.security.GeneralSecurityException) { false } }
+            val name = listOf("ChaCha20-Poly1305", "ChaCha20/Poly1305/NoPadding").first { n -> try { Cipher.getInstance(n); true } catch (e: GeneralSecurityException) { false } }
             val c = Cipher.getInstance(name).apply { init(Cipher.ENCRYPT_MODE, SecretKeySpec(key32, "ChaCha20"), IvParameterSpec(nonce12)) }
             check(c.doFinal(ByteArray(8)).size == 8 + 16)
         },

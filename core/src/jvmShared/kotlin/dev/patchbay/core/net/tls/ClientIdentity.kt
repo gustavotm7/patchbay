@@ -1,7 +1,6 @@
 package dev.patchbay.core.net.tls
 
 import java.io.ByteArrayOutputStream
-import java.math.BigInteger
 import java.security.KeyFactory
 import java.security.KeyPair
 import java.security.KeyPairGenerator

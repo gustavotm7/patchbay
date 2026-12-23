@@ -4,7 +4,7 @@ import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.result.errorOrNull
 import dev.patchbay.core.result.getOrNull
-import kotlinx.coroutines.runBlocking
+import java.net.InetAddress
 import java.net.ServerSocket
 import kotlin.concurrent.thread
 import kotlin.test.Test
@@ -13,6 +13,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 
 class NetGuardTest {
 
@@ -37,7 +38,7 @@ class NetGuardTest {
 
     @Test
     fun tcpConnectToLoopback(): Unit = runBlocking {
-        ServerSocket(0, 1, java.net.InetAddress.getLoopbackAddress()).use { server ->
+        ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { server ->
             thread { server.accept().use { it.getOutputStream().write(42) } }
             val addr = guard.address("127.0.0.1").getOrNull()!!
             val s = guard.connectTcp(addr, server.localPort).getOrNull()

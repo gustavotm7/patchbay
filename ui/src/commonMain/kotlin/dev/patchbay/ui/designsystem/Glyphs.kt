@@ -14,6 +14,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.unit.dp
 import dev.patchbay.core.model.DeviceKind
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /** How a device glyph is drawn. Fill vs outline is the primary on/off signal (shape, not colour). */
 enum class GlyphState {
@@ -93,11 +96,11 @@ fun DeviceGlyph(
                 circle(0.5f, 0.5f, 0.36f, fill = false)
                 // Scale ticks around the dial: reads as an instrument, not a light.
                 for (i in 0 until 8) {
-                    val a = (i / 8.0) * 2 * kotlin.math.PI
-                    val x1 = 0.5f + 0.24f * kotlin.math.cos(a).toFloat()
-                    val y1 = 0.5f + 0.24f * kotlin.math.sin(a).toFloat()
-                    val x2 = 0.5f + 0.32f * kotlin.math.cos(a).toFloat()
-                    val y2 = 0.5f + 0.32f * kotlin.math.sin(a).toFloat()
+                    val a = (i / 8.0) * 2 * PI
+                    val x1 = 0.5f + 0.24f * cos(a).toFloat()
+                    val y1 = 0.5f + 0.24f * sin(a).toFloat()
+                    val x2 = 0.5f + 0.32f * cos(a).toFloat()
+                    val y2 = 0.5f + 0.32f * sin(a).toFloat()
                     line(x1, y1, x2, y2, strokeColor)
                 }
             }

@@ -11,6 +11,9 @@ import dev.patchbay.core.result.PatchbayResult
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
+import java.security.MessageDigest
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 
 /**
@@ -94,8 +97,8 @@ public class CameraVideo(private val netGuard: NetGuard, private val ffmpeg: Fil
     public val available: Boolean get() = ffmpeg != null
 
     private val problems = RecentProblems()
-    private val started = java.util.concurrent.atomic.AtomicInteger()
-    private val framesShown = java.util.concurrent.atomic.AtomicLong()
+    private val started = AtomicInteger()
+    private val framesShown = AtomicLong()
     @Volatile private var lastCodec: VideoCodec? = null
 
     @Volatile private var fingerprint: Pair<String, String>? = null
@@ -109,7 +112,7 @@ public class CameraVideo(private val netGuard: NetGuard, private val ffmpeg: Fil
         val version = "${f.absolutePath}|${f.length()}|${f.lastModified()}"
         fingerprint?.let { (v, fp) -> if (v == version) return fp }
         val fp = try {
-            val md = java.security.MessageDigest.getInstance("SHA-256")
+            val md = MessageDigest.getInstance("SHA-256")
             f.inputStream().use { s -> val b = ByteArray(64 * 1024); while (true) { val n = s.read(b); if (n < 0) break; md.update(b, 0, n) } }
             md.digest().joinToString("") { "%02x".format(it) }.chunked(8).joinToString(" ")
         } catch (e: IOException) {

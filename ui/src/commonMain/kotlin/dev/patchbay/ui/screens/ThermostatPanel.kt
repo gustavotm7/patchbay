@@ -42,8 +42,8 @@ import dev.patchbay.core.model.Metric
 import dev.patchbay.core.model.TrendSource
 import dev.patchbay.ui.designsystem.ButtonKind
 import dev.patchbay.ui.designsystem.Fill
-import dev.patchbay.ui.designsystem.FormFactor
 import dev.patchbay.ui.designsystem.Fmt
+import dev.patchbay.ui.designsystem.FormFactor
 import dev.patchbay.ui.designsystem.HSpace
 import dev.patchbay.ui.designsystem.Hairline
 import dev.patchbay.ui.designsystem.Legend
@@ -60,8 +60,10 @@ import dev.patchbay.ui.designsystem.Tone
 import dev.patchbay.ui.designsystem.ToneMarker
 import dev.patchbay.ui.designsystem.VSpace
 import dev.patchbay.ui.designsystem.ValueRow
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.round
 
 /** Setpoint edits are reported as (heat, cool) after snapping and deadband enforcement. */
 fun interface SetpointListener {
@@ -285,8 +287,8 @@ fun SetpointScale(
                 detectVerticalDragGestures(
                     onDragStart = { o ->
                         val t = tempAt(o.y)
-                        val dh = latestHeat?.let { kotlin.math.abs(it.value - t) } ?: Double.MAX_VALUE
-                        val dc = latestCool?.let { kotlin.math.abs(it.value - t) } ?: Double.MAX_VALUE
+                        val dh = latestHeat?.let { abs(it.value - t) } ?: Double.MAX_VALUE
+                        val dc = latestCool?.let { abs(it.value - t) } ?: Double.MAX_VALUE
                         target = when {
                             heatActive && (dh <= dc || !coolActive) -> 1
                             coolActive -> 2
@@ -317,7 +319,7 @@ fun SetpointScale(
             drawLine(c.outline, Offset(spine, y(hi)), Offset(spine, y(lo)), hair)
             var t = lo
             while (t <= hi + 1e-9) {
-                val major = kotlin.math.abs(t / 2.0 - kotlin.math.round(t / 2.0)) < 1e-9
+                val major = abs(t / 2.0 - round(t / 2.0)) < 1e-9
                 val len = if (major) 10.dp.toPx() else 5.dp.toPx()
                 drawLine(if (major) c.outline else c.divider, Offset(spine, y(t)), Offset(spine + len, y(t)), hair)
                 t += 0.5
@@ -348,7 +350,7 @@ fun SetpointScale(
         // Scale labels (every 2 °C), skipping the one under the current-temperature marker.
         var t = lo
         while (t <= hi + 1e-9) {
-            if (kotlin.math.abs(t - current.value) > 1.4) {
+            if (abs(t - current.value) > 1.4) {
                 Box(Modifier.offset(x = 0.dp, y = yOf(t) - 8.dp).width(spineX - 26.dp), contentAlignment = Alignment.CenterEnd) {
                     PText(Fmt.fixed(t, 0), Patchbay.type.caption, c.textTertiary)
                 }

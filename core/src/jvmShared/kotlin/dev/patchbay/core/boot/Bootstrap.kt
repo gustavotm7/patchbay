@@ -1,27 +1,28 @@
 package dev.patchbay.core.boot
 
 import app.cash.sqldelight.db.SqlDriver
+import dev.patchbay.core.adapter.AdapterContext
+import dev.patchbay.core.adapter.AdapterFactory
+import dev.patchbay.core.adapter.AdapterRegistry
 import dev.patchbay.core.adapter.DeviceAdapter
+import dev.patchbay.core.crypto.CryptoSelfCheck
 import dev.patchbay.core.db.PatchbayDb
 import dev.patchbay.core.discovery.NetworkCensus
+import dev.patchbay.core.home.LanHome
+import dev.patchbay.core.home.LiveHome
+import dev.patchbay.core.log.SessionLog
+import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.store.DataKey
 import dev.patchbay.core.store.HomeStore
 import dev.patchbay.core.store.InMemoryHomeStore
 import dev.patchbay.core.store.KeyWrapper
 import dev.patchbay.core.store.SqlHomeStore
-import dev.patchbay.core.adapter.AdapterContext
-import dev.patchbay.core.adapter.AdapterFactory
-import dev.patchbay.core.adapter.AdapterRegistry
-import dev.patchbay.core.home.LanHome
-import dev.patchbay.core.home.LiveHome
-import dev.patchbay.core.log.SessionLog
-import dev.patchbay.core.net.NetGuard
-import dev.patchbay.core.result.PatchbayResult
+import java.io.File
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import java.io.File
 
 /** Everything a client needs, created once at process start. */
 public class Services internal constructor(
@@ -102,13 +103,13 @@ public object Bootstrap {
         // 6. adapters
         // Last line of defence: an exception nobody caught is logged (class name only, never the message) instead of ending the process on Android or silently
         // stopping a job on desktop. The long-running loops catch their own errors and carry on (LanHome.guarded).
-        val onUncaught = kotlinx.coroutines.CoroutineExceptionHandler { _, e -> log.error("boot", "uncaught ${e.javaClass.name} in a background job") }
+        val onUncaught = CoroutineExceptionHandler { _, e -> log.error("boot", "uncaught ${e.javaClass.name} in a background job") }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + onUncaught)
         val problems = ArrayList<String>()
         val ctx = AdapterContext(netGuard, scope, log) { msg -> problems += msg; log.warn("boot", msg) }
         val built = adapters.map { it.create(ctx) }
         val home = LanHome(netGuard, built, scope, log, store, NetworkCensus(netGuard))
-        home.addDiagnosticsSource("Crypto") { dev.patchbay.core.crypto.CryptoSelfCheck.lines() }
+        home.addDiagnosticsSource("Crypto") { CryptoSelfCheck.lines() }
         problems.forEach(home::reportStartupProblem)
         storageProblem?.let(home::reportStartupProblem)
         log.info("boot", "ready: ${built.size} adapter(s)")

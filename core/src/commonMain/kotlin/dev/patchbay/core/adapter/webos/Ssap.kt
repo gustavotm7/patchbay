@@ -1,5 +1,6 @@
 package dev.patchbay.core.adapter.webos
 
+import dev.patchbay.core.net.WakeOnLan
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import kotlinx.serialization.json.Json
@@ -127,7 +128,7 @@ public object Ssap {
     /** The TV's MAC from `com.webos.service.connectionmanager/getinfo` (wired first, then Wi-Fi), for Wake-on-LAN. */
     public fun macAddress(p: JsonObject): String? =
         listOf("wiredInfo", "wifiInfo").firstNotNullOfOrNull { k ->
-            ((p[k] as? JsonObject)?.str("macAddress"))?.takeIf { dev.patchbay.core.net.WakeOnLan.parseMac(it) != null }
+            ((p[k] as? JsonObject)?.str("macAddress"))?.takeIf { WakeOnLan.parseMac(it) != null }
         }
 
     /** External inputs from `tv/getExternalInputList`: (id, label) pairs. */

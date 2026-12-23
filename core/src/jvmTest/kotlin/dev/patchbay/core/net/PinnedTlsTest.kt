@@ -4,7 +4,7 @@ import dev.patchbay.core.net.tls.PinnedTls
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.errorOrNull
 import dev.patchbay.core.result.getOrNull
-import kotlinx.coroutines.runBlocking
+import java.io.File
 import java.net.InetAddress
 import java.security.KeyStore
 import java.security.cert.X509Certificate
@@ -18,6 +18,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 
 /** TOFU pinning against a loopback TLS server with throwaway self-signed certificates. */
 class PinnedTlsTest {
@@ -27,7 +28,7 @@ class PinnedTlsTest {
     private fun keystore(name: String): KeyStore =
         KeyStore.getInstance("PKCS12").apply {
             // Tests run with the module directory as the working directory.
-            java.io.File("src/jvmTest/resources/tls/$name").inputStream().use { load(it, "testpass".toCharArray()) }
+            File("src/jvmTest/resources/tls/$name").inputStream().use { load(it, "testpass".toCharArray()) }
         }
 
     private fun fingerprint(name: String): String = PinnedTls.spkiSha256(keystore(name).getCertificate("device") as X509Certificate)

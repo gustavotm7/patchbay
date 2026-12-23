@@ -1,14 +1,17 @@
 package dev.patchbay.core.media
 
 import dev.patchbay.core.adapter.StreamLease
+import dev.patchbay.core.log.Redactor
 import dev.patchbay.core.model.StreamProtocol
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.result.PatchbayResult
-import kotlinx.coroutines.runBlocking
+import java.io.File
+import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.runBlocking
 
 class CameraVideoDiagnosticsTest {
     @Test
@@ -23,13 +26,13 @@ class CameraVideoDiagnosticsTest {
 
     @Test
     fun diagnosticsGiveTheDecodersChecksumAndItSurvivesRedaction(): Unit {
-        val dir = java.nio.file.Files.createTempDirectory("pbffmpeg").toFile()
-        java.io.File(dir, "ffmpeg").apply { writeText("#!/bin/sh\n"); setExecutable(true) }
+        val dir = Files.createTempDirectory("pbffmpeg").toFile()
+        File(dir, "ffmpeg").apply { writeText("#!/bin/sh\n"); setExecutable(true) }
         val beside = CameraVideo(NetGuard(), ffmpeg = FfmpegLocator.find(listOf(dir), windows = false))
         val text = beside.diagnostics().joinToString("\n")
         // sha256("#!/bin/sh\n"), in groups of eight.
         val expected = "SHA-256 a8076d3d 28d21e02 012b20ea f7dbf754 09a62771 34439025 f282e368 e3305abf"
         assertTrue(expected in text && "ffmpeg: beside Patchbay (never taken from PATH)" in text && "ffmpeg found: true" in text, text)
-        assertEquals(expected, dev.patchbay.core.log.Redactor.redact(expected), "the report's redaction must leave the checksum whole")
+        assertEquals(expected, Redactor.redact(expected), "the report's redaction must leave the checksum whole")
     }
 }

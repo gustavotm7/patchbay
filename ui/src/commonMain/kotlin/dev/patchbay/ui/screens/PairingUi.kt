@@ -17,9 +17,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.home.LiveDevice
+import dev.patchbay.core.model.Capability
 import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.MediaAction
+import dev.patchbay.core.model.PlaybackStatus
 import dev.patchbay.core.model.Reachability
 import dev.patchbay.ui.designsystem.ButtonKind
 import dev.patchbay.ui.designsystem.Legend
@@ -142,8 +144,8 @@ fun TvPanel(live: LiveDevice, onCommand: (Command) -> Unit, modifier: Modifier =
     val on = s?.state<CapabilityState.PowerState>()?.on ?: false
     val vol = s?.state<CapabilityState.VolumeState>()
     val media = s?.state<CapabilityState.MediaState>()
-    val hasPower = live.device.capability<dev.patchbay.core.model.Capability.Power>() != null
-    val hasTransport = live.device.capability<dev.patchbay.core.model.Capability.MediaTransport>() != null
+    val hasPower = live.device.capability<Capability.Power>() != null
+    val hasTransport = live.device.capability<Capability.MediaTransport>() != null
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -154,8 +156,8 @@ fun TvPanel(live: LiveDevice, onCommand: (Command) -> Unit, modifier: Modifier =
                 live.needsPairing -> StatusTag("Needs pairing", Tone.ATTENTION)
                 s?.reachability == Reachability.OFFLINE -> StatusTag("Offline", Tone.ALARM)
                 s?.reachability == Reachability.DEGRADED -> StatusTag("No reply", Tone.ATTENTION)
-                !hasPower && media?.status == dev.patchbay.core.model.PlaybackStatus.PLAYING -> StatusTag("Playing", Tone.ACTIVE)
-                !hasPower && media?.status == dev.patchbay.core.model.PlaybackStatus.PAUSED -> StatusTag("Paused", Tone.NEUTRAL)
+                !hasPower && media?.status == PlaybackStatus.PLAYING -> StatusTag("Playing", Tone.ACTIVE)
+                !hasPower && media?.status == PlaybackStatus.PAUSED -> StatusTag("Paused", Tone.NEUTRAL)
                 !hasPower -> StatusTag("Online", Tone.NEUTRAL)
                 on -> StatusTag("On", Tone.ACTIVE)
                 else -> StatusTag("Standby", Tone.NEUTRAL)
@@ -191,7 +193,7 @@ fun TvPanel(live: LiveDevice, onCommand: (Command) -> Unit, modifier: Modifier =
                 PButton("Stop", { onCommand(Command.Media(MediaAction.STOP)) }, Modifier.weight(1f))
             }
         }
-        val inputs = live.device.capability<dev.patchbay.core.model.Capability.InputSource>()?.sources.orEmpty()
+        val inputs = live.device.capability<Capability.InputSource>()?.sources.orEmpty()
         if (inputs.isNotEmpty()) {
             VSpace(Space.m)
             Legend("Input")

@@ -1,13 +1,16 @@
 package dev.patchbay.core.home
 
+import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceId
+import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.result.PatchbayResult
+import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.util.concurrent.ConcurrentHashMap
 
 /** Away mode: switch everything off, and optionally imitate someone being home in the evening with a few lights. */
 internal class AwayMode(
@@ -47,16 +50,16 @@ internal class AwayMode(
     fun tick(nowMillis: Long) {
         val a = _away.value
         if (!a.active || a.simulate.isEmpty()) return
-        val t = java.time.Instant.ofEpochMilli(nowMillis).atZone(ctx.zone)
+        val t = Instant.ofEpochMilli(nowMillis).atZone(ctx.zone)
         when {
             t.hour in 18..22 -> for (id in a.simulate) {
                 val live = ctx.devices.value.firstOrNull { it.device.id == id } ?: continue
                 val snap = live.snapshot ?: continue
-                if (snap.reachability != dev.patchbay.core.model.Reachability.ONLINE) continue
+                if (snap.reachability != Reachability.ONLINE) continue
                 val due = nextFlip.getOrPut(id) { nowMillis + ctx.random.nextInt(1, 40) * 60_000L }
                 if (nowMillis < due) continue
                 nextFlip[id] = nowMillis + ctx.random.nextInt(20, 61) * 60_000L
-                val on = snap.state<dev.patchbay.core.model.CapabilityState.PowerState>()?.on == true
+                val on = snap.state<CapabilityState.PowerState>()?.on == true
                 activity.record("Away mode", "Simulated presence: ${live.device.name} ${if (on) "off" else "on"}")
                 ctx.scope.launch { send(id, Command.SetPower(!on)) }
             }

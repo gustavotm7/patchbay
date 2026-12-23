@@ -23,7 +23,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -34,6 +33,7 @@ import dev.patchbay.core.model.Device
 import dev.patchbay.core.model.Home
 import dev.patchbay.core.model.RectM
 import dev.patchbay.core.model.RoomId
+import dev.patchbay.core.model.Segment
 import dev.patchbay.ui.designsystem.DeviceGlyph
 import dev.patchbay.ui.designsystem.Fill
 import dev.patchbay.ui.designsystem.FormFactor
@@ -87,7 +87,7 @@ fun FloorPlanView(
                     drawRect(if (isSel) c.raised else c.surface, o, s)
                 }
             }
-            fun seg(g: dev.patchbay.core.model.Segment) = Pair(
+            fun seg(g: Segment) = Pair(
                 Offset(((g.x1 - bounds.x) * px).toFloat(), ((g.y1 - bounds.y) * px).toFloat()),
                 Offset(((g.x2 - bounds.x) * px).toFloat(), ((g.y2 - bounds.y) * px).toFloat()),
             )

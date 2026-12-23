@@ -14,6 +14,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceId
+import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.simulators.DemoHome
@@ -232,7 +233,7 @@ class TileBehaviourTest {
 
     @Test
     fun anOfflineDeviceSaysSoInsteadOfShowingDeadControls(): Unit = runComposeUiTest {
-        val live = FakeLiveHome(home, listOf(TestDevices.light(reach = dev.patchbay.core.model.Reachability.OFFLINE)))
+        val live = FakeLiveHome(home, listOf(TestDevices.light(reach = Reachability.OFFLINE)))
         show { LiveDetail(live, lamp) }
 
         onNodeWithText("No reply from this device.").assertExists()

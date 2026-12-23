@@ -45,7 +45,6 @@ import dev.patchbay.ui.designsystem.Legend
 import dev.patchbay.ui.designsystem.PButton
 import dev.patchbay.ui.designsystem.PText
 import dev.patchbay.ui.designsystem.PToggle
-import dev.patchbay.ui.designsystem.Panel
 import dev.patchbay.ui.designsystem.Patchbay
 import dev.patchbay.ui.designsystem.Readout
 import dev.patchbay.ui.designsystem.Shapes
@@ -53,6 +52,7 @@ import dev.patchbay.ui.designsystem.Space
 import dev.patchbay.ui.designsystem.StatusTag
 import dev.patchbay.ui.designsystem.Tone
 import dev.patchbay.ui.designsystem.VSpace
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.time.TimeSource
 
@@ -251,7 +251,7 @@ fun HueStrip(onPick: (Rgb) -> Unit, modifier: Modifier = Modifier) {
 /** HSV(h, 1, 1) → sRGB. */
 internal fun hue(f: Float): Rgb {
     val h = (f.coerceIn(0f, 1f) * 6f)
-    val x = 1f - kotlin.math.abs(h % 2f - 1f)
+    val x = 1f - abs(h % 2f - 1f)
     val (r, g, b) = when (h.toInt()) {
         0 -> Triple(1f, x, 0f)
         1 -> Triple(x, 1f, 0f)

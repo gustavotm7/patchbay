@@ -5,8 +5,8 @@ import dev.patchbay.core.adapter.DiscoveredDevice
 import dev.patchbay.core.model.AdapterId
 import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.model.Reachability
-import kotlinx.coroutines.sync.Mutex
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.sync.Mutex
 
 /**
  * Self-healing: a device that has been offline for a while may simply have moved (a new address after a DHCP change or a router reboot), so

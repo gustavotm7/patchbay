@@ -7,17 +7,18 @@ import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.result.errorOrNull
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 
 class RtspStreamTest {
     private fun rtp(seq: Int, payload: ByteArray): ByteArray =
@@ -49,7 +50,7 @@ class RtspStreamTest {
             assertContentEquals(byteArrayOf(0, 0, 0, 1, 0x65, 1, 2, 3), nals[2])
             withTimeout(8_000) { while ("OPTIONS" !in sim.methods) delay(20) } // keep-alive while playing
             job.cancel()
-            kotlinx.coroutines.yield()
+            yield()
         } finally {
             sim.close()
         }

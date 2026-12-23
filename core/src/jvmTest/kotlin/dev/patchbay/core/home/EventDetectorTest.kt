@@ -1,5 +1,6 @@
 package dev.patchbay.core.home
 
+import dev.patchbay.core.model.Capability
 import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.model.DeviceSnapshot
@@ -98,12 +99,12 @@ class EventDetectorTest {
 
     @Test
     fun eventsAreOfferedOnlyForWhatADeviceReports() {
-        use(listOf(dev.patchbay.core.model.Capability.Power), listOf(DeviceEvent.TURNED_ON, DeviceEvent.TURNED_OFF))
-        use(listOf(dev.patchbay.core.model.Capability.PrintJob), listOf(DeviceEvent.PRINT_FINISHED, DeviceEvent.PRINT_FAILED))
-        use(listOf(dev.patchbay.core.model.Capability.TemperatureSensor), emptyList())
+        use(listOf(Capability.Power), listOf(DeviceEvent.TURNED_ON, DeviceEvent.TURNED_OFF))
+        use(listOf(Capability.PrintJob), listOf(DeviceEvent.PRINT_FINISHED, DeviceEvent.PRINT_FAILED))
+        use(listOf(Capability.TemperatureSensor), emptyList())
     }
 
-    private fun use(caps: List<dev.patchbay.core.model.Capability>, expected: List<DeviceEvent>) {
+    private fun use(caps: List<Capability>, expected: List<DeviceEvent>) {
         assertEquals(expected, DeviceEvent.availableFor(caps))
     }
 }

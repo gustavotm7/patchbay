@@ -3,11 +3,17 @@ package dev.patchbay.core.home
 import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneOffset
+import java.time.temporal.ChronoUnit
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Scenes that start by themselves: at a time of day or sunrise/sunset on chosen days ([tick], called every 15 seconds, with catch-up after sleep), or when a device does
@@ -33,7 +39,7 @@ internal class Automations(
     @Volatile private var stored: List<StoredAutomation> = emptyList()
     /** For each enabled automation, the time of the last tick that looked at it (see [tick]). */
     private val checkedUntil = ConcurrentHashMap<String, Long>()
-    private val recentRuns = ConcurrentHashMap<String, java.util.concurrent.CopyOnWriteArrayList<Long>>()
+    private val recentRuns = ConcurrentHashMap<String, CopyOnWriteArrayList<Long>>()
     @Volatile private var chainBlockedUntil = Long.MIN_VALUE
 
     companion object {
@@ -99,7 +105,7 @@ internal class Automations(
 
     /** True when [id] has already started [MAX_RUNS_PER_WINDOW] scenes in the last [RUN_WINDOW_MS]; otherwise counts this run. */
     private fun tooBusy(id: String, now: Long): Boolean {
-        val runs = recentRuns.getOrPut(id) { java.util.concurrent.CopyOnWriteArrayList() }
+        val runs = recentRuns.getOrPut(id) { CopyOnWriteArrayList() }
         runs.removeAll { now - it >= RUN_WINDOW_MS || it > now }
         if (runs.size >= MAX_RUNS_PER_WINDOW) return true
         runs += now
@@ -126,7 +132,7 @@ internal class Automations(
         conditionProblem(condition)?.let { return PatchbayResult.Err(it) }
         synchronized(this) {
             stored = stored + StoredAutomation(
-                java.util.UUID.randomUUID().toString().take(8), clean, sceneId, 0, 0, (1..7).toList(), true, null, 0, StoredTrigger(device.value, event.name),
+                UUID.randomUUID().toString().take(8), clean, sceneId, 0, 0, (1..7).toList(), true, null, 0, StoredTrigger(device.value, event.name),
                 condition?.takeUnless { it.isEmpty }?.let(Conditions::toStored),
             )
             persist()
@@ -175,7 +181,7 @@ internal class Automations(
         conditionProblem(condition)?.let { return PatchbayResult.Err(it) }
         synchronized(this) {
             stored = stored + StoredAutomation(
-                java.util.UUID.randomUUID().toString().take(8), clean, sceneId, if (sun == null) hour else 0, if (sun == null) minute else 0,
+                UUID.randomUUID().toString().take(8), clean, sceneId, if (sun == null) hour else 0, if (sun == null) minute else 0,
                 days.sorted(), true, sun, if (sun == null) 0 else offsetMinutes,
                 condition = condition?.takeUnless { it.isEmpty }?.let(Conditions::toStored),
             )
@@ -205,7 +211,7 @@ internal class Automations(
      * A local time that does not exist (the clocks went forward) runs at the first moment after it.
      */
     fun tick(nowMillis: Long) {
-        val today = java.time.Instant.ofEpochMilli(nowMillis).atZone(ctx.zone).toLocalDate()
+        val today = Instant.ofEpochMilli(nowMillis).atZone(ctx.zone).toLocalDate()
         val seen = HashSet<String>()
         for (a in stored) {
             if (!a.enabled) continue
@@ -234,15 +240,15 @@ internal class Automations(
     }
 
     /** When [a] is due on [day] (epoch millis), or null for a sunrise or sunset that cannot be worked out (no location, no sunrise at this latitude). */
-    private fun scheduledAt(a: StoredAutomation, day: java.time.LocalDate): Long? {
+    private fun scheduledAt(a: StoredAutomation, day: LocalDate): Long? {
         val sunName = a.sun ?: return day.atTime(a.hour, a.minute).atZone(ctx.zone).toInstant().toEpochMilli()
         val loc = location.value ?: return null
         val (rise, set) = SunTimes.compute(loc.latitude, loc.longitude, day.dayOfYear) ?: return null
         val minutes = if (sunName == "sunrise") rise else set
-        val instant = day.atStartOfDay(java.time.ZoneOffset.UTC).toInstant().plusSeconds((minutes * 60).toLong() + a.offset * 60L)
+        val instant = day.atStartOfDay(ZoneOffset.UTC).toInstant().plusSeconds((minutes * 60).toLong() + a.offset * 60L)
         // Sun times are minutes after 00:00 UTC; a result that lands on another local date belongs to that date's own entry.
         // Whole minutes, as the time-of-day automations are: a sunset at 16:44:37 is due at 16:44.
-        val due = instant.truncatedTo(java.time.temporal.ChronoUnit.MINUTES)
+        val due = instant.truncatedTo(ChronoUnit.MINUTES)
         return if (due.atZone(ctx.zone).toLocalDate() == day) due.toEpochMilli() else null
     }
 }

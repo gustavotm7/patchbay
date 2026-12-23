@@ -10,12 +10,14 @@ import dev.patchbay.core.model.DeviceKind
 import dev.patchbay.core.model.DeviceSnapshot
 import dev.patchbay.core.model.EpochMillis
 import dev.patchbay.core.model.Reachability
+import java.time.ZoneOffset
+import kotlin.random.Random
+import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlin.test.Test
-import kotlin.test.assertEquals
 
 /** What the watcher passes on to automations: reports from a device that presented a different key start nothing. */
 class DeviceWatcherEventsTest {
@@ -29,7 +31,7 @@ class DeviceWatcherEventsTest {
         val scope = CoroutineScope(Job())
         try {
             val devices = MutableStateFlow(listOf(LiveDevice(device, snap(false))))
-            val ctx = HomeContext(scope, { 0L }, java.time.ZoneOffset.UTC, kotlin.random.Random(1), null, null, devices)
+            val ctx = HomeContext(scope, { 0L }, ZoneOffset.UTC, Random(1), null, null, devices)
             val events = mutableListOf<DeviceEvent>()
             val watcher = DeviceWatcher(ctx, ActivityLog(ctx), Notifier(ctx), {}) { _, e -> events += e }
 

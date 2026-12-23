@@ -1,41 +1,46 @@
 package dev.patchbay.windows
 
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Window
-import androidx.compose.ui.window.application
-import androidx.compose.ui.window.rememberWindowState
-import dev.patchbay.core.boot.DesktopBootstrap
-import dev.patchbay.core.home.LiveHome
-import dev.patchbay.simulators.DemoHome
-import java.io.File
-import dev.patchbay.ui.DesktopFonts
-import dev.patchbay.ui.designsystem.FormFactor
-import dev.patchbay.ui.designsystem.Fmt
-import dev.patchbay.ui.designsystem.PatchbayTheme
-import dev.patchbay.core.store.HomeStore
-import dev.patchbay.ui.screens.AppSettings
-import dev.patchbay.ui.screens.Appearance
-import dev.patchbay.ui.screens.DesktopApp
-import dev.patchbay.ui.screens.LockGate
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Notification
 import androidx.compose.ui.window.Tray
-import androidx.compose.ui.window.rememberTrayState
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.application
 import androidx.compose.ui.window.isTraySupported
-import kotlinx.coroutines.launch
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.ui.window.rememberTrayState
+import androidx.compose.ui.window.rememberWindowState
+import dev.patchbay.core.BuildInfo
+import dev.patchbay.core.boot.DesktopBootstrap
+import dev.patchbay.core.home.LiveHome
+import dev.patchbay.core.media.CameraVideo
+import dev.patchbay.core.media.FfmpegLocator
+import dev.patchbay.core.store.HomeStore
+import dev.patchbay.simulators.DemoHome
+import dev.patchbay.ui.DesktopFonts
+import dev.patchbay.ui.designsystem.Fmt
+import dev.patchbay.ui.designsystem.FormFactor
+import dev.patchbay.ui.designsystem.PatchbayTheme
+import dev.patchbay.ui.screens.AppSettings
+import dev.patchbay.ui.screens.Appearance
+import dev.patchbay.ui.screens.DesktopApp
+import dev.patchbay.ui.screens.LocalCameraPlayer
+import dev.patchbay.ui.screens.LockGate
 import java.awt.event.WindowEvent
 import java.awt.event.WindowFocusListener
+import java.io.File
+import kotlinx.coroutines.launch
 
 /**
  * Windows shell: PIN app lock (DesktopLock), live LAN devices + the demo home in the multi-pane layout.
@@ -53,8 +58,8 @@ fun main() {
     }
     val services = DesktopBootstrap.start("windows", root)
     Runtime.getRuntime().addShutdownHook(Thread { services.close() })
-    val ffmpeg = dev.patchbay.core.media.FfmpegLocator.find(listOfNotNull(exeDir, root))
-    val video = dev.patchbay.core.media.CameraVideo(services.netGuard, ffmpeg)
+    val ffmpeg = FfmpegLocator.find(listOfNotNull(exeDir, root))
+    val video = CameraVideo(services.netGuard, ffmpeg)
     services.home.addDiagnosticsSource("Camera video") { video.diagnostics() }
     app(services.home, DesktopLock(services.store), services.store, services.keyKind, root, portable, video)
 }
@@ -68,7 +73,7 @@ private object TrayIcon : Painter() {
     }
 }
 
-private fun app(live: LiveHome, lock: DesktopLock, store: HomeStore, keyKind: String, root: File, portable: Boolean, video: dev.patchbay.core.media.CameraVideo) = application {
+private fun app(live: LiveHome, lock: DesktopLock, store: HomeStore, keyKind: String, root: File, portable: Boolean, video: CameraVideo) = application {
     val home = DemoHome.home()
     val now = Fmt.timeOfDay(DemoHome.DEMO_NOW.value)
     val scope = rememberCoroutineScope()
@@ -119,12 +124,12 @@ private fun app(live: LiveHome, lock: DesktopLock, store: HomeStore, keyKind: St
             keyProtection = keyKind,
             dataLocation = root.absolutePath,
             portable = portable,
-            version = dev.patchbay.core.BuildInfo.LABEL,
+            version = BuildInfo.LABEL,
             trayMode = if (isTraySupported) trayMode else null,
             onTrayMode = { trayMode = it; store.putSetting("ui.tray", it.toString()) },
         )
         PatchbayTheme(appearance.palette(isSystemInDarkTheme()), DesktopFonts.typefaces, FormFactor.DESKTOP) {
-            androidx.compose.runtime.CompositionLocalProvider(dev.patchbay.ui.screens.LocalCameraPlayer provides remember { DesktopCameraPlayer(video) }) {
+            CompositionLocalProvider(LocalCameraPlayer provides remember { DesktopCameraPlayer(video) }) {
                 LockGate(lock) { DesktopApp(home, DemoHome.trends, now, live, settings) }
             }
         }

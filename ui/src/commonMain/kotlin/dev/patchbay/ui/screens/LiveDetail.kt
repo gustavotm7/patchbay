@@ -1,24 +1,16 @@
 package dev.patchbay.ui.screens
 
-import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -27,37 +19,31 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
-import dev.patchbay.core.home.ExposureReport
+import androidx.compose.ui.unit.dp
 import dev.patchbay.core.home.LiveDevice
 import dev.patchbay.core.home.LiveHome
-import dev.patchbay.core.home.ScanState
+import dev.patchbay.core.model.Capability
 import dev.patchbay.core.model.CapabilityState
+import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.model.DeviceKind
 import dev.patchbay.core.model.Reachability
+import dev.patchbay.core.result.PatchbayError
+import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.ui.designsystem.ButtonKind
-import dev.patchbay.ui.designsystem.DeviceGlyph
-import dev.patchbay.ui.designsystem.Fmt
-import dev.patchbay.ui.designsystem.HSpace
-import dev.patchbay.ui.designsystem.Hairline
 import dev.patchbay.ui.designsystem.Legend
 import dev.patchbay.ui.designsystem.PButton
 import dev.patchbay.ui.designsystem.PText
 import dev.patchbay.ui.designsystem.PToggle
 import dev.patchbay.ui.designsystem.Panel
-import dev.patchbay.ui.designsystem.Segmented
-import dev.patchbay.ui.designsystem.Shapes
 import dev.patchbay.ui.designsystem.Patchbay
+import dev.patchbay.ui.designsystem.Shapes
 import dev.patchbay.ui.designsystem.Space
 import dev.patchbay.ui.designsystem.StatusTag
 import dev.patchbay.ui.designsystem.Tone
-import dev.patchbay.ui.designsystem.ToneMarker
 import dev.patchbay.ui.designsystem.VSpace
 import kotlinx.coroutines.launch
 
@@ -84,14 +70,14 @@ internal fun LiveDetailBody(live: LiveHome, id: DeviceId, modifier: Modifier = M
     val devices by live.devices.collectAsState()
     val scope = rememberCoroutineScope()
     val d = devices.firstOrNull { it.device.id == id } ?: return
-    val send: (dev.patchbay.core.model.Command) -> Unit = { cmd -> scope.launch { live.send(id, cmd) } }
+    val send: (Command) -> Unit = { cmd -> scope.launch { live.send(id, cmd) } }
     if (d.trustChanged) {
         TrustAlert(d, modifier)
     } else if (d.snapshot?.reachability == Reachability.OFFLINE && !d.needsPairing) {
         OfflineNotice(d, modifier)
     } else if (d.device.kind == DeviceKind.LIGHT) {
         LightPanel(d, onCommand = send, modifier = modifier)
-    } else if (d.device.capability<dev.patchbay.core.model.Capability.RemoteKeys>() != null) {
+    } else if (d.device.capability<Capability.RemoteKeys>() != null) {
         RemotePanel(d, onCommand = send, modifier = modifier)
     } else if (d.device.kind == DeviceKind.TV || d.device.kind == DeviceKind.MEDIA_RECEIVER || d.device.kind == DeviceKind.SPEAKER) {
         TvPanel(d, onCommand = send, modifier = modifier)
@@ -105,8 +91,8 @@ internal fun LiveDetailBody(live: LiveHome, id: DeviceId, modifier: Modifier = M
         } else {
             PrinterPanel(
                 d.device, snap, live.trends, roomName = null, modifier = modifier,
-                onPrintAction = { send(dev.patchbay.core.model.Command.ControlPrint(it)) },
-                onLight = { send(dev.patchbay.core.model.Command.SetAuxLight("Chamber light", it)) },
+                onPrintAction = { send(Command.ControlPrint(it)) },
+                onLight = { send(Command.SetAuxLight("Chamber light", it)) },
             )
         }
     } else if (d.device.kind == DeviceKind.CAMERA) {
@@ -120,7 +106,7 @@ internal fun LiveDetailBody(live: LiveHome, id: DeviceId, modifier: Modifier = M
                 onPair = {
                     scope.launch {
                         val r = live.pair(id, pairing)
-                        pairing.done((r as? dev.patchbay.core.result.PatchbayResult.Err)?.error?.takeIf { it !is dev.patchbay.core.result.PatchbayError.Cancelled }?.message)
+                        pairing.done((r as? PatchbayResult.Err)?.error?.takeIf { it !is PatchbayError.Cancelled }?.message)
                     }
                 },
             )
@@ -142,19 +128,19 @@ internal fun LiveDetailBody(live: LiveHome, id: DeviceId, modifier: Modifier = M
                     PButton("Pair with setup code", {
                         scope.launch {
                             val r = live.pair(id, pairing)
-                            pairing.done((r as? dev.patchbay.core.result.PatchbayResult.Err)?.error?.takeIf { it !is dev.patchbay.core.result.PatchbayError.Cancelled }?.message)
+                            pairing.done((r as? PatchbayResult.Err)?.error?.takeIf { it !is PatchbayError.Cancelled }?.message)
                         }
                     })
                 }
             } else {
                 ThermostatPanel(
                     d.device, snap, live.trends, roomName = null,
-                    onMode = { send(dev.patchbay.core.model.Command.SetHvacMode(it)) },
-                    onSetpoints = SetpointListener { h, k -> send(dev.patchbay.core.model.Command.SetSetpoints(h, k)) },
+                    onMode = { send(Command.SetHvacMode(it)) },
+                    onSetpoints = SetpointListener { h, k -> send(Command.SetSetpoints(h, k)) },
                 )
             }
         }
-    } else if (d.device.kind == DeviceKind.PLUG || d.device.capability<dev.patchbay.core.model.Capability.Power>() != null) {
+    } else if (d.device.kind == DeviceKind.PLUG || d.device.capability<Capability.Power>() != null) {
         PlugPanel(d, onCommand = send, modifier = modifier)
     } else if (d.device.kind == DeviceKind.APPLIANCE) {
         DataPointsPanel(live, d, modifier)
@@ -184,7 +170,7 @@ internal fun DataPointsPanel(live: LiveHome, d: LiveDevice, modifier: Modifier) 
             PButton("Enter local key", {
                 scope.launch {
                     val r = live.pair(d.device.id, pairing)
-                    pairing.done((r as? dev.patchbay.core.result.PatchbayResult.Err)?.error?.takeIf { it !is dev.patchbay.core.result.PatchbayError.Cancelled }?.message)
+                    pairing.done((r as? PatchbayResult.Err)?.error?.takeIf { it !is PatchbayError.Cancelled }?.message)
                 }
             })
         } else if (values == null) {
@@ -321,7 +307,7 @@ internal fun AdaptivePanel(live: LiveHome, id: DeviceId) {
     val adaptive by live.adaptive.collectAsState()
     val scope = rememberCoroutineScope()
     val d = devices.firstOrNull { it.device.id == id } ?: return
-    if (d.device.kind != DeviceKind.LIGHT || d.device.capability<dev.patchbay.core.model.Capability.ColourTemperature>() == null) return
+    if (d.device.kind != DeviceKind.LIGHT || d.device.capability<Capability.ColourTemperature>() == null) return
     Panel(Modifier.fillMaxWidth()) {
         Legend("Adaptive lighting")
         VSpace(Space.xs)
@@ -356,7 +342,7 @@ internal fun NamePanel(live: LiveHome, id: DeviceId) {
             )
             PButton("Save", {
                 scope.launch {
-                    error = (live.rename(id, text) as? dev.patchbay.core.result.PatchbayResult.Err)?.error?.message
+                    error = (live.rename(id, text) as? PatchbayResult.Err)?.error?.message
                 }
             }, enabled = text.isNotBlank() && text.trim() != current)
         }

@@ -1,5 +1,7 @@
 package dev.patchbay.core.adapter.rtsp
 
+import java.util.Base64
+
 /** The video codecs Patchbay can play from a camera's RTSP stream. */
 public enum class VideoCodec(public val label: String) { H264("H.264"), H265("H.265") }
 
@@ -239,7 +241,7 @@ public data class SdpVideo(val control: String, val payloadType: Int, val parame
             fmtp.split(';').map { it.trim() }.filter { '=' in it }.associate { it.substringBefore('=').trim().lowercase() to it.substringAfter('=').trim() }
 
         private fun decodeBase64(s: String): ByteArray? = try {
-            java.util.Base64.getDecoder().decode(s)
+            Base64.getDecoder().decode(s)
         } catch (e: IllegalArgumentException) {
             null
         }

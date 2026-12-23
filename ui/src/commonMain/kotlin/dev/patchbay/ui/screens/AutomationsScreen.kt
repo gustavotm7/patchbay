@@ -1,6 +1,5 @@
 package dev.patchbay.ui.screens
 
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -8,18 +7,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,42 +21,33 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
+import dev.patchbay.core.home.Automation
 import dev.patchbay.core.home.AutomationCondition
 import dev.patchbay.core.home.DayPoint
 import dev.patchbay.core.home.DeviceEvent
-import dev.patchbay.core.home.TimeWindow
-import dev.patchbay.core.home.ExposureReport
-import dev.patchbay.core.home.LiveDevice
 import dev.patchbay.core.home.LiveHome
-import dev.patchbay.core.home.ScanState
+import dev.patchbay.core.home.TimeWindow
 import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.model.DeviceKind
 import dev.patchbay.core.model.Reachability
+import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.ui.designsystem.ButtonKind
-import dev.patchbay.ui.designsystem.DeviceGlyph
-import dev.patchbay.ui.designsystem.Fmt
 import dev.patchbay.ui.designsystem.HSpace
-import dev.patchbay.ui.designsystem.Hairline
 import dev.patchbay.ui.designsystem.Legend
 import dev.patchbay.ui.designsystem.PButton
 import dev.patchbay.ui.designsystem.PText
 import dev.patchbay.ui.designsystem.PToggle
 import dev.patchbay.ui.designsystem.Panel
+import dev.patchbay.ui.designsystem.Patchbay
 import dev.patchbay.ui.designsystem.Segmented
 import dev.patchbay.ui.designsystem.Shapes
-import dev.patchbay.ui.designsystem.Patchbay
 import dev.patchbay.ui.designsystem.Space
-import dev.patchbay.ui.designsystem.StatusTag
-import dev.patchbay.ui.designsystem.Tone
-import dev.patchbay.ui.designsystem.ToneMarker
 import dev.patchbay.ui.designsystem.VSpace
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // Scenes, schedules and away mode (the things you set up once).
@@ -72,7 +57,7 @@ import kotlinx.coroutines.launch
 internal fun ConfirmingDelete(what: String, onConfirm: () -> Unit) {
     val c = Patchbay.colors
     var armed by remember { mutableStateOf(false) }
-    androidx.compose.runtime.LaunchedEffect(armed) { if (armed) { kotlinx.coroutines.delay(3_000); armed = false } }
+    LaunchedEffect(armed) { if (armed) { delay(3_000); armed = false } }
     Box(
         Modifier.height(Space.touchTarget).clip(Shapes.pill)
             .clickable(role = Role.Button, onClickLabel = if (armed) "Confirm delete $what" else "Delete $what") { if (armed) onConfirm() else armed = true }
@@ -124,8 +109,8 @@ internal fun ScenesPanel(live: LiveHome) {
                 PButton("All off", {
                     scope.launch {
                         message = when (val r = live.allOff()) {
-                            is dev.patchbay.core.result.PatchbayResult.Ok -> if (r.value == 0) "Everything is already off" else "Switched off ${r.value}"
-                            is dev.patchbay.core.result.PatchbayResult.Err -> r.error.message
+                            is PatchbayResult.Ok -> if (r.value == 0) "Everything is already off" else "Switched off ${r.value}"
+                            is PatchbayResult.Err -> r.error.message
                         }
                     }
                 })
@@ -145,8 +130,8 @@ internal fun ScenesPanel(live: LiveHome) {
                 PButton("Run", {
                     scope.launch {
                         message = when (val r = live.runScene(sc.id)) {
-                            is dev.patchbay.core.result.PatchbayResult.Ok -> "${sc.name}: done"
-                            is dev.patchbay.core.result.PatchbayResult.Err -> r.error.message
+                            is PatchbayResult.Ok -> "${sc.name}: done"
+                            is PatchbayResult.Err -> r.error.message
                         }
                     }
                 }, kind = ButtonKind.PRIMARY)
@@ -178,8 +163,8 @@ internal fun ScenesPanel(live: LiveHome) {
                     "Save scene", {
                         scope.launch {
                             when (val r = live.saveScene(name, picked.toList())) {
-                                is dev.patchbay.core.result.PatchbayResult.Ok -> { creating = false; name = ""; message = null }
-                                is dev.patchbay.core.result.PatchbayResult.Err -> message = r.error.message
+                                is PatchbayResult.Ok -> { creating = false; name = ""; message = null }
+                                is PatchbayResult.Err -> message = r.error.message
                             }
                         }
                     },
@@ -204,7 +189,7 @@ internal fun daysText(days: Set<Int>): String = when {
 }
 
 /** The "when" of an automation in words, for its row, with what restricts it ("only after dark") when something does. */
-internal fun whenText(a: dev.patchbay.core.home.Automation): String {
+internal fun whenText(a: Automation): String {
     val only = a.condition?.describe()?.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: ""
     val t = a.trigger
     if (t != null) return "When ${t.deviceName ?: "a removed device"} ${t.event.label}$only"
@@ -410,8 +395,8 @@ internal fun AutomationsPanel(live: LiveHome) {
                             else if (target == null || what == null) error = "Pick a device and what it does"
                             else scope.launch {
                                 when (val r = live.saveDeviceAutomation(name, sid, target, what, condition)) {
-                                    is dev.patchbay.core.result.PatchbayResult.Ok -> { creating = false; name = ""; error = null }
-                                    is dev.patchbay.core.result.PatchbayResult.Err -> error = r.error.message
+                                    is PatchbayResult.Ok -> { creating = false; name = ""; error = null }
+                                    is PatchbayResult.Err -> error = r.error.message
                                 }
                             }
                         }
@@ -420,8 +405,8 @@ internal fun AutomationsPanel(live: LiveHome) {
                         else if (sid == null) error = "Pick a scene"
                         else scope.launch {
                             when (val r = live.saveAutomation(name, sid, h ?: 0, m ?: 0, days, if (whenKind == "time") null else whenKind, off ?: 0, condition)) {
-                                is dev.patchbay.core.result.PatchbayResult.Ok -> { creating = false; name = ""; error = null }
-                                is dev.patchbay.core.result.PatchbayResult.Err -> error = r.error.message
+                                is PatchbayResult.Ok -> { creating = false; name = ""; error = null }
+                                is PatchbayResult.Err -> error = r.error.message
                             }
                         }
                     },

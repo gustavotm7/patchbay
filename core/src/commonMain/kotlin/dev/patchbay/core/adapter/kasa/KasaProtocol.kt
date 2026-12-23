@@ -3,6 +3,7 @@ package dev.patchbay.core.adapter.kasa
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -123,10 +124,10 @@ public object KasaProtocol {
     }
 
     /** Integer-valued JSON number only: rejects strings, booleans and fractions. */
-    private fun kotlinx.serialization.json.JsonElement?.int(): Int? =
+    private fun JsonElement?.int(): Int? =
         (this as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull
 
-    private fun kotlinx.serialization.json.JsonElement?.text(): String? =
+    private fun JsonElement?.text(): String? =
         (this as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
             ?.takeIf { it.length <= MAX_TEXT && it.none { c -> c.isISOControl() } }
 

@@ -4,30 +4,32 @@ import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import android.view.WindowManager
-import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.ui.Modifier
-import dev.patchbay.ui.designsystem.Patchbay
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.fragment.app.FragmentActivity
+import dev.patchbay.core.BuildInfo
 import dev.patchbay.simulators.DemoHome
-import dev.patchbay.ui.designsystem.FormFactor
 import dev.patchbay.ui.designsystem.Fmt
+import dev.patchbay.ui.designsystem.FormFactor
+import dev.patchbay.ui.designsystem.Patchbay
 import dev.patchbay.ui.designsystem.PatchbayTheme
 import dev.patchbay.ui.designsystem.PatchbayTypefaces
 import dev.patchbay.ui.screens.AppSettings
@@ -73,7 +75,7 @@ class MainActivity : FragmentActivity() {
         val now = Fmt.timeOfDay(DemoHome.DEMO_NOW.value)
         val cameraPlayer = GuardedPlayer(app.services.netGuard)
         // "Remove animations" in Android settings sets the animator scale to 0.
-        val reducedMotion = android.provider.Settings.Global.getFloat(contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+        val reducedMotion = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
         setContent {
             var appearance by remember { mutableStateOf(Appearance.fromName(app.services.store.setting("ui.appearance"))) }
             var watching by remember { mutableStateOf(app.services.store.setting(WatchService.SETTING) == "true") }
@@ -93,7 +95,7 @@ class MainActivity : FragmentActivity() {
                 keyProtection = app.services.keyKind,
                 dataLocation = "Private to this app (Android's app sandbox, not backed up)",
                 portable = false,
-                version = dev.patchbay.core.BuildInfo.LABEL,
+                version = BuildInfo.LABEL,
             )
             PatchbayTheme(appearance.palette(isSystemInDarkTheme()), typefaces, FormFactor.PHONE, reducedMotion = reducedMotion) {
                 // Edge-to-edge is enforced on current Android: keep content clear of the status bar, gesture bar and cutouts.

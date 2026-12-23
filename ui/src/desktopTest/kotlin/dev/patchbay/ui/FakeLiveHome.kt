@@ -5,25 +5,39 @@ import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.StreamLease
 import dev.patchbay.core.discovery.Finding
 import dev.patchbay.core.home.AdapterScan
+import dev.patchbay.core.home.Automation
+import dev.patchbay.core.home.AutomationCondition
+import dev.patchbay.core.home.AwayState
+import dev.patchbay.core.home.DeviceEvent
+import dev.patchbay.core.home.DeviceTrigger
+import dev.patchbay.core.home.HomeLocation
+import dev.patchbay.core.home.LedgerEntry
 import dev.patchbay.core.home.LiveDevice
 import dev.patchbay.core.home.LiveHome
+import dev.patchbay.core.home.QuietHours
 import dev.patchbay.core.home.ScanState
+import dev.patchbay.core.home.Scene
 import dev.patchbay.core.model.AdapterId
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceId
+import dev.patchbay.core.model.Home
 import dev.patchbay.core.model.Reachability
+import dev.patchbay.core.model.RoomId
+import dev.patchbay.core.model.TrendSource
 import dev.patchbay.core.net.NetGuardStats
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.simulators.DemoHome
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.flow.emptyFlow
 
 /** A fixed set of live devices for the tile screens: lights on and off, a plug, a TV, a printer, a camera, an unreachable one, one to pair. */
-internal open class FakeLiveHome(private val home: dev.patchbay.core.model.Home, devicesOverride: List<LiveDevice>? = null) : LiveHome {
+internal open class FakeLiveHome(private val home: Home, devicesOverride: List<LiveDevice>? = null) : LiveHome {
     private fun live(id: DeviceId, reach: Reachability? = null, pair: Boolean = false, name: String? = null, room: String? = null, trust: Boolean = false, addr: String = "192.168.1.${20 + id.value.length}"): LiveDevice {
-        val d = home.device(id)!!.let { if (name != null) it.copy(name = name) else it }.copy(roomId = room?.let { dev.patchbay.core.model.RoomId(it) })
+        val d = home.device(id)!!.let { if (name != null) it.copy(name = name) else it }.copy(roomId = room?.let { RoomId(it) })
         val snap = home.snapshot(id)?.let { sn -> if (reach != null) sn.copy(reachability = reach, states = emptyList()) else sn }
         return LiveDevice(d, if (pair) null else snap, addr, needsPairing = pair, trustChanged = trust)
     }
@@ -57,13 +71,13 @@ internal open class FakeLiveHome(private val home: dev.patchbay.core.model.Home,
         ),
     )
     override fun dismissProblem() {}
-    override val activity: StateFlow<List<dev.patchbay.core.home.LedgerEntry>> = MutableStateFlow(
+    override val activity: StateFlow<List<LedgerEntry>> = MutableStateFlow(
         listOf(
-            dev.patchbay.core.home.LedgerEntry(1_000, "Living room cast", "Presented a different security key than the one you paired (stopped talking to it)"),
-            dev.patchbay.core.home.LedgerEntry(2_000, "Scene: Movie night", "Ran (2 of 2 devices responded)"),
-            dev.patchbay.core.home.LedgerEntry(3_000, "Floor lamp", "Turned on (from Patchbay)"),
-            dev.patchbay.core.home.LedgerEntry(4_000, "Air purifier", "Went offline"),
-            dev.patchbay.core.home.LedgerEntry(5_000, "Workshop H2D", "Printer: printing (at the device or another app)"),
+            LedgerEntry(1_000, "Living room cast", "Presented a different security key than the one you paired (stopped talking to it)"),
+            LedgerEntry(2_000, "Scene: Movie night", "Ran (2 of 2 devices responded)"),
+            LedgerEntry(3_000, "Floor lamp", "Turned on (from Patchbay)"),
+            LedgerEntry(4_000, "Air purifier", "Went offline"),
+            LedgerEntry(5_000, "Workshop H2D", "Printer: printing (at the device or another app)"),
         ),
     )
     override fun timeLabel(epochMillis: Long): String = "Today 19:${(30 + epochMillis / 1000).toString().padStart(2, '0')}"
@@ -81,55 +95,55 @@ internal open class FakeLiveHome(private val home: dev.patchbay.core.model.Home,
     override suspend fun allOff(): PatchbayResult<Int> = PatchbayResult.Ok(2)
     override val rooms: StateFlow<List<String>> = MutableStateFlow(listOf("Bedroom", "Living room", "Workshop"))
     override suspend fun assignRoom(device: DeviceId, room: String?) {}
-    override val scenes: StateFlow<List<dev.patchbay.core.home.Scene>> = MutableStateFlow(
+    override val scenes: StateFlow<List<Scene>> = MutableStateFlow(
         listOf(
-            dev.patchbay.core.home.Scene("1", "Movie night", listOf(DemoHome.Ids.FLOOR_LAMP, DemoHome.Ids.SHELF_STRIP)),
-            dev.patchbay.core.home.Scene("2", "Good night", listOf(DemoHome.Ids.FLOOR_LAMP, DemoHome.Ids.SHELF_STRIP, DemoHome.Ids.BEDSIDE)),
+            Scene("1", "Movie night", listOf(DemoHome.Ids.FLOOR_LAMP, DemoHome.Ids.SHELF_STRIP)),
+            Scene("2", "Good night", listOf(DemoHome.Ids.FLOOR_LAMP, DemoHome.Ids.SHELF_STRIP, DemoHome.Ids.BEDSIDE)),
         ),
     )
-    override val automations: StateFlow<List<dev.patchbay.core.home.Automation>> = MutableStateFlow(
+    override val automations: StateFlow<List<Automation>> = MutableStateFlow(
         listOf(
-            dev.patchbay.core.home.Automation("a1", "Evening lights", "1", "Movie night", 19, 30, setOf(1, 2, 3, 4, 5, 6, 7), true),
-            dev.patchbay.core.home.Automation("a2", "Bedtime", "2", "Good night", 23, 0, setOf(1, 2, 3, 4, 5), true),
-            dev.patchbay.core.home.Automation("a3", "At dusk", "1", "Movie night", 0, 0, setOf(1, 2, 3, 4, 5, 6, 7), true, "sunset", 30),
-            dev.patchbay.core.home.Automation(
+            Automation("a1", "Evening lights", "1", "Movie night", 19, 30, setOf(1, 2, 3, 4, 5, 6, 7), true),
+            Automation("a2", "Bedtime", "2", "Good night", 23, 0, setOf(1, 2, 3, 4, 5), true),
+            Automation("a3", "At dusk", "1", "Movie night", 0, 0, setOf(1, 2, 3, 4, 5, 6, 7), true, "sunset", 30),
+            Automation(
                 "a4", "Lamp wind down", "2", "Good night", 0, 0, setOf(1, 2, 3, 4, 5, 6, 7), true,
-                trigger = dev.patchbay.core.home.DeviceTrigger(DemoHome.Ids.FLOOR_LAMP, "Floor lamp", dev.patchbay.core.home.DeviceEvent.TURNED_ON),
+                trigger = DeviceTrigger(DemoHome.Ids.FLOOR_LAMP, "Floor lamp", DeviceEvent.TURNED_ON),
             ),
         ),
     )
     /** What the automation form asked to save for a device trigger; the answer is set by a test. */
     data class DeviceAutomationRequest(
-        val name: String, val sceneId: String, val device: DeviceId, val event: dev.patchbay.core.home.DeviceEvent, val condition: dev.patchbay.core.home.AutomationCondition? = null,
+        val name: String, val sceneId: String, val device: DeviceId, val event: DeviceEvent, val condition: AutomationCondition? = null,
     )
     val deviceAutomationRequests = CopyOnWriteArrayList<DeviceAutomationRequest>()
     @Volatile var deviceAutomationResult: PatchbayResult<Unit> = PatchbayResult.Ok(Unit)
     override suspend fun saveDeviceAutomation(
-        name: String, sceneId: String, device: DeviceId, event: dev.patchbay.core.home.DeviceEvent, condition: dev.patchbay.core.home.AutomationCondition?,
+        name: String, sceneId: String, device: DeviceId, event: DeviceEvent, condition: AutomationCondition?,
     ): PatchbayResult<Unit> {
         deviceAutomationRequests += DeviceAutomationRequest(name, sceneId, device, event, condition)
         return deviceAutomationResult
     }
 
     /** What the clock-automation form asked to save, for tests of its conditions. */
-    val timeAutomationRequests = CopyOnWriteArrayList<Pair<String, dev.patchbay.core.home.AutomationCondition?>>()
+    val timeAutomationRequests = CopyOnWriteArrayList<Pair<String, AutomationCondition?>>()
     override suspend fun saveAutomation(
-        name: String, sceneId: String, hour: Int, minute: Int, days: Set<Int>, sun: String?, offsetMinutes: Int, condition: dev.patchbay.core.home.AutomationCondition?,
+        name: String, sceneId: String, hour: Int, minute: Int, days: Set<Int>, sun: String?, offsetMinutes: Int, condition: AutomationCondition?,
     ): PatchbayResult<Unit> { timeAutomationRequests += name to condition; return PatchbayResult.Ok(Unit) }
-    override val trends: dev.patchbay.core.model.TrendSource = dev.patchbay.core.model.TrendSource { _, _ -> null }
-    override val quietHours: StateFlow<dev.patchbay.core.home.QuietHours?> = MutableStateFlow(dev.patchbay.core.home.QuietHours(22 * 60, 7 * 60))
-    override suspend fun setQuietHours(quiet: dev.patchbay.core.home.QuietHours?) {}
-    override val location: StateFlow<dev.patchbay.core.home.HomeLocation?> = MutableStateFlow(dev.patchbay.core.home.HomeLocation(51.5, -0.12))
+    override val trends: TrendSource = TrendSource { _, _ -> null }
+    override val quietHours: StateFlow<QuietHours?> = MutableStateFlow(QuietHours(22 * 60, 7 * 60))
+    override suspend fun setQuietHours(quiet: QuietHours?) {}
+    override val location: StateFlow<HomeLocation?> = MutableStateFlow(HomeLocation(51.5, -0.12))
     override suspend fun setLocation(latitude: Double, longitude: Double): PatchbayResult<Unit> = PatchbayResult.Ok(Unit)
     override val favourites: StateFlow<Set<DeviceId>> = MutableStateFlow(setOf(DemoHome.Ids.FLOOR_LAMP, DemoHome.Ids.PRINTER))
     override suspend fun setFavourite(device: DeviceId, on: Boolean) {}
     override suspend fun rename(device: DeviceId, name: String): PatchbayResult<Unit> = PatchbayResult.Ok(Unit)
-    override val notifications: kotlinx.coroutines.flow.Flow<String> = kotlinx.coroutines.flow.emptyFlow()
+    override val notifications: Flow<String> = emptyFlow()
     override suspend fun setAutomationEnabled(id: String, enabled: Boolean) {}
     override suspend fun deleteAutomation(id: String) {}
     override val adaptive: StateFlow<Set<DeviceId>> = MutableStateFlow(emptySet())
     override suspend fun setAdaptive(device: DeviceId, on: Boolean) {}
-    override val away: StateFlow<dev.patchbay.core.home.AwayState> = MutableStateFlow(dev.patchbay.core.home.AwayState())
+    override val away: StateFlow<AwayState> = MutableStateFlow(AwayState())
     override suspend fun setAway(active: Boolean, simulate: Set<DeviceId>) {}
     override suspend fun saveScene(name: String, devices: List<DeviceId>): PatchbayResult<Unit> = PatchbayResult.Ok(Unit)
     override suspend fun runScene(id: String): PatchbayResult<Unit> { scenesRun += id; return runSceneResult() }

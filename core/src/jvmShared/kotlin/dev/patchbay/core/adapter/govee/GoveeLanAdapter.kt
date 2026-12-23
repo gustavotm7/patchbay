@@ -22,11 +22,14 @@ import dev.patchbay.core.net.LanAddress
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.min
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -37,8 +40,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import java.util.concurrent.ConcurrentHashMap
-import kotlin.math.min
 
 /**
  * Govee LAN adapter (UDP). Requires "LAN Control" to be enabled per device in the Govee app; devices
@@ -92,7 +93,7 @@ public class GoveeLanAdapter(
 
     private val problems = RecentProblems()
     private val scanInfo = ConcurrentHashMap<DeviceId, Pair<GoveeProtocol.Message.ScanReply, Boolean>>()
-    private val statusTimeouts = java.util.concurrent.atomic.AtomicLong()
+    private val statusTimeouts = AtomicLong()
 
     private fun rejected(why: String) {
         rejectedMessages++

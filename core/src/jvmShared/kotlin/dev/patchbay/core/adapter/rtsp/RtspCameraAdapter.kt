@@ -8,6 +8,8 @@ import dev.patchbay.core.adapter.ManualAdd
 import dev.patchbay.core.adapter.Pairing
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.RecentProblems
+import dev.patchbay.core.adapter.StreamLease
+import dev.patchbay.core.adapter.StreamProvider
 import dev.patchbay.core.model.AdapterId
 import dev.patchbay.core.model.Capability
 import dev.patchbay.core.model.Command
@@ -22,6 +24,13 @@ import dev.patchbay.core.net.LanAddress
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.min
+import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -30,11 +39,6 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
-import java.io.IOException
-import java.net.SocketTimeoutException
-import java.util.concurrent.ConcurrentHashMap
-import kotlin.math.min
-import kotlin.random.Random
 
 /**
  * RTSP cameras that expose a local stream, such as eufy cameras with "RTSP stream" switched on
@@ -49,7 +53,7 @@ public class RtspCameraAdapter(
     private val netGuard: NetGuard,
     private val config: Config = Config(),
     private val clock: () -> Long = { System.currentTimeMillis() },
-) : DeviceAdapter, dev.patchbay.core.adapter.StreamProvider {
+) : DeviceAdapter, StreamProvider {
 
     public data class Config(
         val port: Int = RtspProtocol.PORT,
@@ -176,13 +180,13 @@ public class RtspCameraAdapter(
     }
 
     /** The playable URL with the login in its user-info, percent-encoded. Only for paired cameras. */
-    override fun streamLease(device: DeviceId): PatchbayResult<dev.patchbay.core.adapter.StreamLease> {
+    override fun streamLease(device: DeviceId): PatchbayResult<StreamLease> {
         val k = known[device] ?: return PatchbayResult.Err(PatchbayError.Unreachable("unknown camera"))
         val c = k.credentials ?: return PatchbayResult.Err(PatchbayError.Unauthorized("enter the camera's login first"))
-        fun enc(s: String) = java.net.URLEncoder.encode(s, "UTF-8").replace("+", "%20")
+        fun enc(s: String) = URLEncoder.encode(s, "UTF-8").replace("+", "%20")
         val host = if (':' in k.address.literal) "[${k.address.literal}]" else k.address.literal
         val url = "rtsp://${enc(c.user)}:${enc(c.password)}@$host:${config.port}/${config.path}"
-        return PatchbayResult.Ok(dev.patchbay.core.adapter.StreamLease(url, StreamProtocol.RTSP))
+        return PatchbayResult.Ok(StreamLease(url, StreamProtocol.RTSP))
     }
 
     override suspend fun command(device: DeviceId, command: Command): PatchbayResult<Unit> =
@@ -251,7 +255,7 @@ public class RtspCameraAdapter(
                 socket.use {
                     it.getOutputStream().apply { write(bytes); flush() }
                     val input = it.getInputStream().buffered()
-                    val buf = java.io.ByteArrayOutputStream()
+                    val buf = ByteArrayOutputStream()
                     var tail = 0
                     while (true) {
                         val b = input.read()

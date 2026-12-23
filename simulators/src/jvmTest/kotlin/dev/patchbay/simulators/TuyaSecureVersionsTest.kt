@@ -1,7 +1,9 @@
 package dev.patchbay.simulators
 
+import dev.patchbay.core.adapter.Pairing
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.tuya.TuyaBulbProfile
+import dev.patchbay.core.adapter.tuya.TuyaLearnProfile
 import dev.patchbay.core.adapter.tuya.TuyaLocalAdapter
 import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.Command
@@ -12,15 +14,15 @@ import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.result.errorOrNull
 import dev.patchbay.core.result.getOrNull
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * The Tuya adapter against simulated bulbs on protocols 3.3, 3.4 and 3.5. Pairing is not told which version a device speaks: it tries each and
@@ -43,7 +45,7 @@ class TuyaSecureVersionsTest {
         override fun close() = bulb.close()
     }
 
-    private suspend fun pair(r: Rig, key: String = this.key): PatchbayResult<dev.patchbay.core.adapter.Pairing> {
+    private suspend fun pair(r: Rig, key: String = this.key): PatchbayResult<Pairing> {
         val d = r.adapter.manualDevice(r.address, devId, TuyaBulbProfile.V2.label).getOrNull()!!
         return r.adapter.pair(d, Prompt(key))
     }
@@ -152,7 +154,7 @@ class TuyaSecureVersionsTest {
     @Test
     fun pairsLearnProfileOnNewerVersionsToo(): Unit = runBlocking {
         Rig("3.5", "127.0.0.77").use { r ->
-            val d = r.adapter.manualDevice(r.address, devId, dev.patchbay.core.adapter.tuya.TuyaLearnProfile.label).getOrNull()!!
+            val d = r.adapter.manualDevice(r.address, devId, TuyaLearnProfile.label).getOrNull()!!
             val p = r.adapter.pair(d, Prompt(key)).getOrNull()!!
             r.adapter.restore(p.deviceId, r.address, p)
             val snap = withTimeout(5_000) { r.adapter.observe(p.deviceId).first { it.reachability == Reachability.ONLINE } }
@@ -163,7 +165,7 @@ class TuyaSecureVersionsTest {
     @Test
     fun secretsSavedBeforeTheseVersionsExistedAreReadAs33(): Unit = runBlocking {
         Rig("3.3", "127.0.0.78").use { r ->
-            val old = dev.patchbay.core.adapter.Pairing(DeviceId("tuya-$devId"), "${TuyaBulbProfile.V2.id}\n$key".toByteArray(), null)
+            val old = Pairing(DeviceId("tuya-$devId"), "${TuyaBulbProfile.V2.id}\n$key".toByteArray(), null)
             r.adapter.restore(old.deviceId, r.address, old)
             assertContains(r.adapter.diagnostics(old.deviceId).first(), "protocol spoken: 3.3")
             assertTrue(r.adapter.command(old.deviceId, Command.SetPower(false)) is PatchbayResult.Ok)

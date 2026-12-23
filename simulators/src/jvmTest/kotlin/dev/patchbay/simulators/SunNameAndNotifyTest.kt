@@ -3,6 +3,7 @@ package dev.patchbay.simulators
 import dev.patchbay.core.adapter.govee.GoveeLanAdapter
 import dev.patchbay.core.db.PatchbayDb
 import dev.patchbay.core.home.LanHome
+import dev.patchbay.core.home.QuietHours
 import dev.patchbay.core.home.SunTimes
 import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.net.NetGuard
@@ -11,25 +12,25 @@ import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.result.errorOrNull
 import dev.patchbay.core.store.DesktopStorage
 import dev.patchbay.core.store.SqlHomeStore
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.nio.file.Files
 import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
+import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 class SunNameAndNotifyTest {
     private val london = ZoneId.of("Europe/London")
@@ -116,7 +117,7 @@ class SunNameAndNotifyTest {
         val lamp = GoveeSimulator("127.0.0.12", "1F:80:C5:32:32:36:72:4E", "H6076", replyPort = 0)
         var now = Instant.parse("2026-11-02T12:00:00Z").toEpochMilli()
         val s = open(db, lamp, london) { now }; ready(s)
-        val got = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val got = CopyOnWriteArrayList<String>()
         val job = CoroutineScope(Dispatchers.IO).launch { s.home.notifications.collect { got += it } }
         delay(200)
         lamp.offline = true
@@ -136,8 +137,8 @@ class SunNameAndNotifyTest {
         val lamp = GoveeSimulator("127.0.0.12", "1F:80:C5:32:32:36:72:4E", "H6076", replyPort = 0)
         val now = Instant.parse("2026-11-02T23:30:00Z").toEpochMilli() // 23:30 in London (GMT)
         val s = open(db, lamp, london) { now }; ready(s)
-        s.home.setQuietHours(dev.patchbay.core.home.QuietHours(22 * 60, 7 * 60))
-        val got = java.util.concurrent.CopyOnWriteArrayList<String>()
+        s.home.setQuietHours(QuietHours(22 * 60, 7 * 60))
+        val got = CopyOnWriteArrayList<String>()
         val job = CoroutineScope(Dispatchers.IO).launch { s.home.notifications.collect { got += it } }
         delay(200)
         lamp.offline = true
@@ -149,7 +150,7 @@ class SunNameAndNotifyTest {
         // The setting survives a restart.
         val lamp2 = GoveeSimulator("127.0.0.12", "1F:80:C5:32:32:36:72:4E", "H6076", replyPort = 0)
         val s2 = open(db, lamp2, london) { now }
-        assertEquals(dev.patchbay.core.home.QuietHours(22 * 60, 7 * 60), s2.home.quietHours.value)
+        assertEquals(QuietHours(22 * 60, 7 * 60), s2.home.quietHours.value)
         s2.close(); lamp2.close()
     }
 }

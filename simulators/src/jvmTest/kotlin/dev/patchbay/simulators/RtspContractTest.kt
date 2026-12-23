@@ -5,6 +5,7 @@ import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.rtsp.RtspCameraAdapter
 import dev.patchbay.core.model.Capability
 import dev.patchbay.core.model.Command
+import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.model.DeviceKind
 import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.net.NetGuard
@@ -12,16 +13,17 @@ import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.result.errorOrNull
 import dev.patchbay.core.result.getOrNull
-import kotlinx.coroutines.flow.take
-import kotlinx.coroutines.flow.toList
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import java.net.URI
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 
 /** Contract test: the real RtspCameraAdapter against a simulated eufy-style RTSP camera over loopback TCP. */
 class RtspContractTest {
@@ -157,7 +159,7 @@ class RtspContractTest {
     fun streamLeaseCarriesTheLoginInTheUrlButNeverInTheText(): Unit = runBlocking {
         val p = adapter.pair(found(), Prompt("patch", "s3cret!pw")).getOrNull()!!
         val lease = adapter.streamLease(p.deviceId).getOrNull()!!
-        val uri = java.net.URI(lease.url)
+        val uri = URI(lease.url)
         assertEquals("rtsp", uri.scheme)
         assertEquals("127.0.0.30", uri.host)
         assertEquals(cam.port, uri.port)
@@ -175,7 +177,7 @@ class RtspContractTest {
             val a = RtspCameraAdapter(NetGuard(), RtspCameraAdapter.Config(port = cam2.port, connectTimeoutMs = 800))
             val d = a.manualDevice("127.0.0.31", "Tricky").getOrNull()!!
             val p = a.pair(d, Prompt("u", tricky)).getOrNull()!!
-            val uri = java.net.URI(a.streamLease(p.deviceId).getOrNull()!!.url)
+            val uri = URI(a.streamLease(p.deviceId).getOrNull()!!.url)
             assertEquals("u:$tricky", uri.userInfo)
             assertEquals("127.0.0.31", uri.host)
         } finally {
@@ -188,7 +190,7 @@ class RtspContractTest {
         val d = found()
         adapter.restore(adapter.deviceId(d), "127.0.0.30", null)
         assertIs<PatchbayError.Unauthorized>(adapter.streamLease(adapter.deviceId(d)).errorOrNull())
-        assertIs<PatchbayError.Unreachable>(adapter.streamLease(dev.patchbay.core.model.DeviceId("rtsp-unknown")).errorOrNull())
+        assertIs<PatchbayError.Unreachable>(adapter.streamLease(DeviceId("rtsp-unknown")).errorOrNull())
     }
 
     @Test

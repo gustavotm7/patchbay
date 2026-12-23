@@ -5,12 +5,6 @@ import dev.patchbay.core.home.LanHome
 import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.result.PatchbayResult
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
 import java.time.ZoneId
 import java.time.ZonedDateTime
 import kotlin.random.Random
@@ -18,6 +12,12 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
 
 /** Adaptive lighting and away mode with a fixed clock (2 Nov 2026) and a seeded random. */
 class AdaptiveAndAwayTest {

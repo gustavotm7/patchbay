@@ -3,9 +3,9 @@ package dev.patchbay.core.adapter.homekit
 import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.Signature
-import java.security.spec.NamedParameterSpec
-import java.security.spec.X509EncodedKeySpec
 import java.security.spec.PKCS8EncodedKeySpec
+import java.security.spec.X509EncodedKeySpec
+import javax.crypto.KeyAgreement
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -93,7 +93,7 @@ class Curve25519Test {
             val ours = Curve25519.x25519PublicKey(sk)
             val jdkPriv = KeyFactory.getInstance("X25519").generatePrivate(PKCS8EncodedKeySpec(hex("302e020100300506032b656e04220420") + sk))
             val jdkPub = KeyFactory.getInstance("X25519").generatePublic(X509EncodedKeySpec(hex("302a300506032b656e032100") + ours))
-            val ka = javax.crypto.KeyAgreement.getInstance("X25519").apply { init(a.private); doPhase(jdkPub, true) }.generateSecret()
+            val ka = KeyAgreement.getInstance("X25519").apply { init(a.private); doPhase(jdkPub, true) }.generateSecret()
             val aPubRaw = a.public.encoded.takeLast(32).toByteArray()
             assertContentEquals(ka, Curve25519.x25519(sk, aPubRaw))
             assertTrue(jdkPriv.encoded.isNotEmpty())

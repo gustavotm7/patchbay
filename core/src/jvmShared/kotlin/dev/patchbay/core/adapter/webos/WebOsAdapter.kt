@@ -26,6 +26,9 @@ import dev.patchbay.core.net.tls.PinnedTls
 import dev.patchbay.core.net.ws.WebSocketClient
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -39,8 +42,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
-import java.util.concurrent.ConcurrentHashMap
-import kotlin.math.min
 
 /**
  * LG webOS TVs over SSAP (docs/protocols/lg-webos.md).
@@ -95,7 +96,7 @@ public class WebOsAdapter(
 
     private val problems = RecentProblems()
     private val uriOutcomes = ConcurrentHashMap<DeviceId, ConcurrentHashMap<String, String>>()
-    private val sessionsOpened = java.util.concurrent.atomic.AtomicInteger()
+    private val sessionsOpened = AtomicInteger()
 
     /** Which of our own request addresses the TV answered and which it refused: this differs between webOS versions, so it is what a report needs. */
     private fun note(device: DeviceId, uri: String, r: PatchbayResult<JsonObject>) {

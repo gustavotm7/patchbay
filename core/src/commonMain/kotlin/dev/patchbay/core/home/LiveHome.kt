@@ -3,12 +3,13 @@ package dev.patchbay.core.home
 import dev.patchbay.core.adapter.ManualAdd
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.StreamLease
-import dev.patchbay.core.model.AdapterId
 import dev.patchbay.core.discovery.Finding
+import dev.patchbay.core.model.AdapterId
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.Device
 import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.model.DeviceSnapshot
+import dev.patchbay.core.model.TrendSource
 import dev.patchbay.core.net.NetGuardStats
 import dev.patchbay.core.result.PatchbayResult
 import kotlinx.coroutines.flow.Flow
@@ -123,7 +124,7 @@ public interface LiveHome {
     ): PatchbayResult<Unit>
 
     /** Recent history for the little graphs (a day of temperature, humidity and printer heat). */
-    public val trends: dev.patchbay.core.model.TrendSource
+    public val trends: TrendSource
 
     /** The daily window when alerts stay silent, or null for none. */
     public val quietHours: StateFlow<QuietHours?>

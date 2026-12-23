@@ -6,12 +6,12 @@ import dev.patchbay.core.result.PatchbayResult
 import java.security.GeneralSecurityException
 import java.security.MessageDigest
 import java.security.Signature
-import java.security.interfaces.RSAPublicKey
-import java.security.spec.MGF1ParameterSpec
-import java.security.spec.PSSParameterSpec
 import java.security.cert.CertificateException
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
+import java.security.interfaces.RSAPublicKey
+import java.security.spec.MGF1ParameterSpec
+import java.security.spec.PSSParameterSpec
 
 /**
  * Checks a Cast device-authentication reply against the TLS certificate the device presented (ADR 0019). The device certificate's own chain to

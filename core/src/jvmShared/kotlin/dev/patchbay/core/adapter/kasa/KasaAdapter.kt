@@ -22,6 +22,11 @@ import dev.patchbay.core.net.LanAddress
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
+import java.io.IOException
+import java.io.InputStream
+import java.net.SocketTimeoutException
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.min
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -33,9 +38,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import java.io.IOException
-import java.util.concurrent.ConcurrentHashMap
-import kotlin.math.min
 
 /**
  * TP-Link Kasa plugs and switches over the legacy local protocol (TCP/UDP 9999). No account, no cloud.
@@ -263,7 +265,7 @@ public class KasaAdapter(
                             is PatchbayResult.Ok -> PatchbayResult.Ok(KasaProtocol.unscramble(input.readExactly(len.value)))
                         }
                     }
-                } catch (e: java.net.SocketTimeoutException) {
+                } catch (e: SocketTimeoutException) {
                     PatchbayResult.Err(PatchbayError.Timeout("Kasa plug didn't answer"))
                 } catch (e: IOException) {
                     PatchbayResult.Err(PatchbayError.Unreachable("Kasa connection failed: ${e.javaClass.simpleName}"))
@@ -271,7 +273,7 @@ public class KasaAdapter(
             }
         }
 
-    private fun java.io.InputStream.readExactly(n: Int): ByteArray {
+    private fun InputStream.readExactly(n: Int): ByteArray {
         val out = ByteArray(n)
         var off = 0
         while (off < n) {

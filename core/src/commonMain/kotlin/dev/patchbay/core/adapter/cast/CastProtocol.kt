@@ -4,6 +4,7 @@ import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
@@ -203,7 +204,7 @@ public object CastProtocol {
         val state = first["playerState"].text() ?: return violation("no player state")
         if (state !in PLAYER_STATES) return violation("unknown player state")
         val id = (first["mediaSessionId"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull ?: return violation("no media session id")
-        fun num(e: kotlinx.serialization.json.JsonElement?): Double? = (e as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull?.takeIf { it >= 0.0 && it < 1e7 }
+        fun num(e: JsonElement?): Double? = (e as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull?.takeIf { it >= 0.0 && it < 1e7 }
         val media = first["media"] as? JsonObject
         val meta = media?.get("metadata") as? JsonObject
         return PatchbayResult.Ok(MediaStatus(state, id, num(first["currentTime"]), num(media?.get("duration")), meta?.get("title").text(), meta?.get("artist").text()))
@@ -219,7 +220,7 @@ public object CastProtocol {
         return try { json.parseToJsonElement(s).jsonObject } catch (e: Exception) { null }
     }
 
-    private fun kotlinx.serialization.json.JsonElement?.text(): String? =
+    private fun JsonElement?.text(): String? =
         (this as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull?.takeIf { it.length <= 256 && it.none { c -> c.isISOControl() } }
 
     private fun violation(why: String): PatchbayResult.Err = PatchbayResult.Err(PatchbayError.ProtocolViolation("cast: $why"))

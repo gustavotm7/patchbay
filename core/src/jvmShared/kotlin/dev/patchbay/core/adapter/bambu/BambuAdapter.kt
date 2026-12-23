@@ -4,6 +4,7 @@ import dev.patchbay.core.adapter.AdapterHealth
 import dev.patchbay.core.adapter.DeviceAdapter
 import dev.patchbay.core.adapter.DiscoveredDevice
 import dev.patchbay.core.adapter.HealthState
+import dev.patchbay.core.adapter.ManualAdd
 import dev.patchbay.core.adapter.Pairing
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.RecentProblems
@@ -18,12 +19,19 @@ import dev.patchbay.core.model.DeviceSnapshot
 import dev.patchbay.core.model.EpochMillis
 import dev.patchbay.core.model.PrintAction
 import dev.patchbay.core.model.Reachability
+import dev.patchbay.core.net.GuardedUdp
 import dev.patchbay.core.net.LanAddress
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.net.mqtt.MqttClient
 import dev.patchbay.core.net.tls.PinnedTls
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
+import kotlin.math.min
+import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -33,11 +41,10 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
-import java.util.concurrent.ConcurrentHashMap
-import kotlin.math.min
-import kotlin.random.Random
+import kotlinx.serialization.json.JsonPrimitive
 
 /**
  * Bambu Lab printers over LAN MQTT (docs/protocols/bambu.md): TLS on 8883 with the printer's key pinned on
@@ -85,9 +92,9 @@ public class BambuAdapter(
     private val trustBroken = ConcurrentHashMap.newKeySet<DeviceId>()
 
     private val problems = RecentProblems()
-    private val reportsParsed = java.util.concurrent.atomic.AtomicLong()
-    private val reportsRejected = java.util.concurrent.atomic.AtomicLong()
-    private val sessionsOpened = java.util.concurrent.atomic.AtomicInteger()
+    private val reportsParsed = AtomicLong()
+    private val reportsRejected = AtomicLong()
+    private val sessionsOpened = AtomicInteger()
 
     /** Field names only (plain characters, bounded): the shape of a report, never a value. */
     private fun keysOf(o: JsonObject): String = o.keys.map { k -> k.filter { it.isLetterOrDigit() || it == '_' }.take(24) }.filter { it.isNotEmpty() }.sorted().take(MAX_KEYS_IN_REPORT).joinToString(",")
@@ -97,7 +104,7 @@ public class BambuAdapter(
         add("access code stored: ${k?.accessCode != null}; pinned key present: ${k?.pin != null}; connected now: ${sessions.containsKey(device)}; sessions opened by this adapter: ${sessionsOpened.get()}")
         latest[device]?.let { st ->
             add("fields in the printer's report (names only): ${keysOf(st)}")
-            val stage = (st["gcode_state"] as? kotlinx.serialization.json.JsonPrimitive)?.takeIf { it.isString }?.content?.filter { it.isLetter() }?.take(12)
+            val stage = (st["gcode_state"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.filter { it.isLetter() }?.take(12)
             if (stage != null) add("state reported: $stage")
             (st["device"] as? JsonObject)?.let { add("fields under device (names only): ${keysOf(it)}") }
             val caps = capabilities(device)
@@ -110,8 +117,8 @@ public class BambuAdapter(
         listOf("reports parsed: ${reportsParsed.get()}, reports rejected: ${reportsRejected.get()}") + problems.list().map { "problem: $it" }
 
     override fun discover(): Flow<DiscoveredDevice> = channelFlow {
-        val seen = java.util.Collections.synchronizedSet(HashSet<String>())
-        suspend fun listen(sock: dev.patchbay.core.net.GuardedUdp) {
+        val seen = Collections.synchronizedSet(HashSet<String>())
+        suspend fun listen(sock: GuardedUdp) {
             val deadline = System.nanoTime() + config.scanWindowMs * 1_000_000
             while (currentCoroutineContext().isActive) {
                 val left = ((deadline - System.nanoTime()) / 1_000_000).toInt()
@@ -150,8 +157,8 @@ public class BambuAdapter(
         notify?.let { n -> launch { n.use { listen(it) } } }
     }
 
-    override val manualAdd: dev.patchbay.core.adapter.ManualAdd =
-        dev.patchbay.core.adapter.ManualAdd(ID, "Bambu printer", "Serial number (printer screen → Settings → Device)")
+    override val manualAdd: ManualAdd =
+        ManualAdd(ID, "Bambu printer", "Serial number (printer screen → Settings → Device)")
 
     /** For when SSDP is blocked (VLANs, client isolation). The serial must be well-formed; the address must be on the LAN. */
     override fun manualDevice(address: String, key: String, choice: String?): PatchbayResult<DiscoveredDevice> {
@@ -218,7 +225,7 @@ public class BambuAdapter(
             tls.close()
             return PatchbayResult.Err(PatchbayError.Cancelled("pairing cancelled"))
         }
-        return kotlinx.coroutines.withContext(Dispatchers.IO) {
+        return withContext(Dispatchers.IO) {
             when (val m = MqttClient.connect(tls.socket, clientId(), BambuReport.USERNAME, code)) {
                 is PatchbayResult.Ok -> { m.value.close(); PatchbayResult.Ok(Pairing(id, code.encodeToByteArray(), tls.spkiSha256)) }
                 is PatchbayResult.Err -> { tls.close(); m }

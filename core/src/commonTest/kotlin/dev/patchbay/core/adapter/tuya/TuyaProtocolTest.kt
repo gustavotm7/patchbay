@@ -6,7 +6,6 @@ import dev.patchbay.core.model.Kelvin
 import dev.patchbay.core.model.Percent
 import dev.patchbay.core.model.Rgb
 import dev.patchbay.core.result.PatchbayResult
-import kotlinx.serialization.json.JsonPrimitive
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -14,6 +13,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.JsonPrimitive
 
 class TuyaProtocolTest {
 
@@ -148,11 +148,11 @@ class TuyaProtocolTest {
         val long = "A".repeat(TuyaProtocol.MAX_DP_STRING + 1)
         val ok = "B".repeat(TuyaProtocol.MAX_DP_STRING)
         val json = """{"dps":{"1":true,"2":"$long","3":"$ok","4":{"nested":1},"12345":1,"x":2,"5":42}}"""
-        val dps = (TuyaProtocol.parseDps(json.encodeToByteArray()) as dev.patchbay.core.result.PatchbayResult.Ok).value
+        val dps = (TuyaProtocol.parseDps(json.encodeToByteArray()) as PatchbayResult.Ok).value
         assertEquals(setOf("1", "3", "5"), dps.keys)
         // Still bounded: too many data points and oversize payloads are refused outright.
         val many = (1..65).joinToString(",") { "\"$it\":1" }
-        assertTrue(TuyaProtocol.parseDps("""{"dps":{$many}}""".encodeToByteArray()) is dev.patchbay.core.result.PatchbayResult.Err)
-        assertTrue(TuyaProtocol.parseDps(ByteArray(TuyaProtocol.MAX_PAYLOAD + 1) { 'a'.code.toByte() }) is dev.patchbay.core.result.PatchbayResult.Err)
+        assertTrue(TuyaProtocol.parseDps("""{"dps":{$many}}""".encodeToByteArray()) is PatchbayResult.Err)
+        assertTrue(TuyaProtocol.parseDps(ByteArray(TuyaProtocol.MAX_PAYLOAD + 1) { 'a'.code.toByte() }) is PatchbayResult.Err)
     }
 }

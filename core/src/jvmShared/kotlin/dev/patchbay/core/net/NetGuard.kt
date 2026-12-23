@@ -1,13 +1,8 @@
 package dev.patchbay.core.net
 
+import dev.patchbay.core.net.tls.PinnedTls
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.net.DatagramPacket
 import java.net.DatagramSocket
@@ -18,8 +13,14 @@ import java.net.NetworkInterface
 import java.net.Proxy
 import java.net.Socket
 import java.net.SocketTimeoutException
+import javax.net.ssl.KeyManager
 import javax.net.ssl.SSLSocket
-import dev.patchbay.core.net.tls.PinnedTls
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.withContext
 
 /**
  * An address NetGuard has approved. The constructor is internal: the only way to get one is
@@ -96,7 +97,7 @@ public class NetGuard {
         deviceName: String,
         timeoutMs: Int = 5_000,
         /** Our own client certificate, for devices that identify the client by one (Android TV Remote). */
-        clientKeys: Array<javax.net.ssl.KeyManager>? = null,
+        clientKeys: Array<KeyManager>? = null,
     ): PatchbayResult<TlsConnection> {
         val tcp = when (val r = connectTcp(to, port, timeoutMs)) {
             is PatchbayResult.Ok -> r.value
@@ -172,7 +173,7 @@ public class NetGuard {
             .mapNotNull { it.broadcast?.hostAddress }
             .distinct()
             .filter { address(it) is PatchbayResult.Ok }
-    } catch (e: java.io.IOException) {
+    } catch (e: IOException) {
         emptyList()
     }
 
