@@ -80,7 +80,11 @@ if [ -n "$at" ]; then
     if [ "$asked" = 1 ]; then pass "API $sdk: tapping it asks for the local network permission; answered no"; else fail "API $sdk: tapping it did not ask for the local network permission"; fi
   elif [ "$asked" = 1 ]; then fail "API ${sdk:-?}: Android asked for a permission this version doesn't have"; fi
 fi
-sleep 10
+# 5. The widget is on offer, and the Quick Settings tile can be added and tapped without bringing the app down (nothing is set up yet, so it says so).
+if sh_ dumpsys appwidget | grep -q "$PKG/.*ShortcutWidget"; then pass "the home screen widget is offered"; else fail "Android doesn't list the home screen widget"; fi
+TILE="$PKG/dev.patchbay.android.ShortcutTile"
+sh_ cmd statusbar add-tile "$TILE" > /dev/null; sleep 2; sh_ cmd statusbar click-tile "$TILE" > /dev/null; sleep 2; sh_ cmd statusbar collapse > /dev/null
+sleep 8
 pid_after="$(sh_ pidof "$PKG")"
 if [ -n "$pid" ] && [ "$pid" = "$pid_after" ]; then pass "still running afterwards (same process)"
 else fail "the process did not stay up (before: '${pid:-none}', after: '${pid_after:-none}')"; fi
@@ -88,7 +92,7 @@ front_ > "$OUT/front.txt"
 if grep -q " $PKG/" "$OUT/front.txt"; then pass "Patchbay is the app in front"
 else fail "Patchbay is not in front: $(sed 's/^ *//' "$OUT/front.txt")"; fi
 
-# 5. Nothing crashed or stopped responding, and the log has no errors.
+# 6. Nothing crashed or stopped responding, and the log has no errors.
 "$ADB" logcat -d -b crash > "$OUT/logcat-crash.txt" 2>/dev/null
 "$ADB" logcat -d -b main -b system > "$OUT/logcat.txt" 2>/dev/null
 # Only reports that name Patchbay's process count: other apps on the emulator may crash on their own.
@@ -107,7 +111,7 @@ if [ "$RELEASE" != 1 ]; then
   grep -E "^[0-9TZ:.+-]+ +WARN " "$OUT/session.log" 2>/dev/null | head -10 | sed 's/^/NOTE (warning): /'
 fi
 
-# 6. Remove it again.
+# 7. Remove it again.
 "$ADB" uninstall "$PKG" > /dev/null 2>&1
 
 if [ "$failures" -gt 0 ]; then echo "android smoke test: $failures check(s) failed"; exit 1; fi
