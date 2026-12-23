@@ -2,15 +2,11 @@ package dev.patchbay.ui.screens
 
 import androidx.compose.ui.graphics.Color
 import dev.patchbay.core.model.CapabilityState
-import dev.patchbay.core.model.ControlPath
 import dev.patchbay.core.model.Device
 import dev.patchbay.core.model.DeviceKind
 import dev.patchbay.core.model.DeviceSnapshot
-import dev.patchbay.core.model.Home
 import dev.patchbay.core.model.PlaybackStatus
 import dev.patchbay.core.model.PrintStage
-import dev.patchbay.core.model.Room
-import dev.patchbay.ui.designsystem.Fmt
 import dev.patchbay.ui.designsystem.GlyphState
 import dev.patchbay.ui.designsystem.PatchbayColors
 import kotlin.math.ln
@@ -57,34 +53,5 @@ internal object DeviceViews {
         }
         fun ch(v: Double) = v.coerceIn(0.0, 255.0).toFloat() / 255f
         return Color(ch(r), ch(g), ch(b))
-    }
-
-    data class Exposure(val local: Int, val afterSetup: Int, val cloudOnly: Int, val unknown: Int)
-
-    fun exposure(home: Home): Exposure = Exposure(
-        local = home.devices.count { it.controlPath == ControlPath.LOCAL },
-        afterSetup = home.devices.count { it.controlPath == ControlPath.LOCAL_AFTER_SETUP },
-        cloudOnly = home.devices.count { it.controlPath == ControlPath.CLOUD_ONLY },
-        unknown = home.devices.count { it.controlPath == ControlPath.UNKNOWN },
-    )
-
-    /** The one value worth showing on the plan for a room, if any (temperature first, then print progress). */
-    fun roomHeadline(home: Home, room: Room): String? {
-        val devices = home.devicesIn(room.id)
-        devices.firstNotNullOfOrNull { home.snapshot(it.id)?.state<CapabilityState.PrintJobState>() }
-            ?.takeIf { it.stage == PrintStage.PRINTING }
-            ?.let { return "${Fmt.percent(it.progress.value)} %" }
-        devices.firstNotNullOfOrNull { home.snapshot(it.id)?.state<CapabilityState.TemperatureReading>() }
-            ?.let { return "${Fmt.celsius(it.temperature.value)} °C" }
-        return null
-    }
-
-    fun activeOutputs(home: Home, room: Room): Int = home.devicesIn(room.id).count { glyphState(it, home.snapshot(it.id)) == GlyphState.ON }
-
-    fun controlPathLabel(p: ControlPath): String = when (p) {
-        ControlPath.LOCAL -> "Local"
-        ControlPath.LOCAL_AFTER_SETUP -> "Local (after setup)"
-        ControlPath.CLOUD_ONLY -> "Cloud-only · untouched"
-        ControlPath.UNKNOWN -> "Not identified"
     }
 }

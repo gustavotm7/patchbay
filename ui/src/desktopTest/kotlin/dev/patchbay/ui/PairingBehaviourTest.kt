@@ -15,7 +15,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runComposeUiTest
 import dev.patchbay.ui.screens.PairingDialogState
-import dev.patchbay.ui.screens.PairingPanel
+import dev.patchbay.ui.screens.PairingSheet
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -46,7 +46,7 @@ class PairingBehaviourTest {
         try {
             val answer = scope.async { state.confirmFingerprint("LG TV", "AB CD 12 34") }
             waitFor("the fingerprint step") { state.step != null }
-            show { PairingPanel(state) }
+            show { PairingSheet(state) }
 
             onNodeWithText("Is this your LG TV?").assertExists()
             onNodeWithText("AB CD 12 34").assertExists()
@@ -63,7 +63,7 @@ class PairingBehaviourTest {
         try {
             val answer = scope.async { state.confirmFingerprint("LG TV", "AB CD 12 34") }
             waitFor("the fingerprint step") { state.step != null }
-            show { PairingPanel(state) }
+            show { PairingSheet(state) }
 
             onNodeWithText("Cancel").performClick()
             waitForIdle()
@@ -80,7 +80,7 @@ class PairingBehaviourTest {
         try {
             val answer = scope.async { state.askForCode("Access code (printer screen)", 8..8) }
             waitFor("the code step") { state.step != null }
-            show { PairingPanel(state) }
+            show { PairingSheet(state) }
 
             onNodeWithText("Access code (printer screen)").assertExists()
             onNodeWithText("OK").assertIsNotEnabled()
@@ -108,7 +108,7 @@ class PairingBehaviourTest {
         try {
             val answer = scope.async { state.askForCode("Local key", 16..16) }
             waitFor("the code step") { state.step != null }
-            show { PairingPanel(state) }
+            show { PairingSheet(state) }
 
             onNodeWithText("Cancel").performClick()
             waitForIdle()
@@ -122,7 +122,7 @@ class PairingBehaviourTest {
     fun aFailureIsShownAndClosesWithOneTap(): Unit = runComposeUiTest {
         val state = PairingDialogState()
         state.done("That code isn't right. Check the code on the TV and try again.")
-        show { PairingPanel(state) }
+        show { PairingSheet(state) }
 
         onNodeWithText("That code isn't right. Check the code on the TV and try again.").assertExists()
         onNodeWithText("Close").performClick()

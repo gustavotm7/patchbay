@@ -2,6 +2,7 @@
 
 package dev.patchbay.ui
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
@@ -13,10 +14,16 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runComposeUiTest
 import dev.patchbay.core.lock.AppLock
+import dev.patchbay.core.lock.LockAfter
+import dev.patchbay.simulators.DemoHome
 import dev.patchbay.ui.designsystem.PText
 import dev.patchbay.ui.designsystem.Patchbay
+import dev.patchbay.ui.screens.AppSettings
+import dev.patchbay.ui.screens.Appearance
 import dev.patchbay.ui.screens.LockController
 import dev.patchbay.ui.screens.LockGate
+import dev.patchbay.ui.screens.SensitiveGate
+import dev.patchbay.ui.screens.SettingsScreen
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -31,6 +38,9 @@ class LockBehaviourTest {
         override val usesSystemAuth: Boolean = false
         override var pinIsSet: Boolean = pinSet
         val pinsSet = mutableListOf<String>()
+        val choiceFlow = MutableStateFlow(LockAfter.ONE_MINUTE)
+        override val choice: StateFlow<LockAfter> = choiceFlow
+        override fun choose(choice: LockAfter) { choiceFlow.value = choice }
         @Volatile var wait: Long? = null
 
         override fun setPin(pin: String) { pinsSet += pin; pinIsSet = true; flow.value = AppLock.State.UNLOCKED }
@@ -151,5 +161,42 @@ class LockBehaviourTest {
         onNodeWithText("Create a PIN (4–12 digits)").assertExists()
         assertTrue(lock.pinsSet.isEmpty())
         onNodeWithText("Secret content").assertDoesNotExist()
+    }
+
+    @Test
+    fun withTheLightestChoiceTheHomeOpensButSettingsAndCamerasStillAsk(): Unit = runComposeUiTest {
+        val lock = FakeLock(pinSet = true).also { it.choiceFlow.value = LockAfter.SENSITIVE_ONLY }
+        show { LockGate(lock) { Column { PText("Lights", Patchbay.type.title); SensitiveGate { PText("Camera login", Patchbay.type.title) } } } }
+        onNodeWithText("Lights").assertExists()
+        onNodeWithText("Camera login").assertDoesNotExist()
+        onNodeWithText("Enter your PIN").assertExists()
+
+        type("2468"); onNodeWithText("OK").performClick()
+        waitForIdle()
+        onNodeWithText("Camera login").assertExists()
+    }
+
+    @Test
+    fun theLightestChoiceStillNeedsAPinToExistFirst(): Unit = runComposeUiTest {
+        val lock = FakeLock(pinSet = false).also { it.choiceFlow.value = LockAfter.SENSITIVE_ONLY }
+        gate(lock)
+        onNodeWithText("Secret content").assertDoesNotExist()
+        onNodeWithText("Create a PIN (4–12 digits)").assertExists()
+    }
+
+    @Test
+    fun theChoiceIsMadeInSettingsBehindTheLock(): Unit = runComposeUiTest {
+        val home = DemoHome.home()
+        val lock = FakeLock(pinSet = true)
+        val settings = AppSettings(Appearance.SYSTEM, {}, {}, "k", "here", portable = false, version = "0.1.0")
+        show { LockGate(lock) { SettingsScreen(settings, FakeLiveHome(home)) } }
+        onNodeWithText("App lock").assertDoesNotExist()
+        type("2468"); onNodeWithText("OK").performClick()
+        waitForIdle()
+        onNodeWithText("App lock").performClick()
+        waitForIdle()
+        onNodeWithText("After 1 hour").performClick()
+        waitForIdle()
+        assertEquals(LockAfter.ONE_HOUR, lock.choiceFlow.value)
     }
 }

@@ -8,7 +8,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -25,7 +30,8 @@ import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.simulators.DemoHome
-import dev.patchbay.ui.screens.AutomationsPanel
+import dev.patchbay.ui.designsystem.FormFactor
+import dev.patchbay.ui.screens.AutomationsScreen
 import dev.patchbay.ui.screens.whenText
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -35,146 +41,140 @@ import kotlin.test.assertTrue
 class AutomationsBehaviourTest {
     private val home = DemoHome.home()
 
-    // The form is taller than the test window, so it sits in a scroll container and every tap scrolls to its target first (a click outside the window goes nowhere).
-    private fun ComposeUiTest.showPanel(fake: FakeLiveHome) = show { Column(Modifier.verticalScroll(rememberScrollState())) { AutomationsPanel(fake) } }
-    private fun ComposeUiTest.tap(text: String) { onNodeWithText(text).performScrollTo().performClick() }
-    private fun ComposeUiTest.typeName(name: String) { onNode(hasSetTextAction()).performScrollTo().performTextInput(name) }
+    // Pages are taller than the test window, so they sit in a scroll container and every tap scrolls to its target first.
+    private fun ComposeUiTest.showPage(fake: FakeLiveHome) = show(FormFactor.PHONE) { Column(Modifier.verticalScroll(rememberScrollState())) { AutomationsScreen(fake) } }
+    private fun ComposeUiTest.tap(text: String) { onNodeWithText(text).performScrollTo().performClick(); waitForIdle() }
 
-    @Test
-    fun aDeviceAutomationIsSavedWithTheDeviceAndEventThatWerePicked(): Unit = runComposeUiTest {
-        val fake = FakeLiveHome(home)
-        showPanel(fake)
-
-        tap("New")
-        tap("Device") // the time box goes away, leaving the name as the one text field
-        typeName("Lamp off")
-        tap("Good night")
-        tap("Floor lamp")
-        tap("Turns off")
-        tap("Save")
-
-        waitUntil(timeoutMillis = 5_000L) { fake.deviceAutomationRequests.isNotEmpty() }
-        assertEquals(
-            listOf(FakeLiveHome.DeviceAutomationRequest("Lamp off", "2", DemoHome.Ids.FLOOR_LAMP, DeviceEvent.TURNED_OFF)),
-            fake.deviceAutomationRequests.toList(),
-        )
+    /** The device path through the first two steps: when [device] does [event], run [scene]. */
+    private fun ComposeUiTest.deviceSteps(device: String, event: String?, scene: String) {
+        tap("New"); tap("When a device does something"); tap(device)
+        if (event != null) tap(event)
+        tap("Next"); tap(scene); tap("Next")
     }
 
     @Test
-    fun savingWithoutPickingADeviceAsksForOneAndSavesNothing(): Unit = runComposeUiTest {
+    fun aDeviceAutomationIsSavedWithWhatWasPickedAndANameMadeFromIt(): Unit = runComposeUiTest {
         val fake = FakeLiveHome(home)
-        showPanel(fake)
-
-        tap("New")
-        tap("Device")
-        typeName("Nothing")
+        showPage(fake)
+        deviceSteps("Floor lamp", "Turns off", "Good night")
         tap("Save")
+        waitUntil(timeoutMillis = 5_000L) { fake.deviceAutomationRequests.isNotEmpty() }
+        assertEquals(listOf(FakeLiveHome.DeviceAutomationRequest("Good night", "2", DemoHome.Ids.FLOOR_LAMP, DeviceEvent.TURNED_OFF)), fake.deviceAutomationRequests.toList())
+        onNodeWithText("New automation").assertDoesNotExist()
+    }
 
-        onNodeWithText("Pick a device and what it does").assertExists()
-        assertTrue(fake.deviceAutomationRequests.isEmpty())
+    @Test
+    fun eachStepWaitsForItsAnswerAndBackGoesOneStepBack(): Unit = runComposeUiTest {
+        val fake = FakeLiveHome(home)
+        showPage(fake)
+        tap("New")
+        onNodeWithText("Step 1 of 3").assertExists()
+        tap("When a device does something")
+        onNodeWithText("Next").assertIsNotEnabled()
+        tap("Floor lamp")
+        onNodeWithText("Next").assertIsEnabled()
+        tap("Next")
+        onNodeWithText("Step 2 of 3").assertExists()
+        onNodeWithText("Next").assertIsNotEnabled()
+        tap("Back")
+        onNodeWithText("Step 1 of 3").assertExists()
+        tap("Cancel")
+        onNodeWithText("Step 1 of 3").assertDoesNotExist()
+        assertTrue(fake.deviceAutomationRequests.isEmpty() && fake.timeAutomationRequests.isEmpty())
     }
 
     @Test
     fun aRefusalFromTheHomeIsShownAndTheFormStaysOpen(): Unit = runComposeUiTest {
         val fake = FakeLiveHome(home).also { it.deviceAutomationResult = PatchbayResult.Err(PatchbayError.InvalidArgument("Floor lamp can't tell Patchbay when it turns off")) }
-        showPanel(fake)
-
-        tap("New")
-        tap("Device")
-        typeName("Refused")
-        tap("Floor lamp")
+        showPage(fake)
+        deviceSteps("Floor lamp", null, "Good night")
         tap("Save")
-
         waitUntil(timeoutMillis = 5_000L) { fake.deviceAutomationRequests.isNotEmpty() }
         onNodeWithText("Floor lamp can't tell Patchbay when it turns off").assertExists()
         onNodeWithText("Save").assertExists()
     }
 
     @Test
+    fun limitsAreSentWithTheAutomation(): Unit = runComposeUiTest {
+        val fake = FakeLiveHome(home)
+        showPage(fake)
+        deviceSteps("Floor lamp", "Turns on", "Good night")
+        tap("After dark"); tap("Only at home"); tap("Save")
+        waitUntil(timeoutMillis = 5_000L) { fake.deviceAutomationRequests.isNotEmpty() }
+        assertEquals(AutomationCondition(TimeWindow.AFTER_DARK, whileAway = false), fake.deviceAutomationRequests.single().condition)
+    }
+
+    @Test
+    fun aWindowIsPickedWithoutTypingSunTimes(): Unit = runComposeUiTest {
+        val fake = FakeLiveHome(home)
+        showPage(fake)
+        deviceSteps("Floor lamp", "Turns on", "Good night")
+        tap("Between two times")
+        onAllNodes(hasText("Sunset"))[0].performScrollTo().performClick(); waitForIdle()
+        repeat(2) { tap("15 min later") }
+        onNodeWithText("30 min after sunset").assertExists()
+        val until = onNode(hasSetTextAction() and hasContentDescription("Until (24 hour)"))
+        until.performScrollTo().performTextClearance(); until.performTextInput("233")
+        tap("Save")
+        onNodeWithText("Finish both times, for example 18:00 and 23:00").assertExists()
+        until.performTextInput("0")
+        tap("Save")
+        waitUntil(timeoutMillis = 5_000L) { fake.deviceAutomationRequests.isNotEmpty() }
+        assertEquals(AutomationCondition(TimeWindow(DayPoint.Sun(sunset = true, offsetMinutes = 30), DayPoint.Clock(23, 30))), fake.deviceAutomationRequests.single().condition)
+    }
+
+    @Test
+    fun aSunsetAutomationAsksForATownOnlyWhenNoneIsSet(): Unit = runComposeUiTest {
+        val fake = FakeLiveHome(home).also { it.location.value = null }
+        showPage(fake)
+        tap("New"); tap("At sunset")
+        onNodeWithText("Next").assertIsNotEnabled()
+        onNode(hasSetTextAction() and hasContentDescription("Your town, or the nearest one")).performScrollTo().performTextInput("zurich")
+        waitForIdle()
+        tap("Zürich, Switzerland")
+        assertEquals("Zürich, Switzerland", fake.location.value?.label)
+        repeat(3) { tap("15 min earlier") }
+        onNodeWithText("Next").assertIsEnabled()
+        tap("Next"); tap("Movie night"); tap("Next"); tap("Save")
+        waitUntil(timeoutMillis = 5_000L) { fake.timeAutomationRequests.isNotEmpty() }
+        fake.timeAutomationRequests.single().let { assertEquals("sunset" to -45, it.sun to it.offset) }
+    }
+
+    @Test
+    fun changingAnAutomationStartsFromWhatItIsAndSavesOverIt(): Unit = runComposeUiTest {
+        val fake = FakeLiveHome(home)
+        showPage(fake)
+        tap("Bedtime")
+        onNodeWithText("Edit automation").assertExists()
+        onNodeWithText("23:00").assertExists()
+        onNodeWithText("Weekdays").assertExists()
+        onNodeWithContentDescription("Friday").performScrollTo().performClick()
+        tap("Next"); tap("Next"); tap("Only away"); tap("Save")
+        waitUntil(timeoutMillis = 5_000L) { fake.timeAutomationRequests.isNotEmpty() }
+        assertEquals(FakeLiveHome.TimeAutomationRequest("Bedtime", "2", 23, 0, setOf(1, 2, 3, 4), null, 0, AutomationCondition(whileAway = true), "a2"), fake.timeAutomationRequests.single())
+    }
+
+    @Test
+    fun changingASceneKeepsWhatItSavedUnlessAskedToTakeItAfresh(): Unit = runComposeUiTest {
+        val fake = FakeLiveHome(home)
+        showPage(fake)
+        onNodeWithText("2 devices").performScrollTo().performClick(); waitForIdle()
+        onNodeWithText("Edit scene").assertExists()
+        tap("Bedside")
+        tap("Save scene")
+        waitUntil(timeoutMillis = 5_000L) { fake.sceneRequests.isNotEmpty() }
+        assertEquals(FakeLiveHome.SceneRequest("Movie night", setOf(DemoHome.Ids.FLOOR_LAMP, DemoHome.Ids.SHELF_STRIP, DemoHome.Ids.BEDSIDE), "1", recapture = false), fake.sceneRequests.single())
+    }
+
+    @Test
     fun aDeviceAutomationRowSaysWhenItRunsAndAForgottenDeviceIsNamedAsRemoved(): Unit = runComposeUiTest {
         val fake = FakeLiveHome(home)
-        showPanel(fake)
+        showPage(fake)
         onNodeWithText("When Floor lamp turns on · Good night").assertExists()
 
         val orphan = Automation("x", "Orphan", "1", "Movie night", 0, 0, (1..7).toSet(), true, trigger = DeviceTrigger(DeviceId("gone"), null, DeviceEvent.PRINT_FINISHED))
         assertEquals("When a removed device print finishes", whenText(orphan))
         assertEquals("07:30 · Weekdays", whenText(Automation("t", "Morning", "1", "Movie night", 7, 30, setOf(1, 2, 3, 4, 5), true)))
-    }
-
-    @Test
-    fun aWindowAndAPresenceChoiceAreSentWithADeviceAutomation(): Unit = runComposeUiTest {
-        val fake = FakeLiveHome(home)
-        showPanel(fake)
-
-        tap("New")
-        tap("Device")
-        typeName("Dark lamp")
-        tap("Good night")
-        tap("Floor lamp")
-        tap("After dark")
-        tap("Only at home")
-        tap("Save")
-
-        waitUntil(timeoutMillis = 5_000L) { fake.deviceAutomationRequests.isNotEmpty() }
-        assertEquals(
-            listOf(FakeLiveHome.DeviceAutomationRequest("Dark lamp", "2", DemoHome.Ids.FLOOR_LAMP, DeviceEvent.TURNED_ON, AutomationCondition(TimeWindow.AFTER_DARK, whileAway = false))),
-            fake.deviceAutomationRequests.toList(),
-        )
-    }
-
-    @Test
-    fun aWindowBetweenTwoTimesTakesClockTimesAndSunTimes(): Unit = runComposeUiTest {
-        val fake = FakeLiveHome(home)
-        showPanel(fake)
-
-        tap("New")
-        tap("Device")
-        typeName("Night lamp")
-        tap("Good night")
-        tap("Floor lamp")
-        tap("Between")
-        val fields = onAllNodes(hasSetTextAction()) // the name, then the start and the end of the window
-        fields[1].performScrollTo().performTextClearance(); fields[1].performTextInput("sunset+30")
-        fields[2].performScrollTo().performTextClearance(); fields[2].performTextInput("23:30")
-        tap("Save")
-
-        waitUntil(timeoutMillis = 5_000L) { fake.deviceAutomationRequests.isNotEmpty() }
-        assertEquals(
-            AutomationCondition(TimeWindow(DayPoint.Sun(sunset = true, offsetMinutes = 30), DayPoint.Clock(23, 30))),
-            fake.deviceAutomationRequests.single().condition,
-        )
-    }
-
-    @Test
-    fun aWindowThatCannotBeReadIsExplainedAndNothingIsSaved(): Unit = runComposeUiTest {
-        val fake = FakeLiveHome(home)
-        showPanel(fake)
-
-        tap("New")
-        tap("Device")
-        typeName("Broken window")
-        tap("Floor lamp")
-        tap("Between")
-        val fields = onAllNodes(hasSetTextAction())
-        fields[1].performScrollTo().performTextClearance(); fields[1].performTextInput("whenever")
-        tap("Save")
-
-        onNodeWithText("Enter the start and end as HH:MM, sunrise or sunset, for example 18:00 or sunset+30").assertExists()
-        assertTrue(fake.deviceAutomationRequests.isEmpty())
-    }
-
-    @Test
-    fun aClockAutomationCanBeRestrictedToAwayToo(): Unit = runComposeUiTest {
-        val fake = FakeLiveHome(home)
-        showPanel(fake)
-
-        tap("New")
-        onAllNodes(hasSetTextAction())[0].performScrollTo().performTextInput("Away lights") // the name, then the time
-        tap("Only away")
-        tap("Save")
-
-        waitUntil(timeoutMillis = 5_000L) { fake.timeAutomationRequests.isNotEmpty() }
-        assertEquals("Away lights" to AutomationCondition(whileAway = true), fake.timeAutomationRequests.single())
     }
 
     @Test

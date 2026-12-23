@@ -14,13 +14,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -47,13 +48,14 @@ import dev.patchbay.core.home.LiveDevice
 import dev.patchbay.core.home.LiveHome
 import dev.patchbay.core.home.Names
 import dev.patchbay.core.home.ScanState
+import dev.patchbay.core.model.Capability
 import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.model.DeviceKind
+import dev.patchbay.core.model.Percent
 import dev.patchbay.core.model.PrintStage
 import dev.patchbay.core.model.Reachability
-import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.result.errorOrNull
 import dev.patchbay.ui.designsystem.ButtonKind
 import dev.patchbay.ui.designsystem.ChoiceGrid
@@ -71,6 +73,7 @@ import dev.patchbay.ui.designsystem.Space
 import dev.patchbay.ui.designsystem.Tone
 import dev.patchbay.ui.designsystem.ToneMarker
 import dev.patchbay.ui.designsystem.VSpace
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -157,24 +160,26 @@ internal fun homeSummary(devices: List<LiveDevice>): String {
     return parts.joinToString(" · ")
 }
 
-/** The home: a large title, a Scan button, and one tile per device found on this network. [pairing] is shown by the screen around this list. */
+/** The home: a large title, a Scan button, and one tile per device found on this network. The sheets of [setup] are shown by the screen around this list. */
 @Composable
 fun LiveDeviceList(
     live: LiveHome,
     selected: DeviceId?,
     onSelect: (DeviceId) -> Unit,
     modifier: Modifier = Modifier,
-    pairing: Pairing = rememberPairing(live),
+    setup: Setup = rememberSetup(live),
     onOpenDemo: (() -> Unit)? = null,
 ) {
     val c = Patchbay.colors
-    val devices by live.devices.collectAsState()
+    val all by live.devices.collectAsState()
+    val leaving by live.leaving.collectAsState()
+    val devices = all.filterNot { it.device.id in leaving }
     val scan by live.scanState.collectAsState()
     val problem by live.problem.collectAsState()
     val rooms by live.rooms.collectAsState()
-    val scope = rememberCoroutineScope()
+    val notices = LocalNotices.current
     val lan = LocalLanAccess.current
-    val find: () -> Unit = { lan.request { scope.launch { live.scan() } } }
+    val find: () -> Unit = { lan.request { setup.find() } }
 
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -211,6 +216,7 @@ fun LiveDeviceList(
         if (devices.isEmpty()) {
             FirstRunPanel(scan, find, onOpenDemo)
         } else {
+            FreshDevices(devices, setup)
             NeedsAttention(devices, onSelect)
             SceneStrip(live)
             val favs by live.favourites.collectAsState()
@@ -220,11 +226,8 @@ fun LiveDeviceList(
                 add((if (rooms.isEmpty() && favs.isEmpty()) null else "Other devices") to devices.filter { it.device.roomId == null })
             }.filter { it.second.isNotEmpty() }
             for ((title, inSection) in sections) {
-                if (title != null) {
-                    PText(title, Patchbay.type.title, modifier = Modifier.semantics { heading() })
-                    VSpace(Space.s)
-                }
-                TileGrid(inSection) { d, m -> LiveTile(live, d, d.device.id == selected, onSelect, pairing, m) }
+                if (title != null) SectionHeader(title, inSection.count(::isLit).takeIf { title in rooms } ?: 0) { notices.allOff(live, title) }
+                TileGrid(inSection) { d, m -> LiveTile(live, d, d.device.id == selected, onSelect, setup, m) }
                 VSpace(Space.l)
             }
         }
@@ -233,61 +236,98 @@ fun LiveDeviceList(
     }
 }
 
-/**
- * Scenes as one row of pills under the header: one tap runs a scene, so the home screen leads with devices instead of setup panels.
- * Making, deleting and scheduling scenes lives on the Automations screen.
- */
+/** A light or plug that is on right now. */
+private fun isLit(d: LiveDevice): Boolean =
+    (d.device.kind == DeviceKind.LIGHT || d.device.kind == DeviceKind.PLUG) && d.snapshot?.reachability == Reachability.ONLINE && d.snapshot?.state<CapabilityState.PowerState>()?.on == true
+
+/** A room's name, with a way to switch it off while something in it is on. */
 @Composable
-internal fun SceneStrip(live: LiveHome) {
+private fun SectionHeader(title: String, lit: Int, onOff: () -> Unit) {
     val c = Patchbay.colors
-    val scenes by live.scenes.collectAsState()
-    val scope = rememberCoroutineScope()
-    var message by remember { mutableStateOf<String?>(null) }
-    if (scenes.isEmpty()) return
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
-        scenes.forEach { sc -> PButton(sc.name, { scope.launch { message = live.runScene(sc.id).sentence { "${sc.name}: done" } } }) }
-        PButton("All off", { scope.launch { message = live.allOffSentence() } })
+    Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = Space.touchTarget), verticalAlignment = Alignment.CenterVertically) {
+        PText(title, Patchbay.type.title, modifier = Modifier.weight(1f).semantics { heading() })
+        if (lit > 0) Box(
+            Modifier.clip(Shapes.pill).clickable(role = Role.Button, onClickLabel = "Switch off everything in $title", onClick = onOff)
+                .defaultMinSize(minHeight = Space.touchTarget).padding(horizontal = Space.m),
+            contentAlignment = Alignment.Center,
+        ) { PText("$lit on · Turn off", Patchbay.type.bodyStrong, c.textSecondary) }
     }
-    LaunchedEffect(message) { if (message != null) { delay(6_000); message = null } }
-    message?.let {
-        VSpace(Space.xs)
-        PText(it, Patchbay.type.caption, c.textSecondary)
+}
+
+/** What the last search added, with the offer to name and place it. */
+@Composable
+private fun FreshDevices(devices: List<LiveDevice>, setup: Setup) {
+    val fresh = devices.filter { it.device.id in setup.fresh }
+    if (fresh.isEmpty()) return
+    Panel(Modifier.fillMaxWidth()) {
+        PText(if (fresh.size == 1) "Found ${fresh.single().device.name}" else "Found ${fresh.size} new devices", Patchbay.type.bodyStrong)
+        PText("Give them names and rooms, so they're easy to find.", Patchbay.type.caption, Patchbay.colors.textSecondary)
+        VSpace(Space.m)
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            PButton("Not now", { setup.fresh = emptyList() }, Modifier.weight(1f))
+            PButton("Set up", { setup.placing = fresh.map { it.device.id }; setup.fresh = emptyList() }, Modifier.weight(1f), ButtonKind.PRIMARY)
+        }
     }
     VSpace(Space.l)
 }
 
 /**
- * A device tile with optimistic switching: a tap flips a light or plug on screen at once (with a light haptic tick) and the
- * device's own report confirms it a moment later. If the command fails, or nothing confirms within three seconds, it flips back.
+ * Scenes as one row of pills under the header: one tap runs a scene, so the home screen leads with devices instead of setup panels.
+ * Making and changing scenes lives on the Automations screen.
  */
 @Composable
-internal fun LiveTile(live: LiveHome, d: LiveDevice, selected: Boolean, onSelect: (DeviceId) -> Unit, pairing: Pairing, modifier: Modifier) {
-    val scope = rememberCoroutineScope()
+internal fun SceneStrip(live: LiveHome) {
+    val scenes by live.scenes.collectAsState()
+    val notices = LocalNotices.current
+    if (scenes.isEmpty()) return
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
+        scenes.forEach { sc -> PButton(sc.name, { notices.runScene(live, sc) }) }
+        PButton("All off", { notices.allOff(live) })
+    }
+    VSpace(Space.l)
+}
+
+/**
+ * A device tile with optimistic switching: a tap flips a light or plug on screen at once (with a light haptic tick) and the device's own report
+ * confirms it a moment later. If the command fails, or nothing confirms within three seconds, it flips back. A lit light dims by dragging.
+ */
+@Composable
+internal fun LiveTile(live: LiveHome, d: LiveDevice, selected: Boolean, onSelect: (DeviceId) -> Unit, setup: Setup, modifier: Modifier) {
+    val notices = LocalNotices.current
     val haptic = LocalHapticFeedback.current
     val toggles = tileToggles(d)
     val actualOn = d.snapshot?.state<CapabilityState.PowerState>()?.on == true
+    val actualLevel = d.snapshot?.state<CapabilityState.BrightnessState>()?.level?.value?.roundToInt()?.coerceIn(1, 100)
     var pending by remember(d.device.id) { mutableStateOf<Boolean?>(null) }
+    var dimmed by remember(d.device.id) { mutableStateOf<Int?>(null) }
     LaunchedEffect(actualOn) { pending = null }
+    LaunchedEffect(actualLevel) { dimmed = null }
     LaunchedEffect(pending) { if (pending != null) { delay(3_000); pending = null } }
+    LaunchedEffect(dimmed) { if (dimmed != null) { delay(3_000); dimmed = null } }
+    fun switch(target: Boolean) {
+        pending = target
+        notices.scope.launch {
+            live.send(d.device.id, Command.SetPower(target)).errorOrNull()?.let { e ->
+                pending = null
+                notices.show("${d.device.name}: ${e.message}", "Try again") { switch(target) }
+            }
+        }
+    }
+    val canDim = toggles && actualLevel != null && d.device.capability<Capability.Brightness>() != null && (pending ?: actualOn)
     DeviceTile(
         d, selected,
         onPrimary = {
             when {
-                d.needsPairing -> pairing.start(d.device.id)
-                toggles -> {
-                    val target = !(pending ?: actualOn)
-                    pending = target
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    scope.launch {
-                        if (live.send(d.device.id, Command.SetPower(target)) is PatchbayResult.Err) pending = null
-                    }
-                }
+                d.needsPairing -> setup.pair(d.device.id)
+                toggles -> { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); switch(!(pending ?: actualOn)) }
                 else -> onSelect(d.device.id)
             }
         },
         onDetails = if (toggles) ({ onSelect(d.device.id) }) else null,
         modifier = modifier,
         optimisticOn = if (toggles) pending else null,
+        level = if (canDim) dimmed ?: actualLevel else null,
+        onLevel = if (canDim) ({ v, done -> dimmed = v; if (done) notices.send(live, d, Command.SetBrightness(Percent(v.toDouble()))) }) else null,
     )
 }
 
@@ -327,10 +367,11 @@ fun LiveScreenPhone(live: LiveHome, modifier: Modifier = Modifier, onOpenDemo: (
     var open by rememberSaveable { mutableStateOf<String?>(null) }
     val selected = open?.let { DeviceId(it) }
     val listScroll = rememberScrollState()
-    val pairing = rememberPairing(live)
+    val setup = rememberSetup(live)
     val all by live.devices.collectAsState()
     // A removed device has no page to show: go back to the list.
-    LaunchedEffect(all, open) { if (open != null && all.none { it.device.id.value == open }) open = null }
+    val leaving by live.leaving.collectAsState()
+    LaunchedEffect(all, leaving, open) { if (open != null && (all.none { it.device.id.value == open } || leaving.any { it.value == open })) open = null }
     LocalBackHandler.current(open != null) { open = null }
     Box(modifier.fillMaxSize().background(Patchbay.colors.background)) {
         val m = Patchbay.motion
@@ -348,16 +389,17 @@ fun LiveScreenPhone(live: LiveHome, modifier: Modifier = Modifier, onOpenDemo: (
         ) { shown ->
             if (shown == null) {
                 Column(Modifier.fillMaxSize().verticalScroll(listScroll).padding(Space.l)) {
-                    LiveDeviceList(live, null, { open = it.value }, pairing = pairing, onOpenDemo = onOpenDemo)
+                    LiveDeviceList(live, null, { open = it.value }, setup = setup, onOpenDemo = onOpenDemo)
                 }
             } else {
                 Column(Modifier.fillMaxSize()) {
                     BackBar("Home") { open = null }
-                    ScrollPage { LiveDetail(live, shown, pairing = pairing) }
+                    ScrollPage { LiveDetail(live, shown, setup = setup) }
                 }
             }
         }
-        PairingSheet(pairing.dialog)
+        PairingSheet(setup.pairing)
+        SetupSheet(live, setup)
     }
 }
 
@@ -368,19 +410,22 @@ fun LiveScreenDesktop(
     modifier: Modifier = Modifier,
     selected: DeviceId? = null,
     onSelect: (DeviceId?) -> Unit = {},
+    onOpenDemo: (() -> Unit)? = null,
 ) {
-    val pairing = rememberPairing(live)
+    val leaving by live.leaving.collectAsState()
+    val setup = rememberSetup(live)
     Box(modifier.fillMaxSize()) {
         Row(Modifier.fillMaxSize().padding(Space.xl)) {
             Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState())) {
-                LiveDeviceList(live, selected, onSelect, pairing = pairing)
+                LiveDeviceList(live, selected, onSelect, setup = setup, onOpenDemo = onOpenDemo)
             }
             HSpace(Space.xl)
-            Column(Modifier.width(408.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
-                selected?.let { LiveDetail(live, it, pairing = pairing) } ?: PText("Select a device", Patchbay.type.body, Patchbay.colors.textSecondary)
+            Column(Modifier.weight(0.6f).widthIn(max = 460.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
+                selected?.takeIf { id -> leaving.none { it == id } }?.let { LiveDetail(live, it, setup = setup) } ?: PText("Select a device", Patchbay.type.body, Patchbay.colors.textSecondary)
             }
         }
-        PairingSheet(pairing.dialog)
+        PairingSheet(setup.pairing)
+        SetupSheet(live, setup)
     }
 }
 

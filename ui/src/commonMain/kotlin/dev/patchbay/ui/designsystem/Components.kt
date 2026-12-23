@@ -6,7 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -16,13 +16,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,6 +39,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -41,10 +48,12 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.patchbay.core.model.Trend
+import kotlinx.coroutines.delay
 
 /** All text goes through here so colour always comes from a role. */
 @Composable
@@ -246,6 +255,8 @@ fun <T> Segmented(
 ) {
     val c = Patchbay.colors
     val height = if (Patchbay.formFactor == FormFactor.PHONE) Space.touchTarget else 40.dp
+    // With large text the labels no longer fit side by side, so they become a grid of the same choices.
+    if (LocalDensity.current.fontScale >= 1.3f && options.size > 2) return ChoiceGrid(options, selected, label, onSelect, modifier)
     Row(modifier.background(c.raised, Shapes.pill).padding(Space.xs)) {
         options.forEach { opt ->
             val isSel = opt == selected
@@ -255,7 +266,7 @@ fun <T> Segmented(
             Box(
                 Modifier
                     .weight(1f)
-                    .height(height - Space.s)
+                    .heightIn(min = height - Space.s)
                     .clip(Shapes.pill)
                     .background(fill, Shapes.pill)
                     .semantics { this.selected = isSel; stateDescription = if (isSel) "selected" else "" }
@@ -283,6 +294,8 @@ fun PButton(
     enabled: Boolean = true,
     /** Shows a small spinner before the label while something is in progress. */
     busy: Boolean = false,
+    /** Holding the button does it again and again, for stepping a value. */
+    repeats: Boolean = false,
 ) {
     val c = Patchbay.colors
     val fill = animatedColor(
@@ -302,14 +315,26 @@ fun PButton(
     )
     val minH = if (Patchbay.formFactor == FormFactor.PHONE) Space.touchTarget else 40.dp
     val source = remember { MutableInteractionSource() }
+    val action by rememberUpdatedState(onClick)
+    var held by remember { mutableStateOf(false) }
+    if (repeats) {
+        val pressed by source.collectIsPressedAsState()
+        LaunchedEffect(pressed) {
+            if (!pressed) return@LaunchedEffect
+            held = false
+            delay(450)
+            held = true
+            while (true) { action(); delay(180) }
+        }
+    }
     Box(
         modifier
             .pressScale(source)
             .defaultMinSize(minWidth = 88.dp, minHeight = minH)
-            .clip(Shapes.pill)
-            .background(fill, Shapes.pill)
-            .clickable(interactionSource = source, indication = LocalIndication.current, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = Space.xl),
+            .clip(Shapes.button)
+            .background(fill, Shapes.button)
+            .clickable(interactionSource = source, indication = LocalIndication.current, enabled = enabled, role = Role.Button) { if (held) held = false else action() }
+            .padding(horizontal = Space.l, vertical = Space.s),
         contentAlignment = Alignment.Center,
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -317,39 +342,53 @@ fun PButton(
                 BusyArc(fg, Modifier.size(16.dp))
                 Spacer(Modifier.width(Space.s))
             }
-            PText(text, Patchbay.type.bodyStrong, fg)
+            BasicText(text, style = Patchbay.type.bodyStrong.copy(color = fg, textAlign = TextAlign.Center))
         }
     }
 }
 
 /** A labelled switch in the familiar rounded style. The state is in the knob position and the semantics, not colour alone. */
 @Composable
-fun PToggle(label: String, on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
-    val c = Patchbay.colors
+fun PToggle(label: String, on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier, detail: String? = null) {
     val minH = if (Patchbay.formFactor == FormFactor.PHONE) Space.touchTarget else 40.dp
+    Row(
+        modifier.fillMaxWidth().defaultMinSize(minHeight = minH).switchable(on, onChange),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(vertical = Space.xs)) {
+            PText(label, Patchbay.type.body, Patchbay.colors.text)
+            if (detail != null) PText(detail, Patchbay.type.caption, Patchbay.colors.textSecondary)
+        }
+        HSpace(Space.m)
+        SwitchMark(on)
+    }
+}
+
+/** The switch alone, for a row whose text does something else. [label] is what a screen reader says. */
+@Composable
+fun PSwitch(label: String, on: Boolean, onChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier.defaultMinSize(Space.touchTarget, Space.touchTarget).switchable(on, onChange).semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { SwitchMark(on) }
+}
+
+@Composable
+private fun Modifier.switchable(on: Boolean, onChange: (Boolean) -> Unit): Modifier {
     val haptic = LocalHapticFeedback.current
+    return clip(Shapes.control)
+        .clickable(role = Role.Switch) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onChange(!on) }
+        .semantics { stateDescription = if (on) "on" else "off" }
+}
+
+@Composable
+private fun SwitchMark(on: Boolean) {
+    val c = Patchbay.colors
     val track = animatedColor(if (on) c.active else c.raised)
     val thumb = animatedColor(if (on) c.onSignal else c.outline)
     val travel = animatedFloat(if (on) 20f else 0f)
-    Row(
-        modifier
-            .fillMaxWidth()
-            .defaultMinSize(minHeight = minH)
-            .clip(Shapes.control)
-            .clickable(role = Role.Switch) { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove); onChange(!on) }
-            .semantics { stateDescription = if (on) "on" else "off" },
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-    ) {
-        PText(label, Patchbay.type.body, c.text)
-        Box(
-            Modifier.size(width = 52.dp, height = 32.dp)
-                .background(track, Shapes.pill)
-                .padding(3.dp),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            Box(Modifier.offset(x = travel.dp).size(26.dp).background(thumb, Shapes.pill))
-        }
+    Box(Modifier.size(width = 52.dp, height = 32.dp).background(track, Shapes.pill).padding(3.dp), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.offset(x = travel.dp).size(26.dp).background(thumb, Shapes.pill))
     }
 }
 

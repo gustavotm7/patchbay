@@ -17,6 +17,8 @@ import dev.patchbay.core.home.LiveHome
 import dev.patchbay.core.home.QuietHours
 import dev.patchbay.core.home.ScanState
 import dev.patchbay.core.home.Scene
+import dev.patchbay.core.home.Shortcut
+import dev.patchbay.core.home.SwitchedOff
 import dev.patchbay.core.model.AdapterId
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceId
@@ -93,9 +95,19 @@ internal open class FakeLiveHome(private val home: Home, devicesOverride: List<L
     @Volatile var diagnosticsHeaders: List<String>? = null
 
     override suspend fun forget(device: DeviceId) { forgotten += device }
-    override suspend fun allOff(): PatchbayResult<Int> = PatchbayResult.Ok(2)
+    @Volatile var allOffResult: SwitchedOff = SwitchedOff(setOf(DemoHome.Ids.FLOOR_LAMP, DemoHome.Ids.SHELF_STRIP), emptySet())
+    val roomsOff = CopyOnWriteArrayList<String?>()
+    override suspend fun allOff(room: String?): SwitchedOff { roomsOff += room; return allOffResult }
+    override val leaving: MutableStateFlow<Set<DeviceId>> = MutableStateFlow(emptySet())
+    override fun forgetSoon(device: DeviceId, graceMillis: Long) { forgotten += device; leaving.value += device }
+    override fun keep(device: DeviceId) { forgotten -= device; leaving.value -= device }
+    val shortcutKeys = CopyOnWriteArrayList<List<String>>()
+    override val shortcuts: MutableStateFlow<List<Shortcut>> = MutableStateFlow(listOf(Shortcut.RunScene("1", "Movie night"), Shortcut.AllOff))
+    override suspend fun setShortcuts(keys: List<String>) { shortcutKeys += keys }
+    override suspend fun runShortcut(key: String): PatchbayResult<String> = PatchbayResult.Ok("done")
     override val rooms: StateFlow<List<String>> = MutableStateFlow(listOf("Bedroom", "Living room", "Workshop"))
-    override suspend fun assignRoom(device: DeviceId, room: String?) {}
+    val placed = CopyOnWriteArrayList<Pair<DeviceId, String?>>()
+    override suspend fun assignRoom(device: DeviceId, room: String?) { placed += device to room }
     override val scenes: StateFlow<List<Scene>> = MutableStateFlow(
         listOf(
             Scene("1", "Movie night", listOf(DemoHome.Ids.FLOOR_LAMP, DemoHome.Ids.SHELF_STRIP)),
@@ -120,22 +132,23 @@ internal open class FakeLiveHome(private val home: Home, devicesOverride: List<L
     val deviceAutomationRequests = CopyOnWriteArrayList<DeviceAutomationRequest>()
     @Volatile var deviceAutomationResult: PatchbayResult<Unit> = PatchbayResult.Ok(Unit)
     override suspend fun saveDeviceAutomation(
-        name: String, sceneId: String, device: DeviceId, event: DeviceEvent, condition: AutomationCondition?,
+        name: String, sceneId: String, device: DeviceId, event: DeviceEvent, condition: AutomationCondition?, id: String?,
     ): PatchbayResult<Unit> {
         deviceAutomationRequests += DeviceAutomationRequest(name, sceneId, device, event, condition)
         return deviceAutomationResult
     }
 
     /** What the clock-automation form asked to save, for tests of its conditions. */
-    val timeAutomationRequests = CopyOnWriteArrayList<Pair<String, AutomationCondition?>>()
+    data class TimeAutomationRequest(val name: String, val sceneId: String, val hour: Int, val minute: Int, val days: Set<Int>, val sun: String?, val offset: Int, val condition: AutomationCondition?, val id: String?)
+    val timeAutomationRequests = CopyOnWriteArrayList<TimeAutomationRequest>()
     override suspend fun saveAutomation(
-        name: String, sceneId: String, hour: Int, minute: Int, days: Set<Int>, sun: String?, offsetMinutes: Int, condition: AutomationCondition?,
-    ): PatchbayResult<Unit> { timeAutomationRequests += name to condition; return PatchbayResult.Ok(Unit) }
+        name: String, sceneId: String, hour: Int, minute: Int, days: Set<Int>, sun: String?, offsetMinutes: Int, condition: AutomationCondition?, id: String?,
+    ): PatchbayResult<Unit> { timeAutomationRequests += TimeAutomationRequest(name, sceneId, hour, minute, days, sun, offsetMinutes, condition, id); return PatchbayResult.Ok(Unit) }
     override val trends: TrendSource = TrendSource { _, _ -> null }
     override val quietHours: StateFlow<QuietHours?> = MutableStateFlow(QuietHours(22 * 60, 7 * 60))
     override suspend fun setQuietHours(quiet: QuietHours?) {}
-    override val location: StateFlow<HomeLocation?> = MutableStateFlow(HomeLocation(51.5, -0.12))
-    override suspend fun setLocation(latitude: Double, longitude: Double): PatchbayResult<Unit> = PatchbayResult.Ok(Unit)
+    override val location: MutableStateFlow<HomeLocation?> = MutableStateFlow(HomeLocation(51.5, -0.12, "London, United Kingdom"))
+    override suspend fun setLocation(latitude: Double, longitude: Double, label: String?): PatchbayResult<Unit> { location.value = HomeLocation(latitude, longitude, label); return PatchbayResult.Ok(Unit) }
     override val favourites: StateFlow<Set<DeviceId>> = MutableStateFlow(setOf(DemoHome.Ids.FLOOR_LAMP, DemoHome.Ids.PRINTER))
     override suspend fun setFavourite(device: DeviceId, on: Boolean) {}
     override suspend fun rename(device: DeviceId, name: String): PatchbayResult<Unit> = PatchbayResult.Ok(Unit)
@@ -146,7 +159,9 @@ internal open class FakeLiveHome(private val home: Home, devicesOverride: List<L
     override suspend fun setAdaptive(device: DeviceId, on: Boolean) {}
     override val away: StateFlow<AwayState> = MutableStateFlow(AwayState())
     override suspend fun setAway(active: Boolean, simulate: Set<DeviceId>) {}
-    override suspend fun saveScene(name: String, devices: List<DeviceId>): PatchbayResult<Unit> = PatchbayResult.Ok(Unit)
+    data class SceneRequest(val name: String, val devices: Set<DeviceId>, val id: String?, val recapture: Boolean)
+    val sceneRequests = CopyOnWriteArrayList<SceneRequest>()
+    override suspend fun saveScene(name: String, devices: List<DeviceId>, id: String?, recapture: Boolean): PatchbayResult<Unit> { sceneRequests += SceneRequest(name, devices.toSet(), id, recapture); return PatchbayResult.Ok(Unit) }
     override suspend fun runScene(id: String): PatchbayResult<Unit> { scenesRun += id; return runSceneResult() }
     override suspend fun deleteScene(id: String) {}
     /** What the backup panel was asked to do; the answers are set by a test. */

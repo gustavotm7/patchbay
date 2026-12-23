@@ -4,20 +4,27 @@ package dev.patchbay.ui
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.requiredHeight
+import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.centerLeft
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -26,11 +33,17 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.patchbay.core.model.Command
+import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.simulators.DemoHome
+import dev.patchbay.simulators.DemoLiveHome
 import dev.patchbay.ui.designsystem.FormFactor
 import dev.patchbay.ui.designsystem.TimeField
 import dev.patchbay.ui.screens.AppSettings
@@ -40,10 +53,10 @@ import dev.patchbay.ui.screens.LanStatus
 import dev.patchbay.ui.screens.LocalBackHandler
 import dev.patchbay.ui.screens.LocalLanAccess
 import dev.patchbay.ui.screens.PhoneApp
-import kotlinx.coroutines.CompletableDeferred
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
 
 /** The phone as someone new meets it: finding devices, the permission, pairing from far down the list, and Android's Back. */
 class PhoneFirstRunTest {
@@ -56,20 +69,20 @@ class PhoneFirstRunTest {
         fun press(): Boolean = handlers.lastOrNull()?.second?.invoke() != null
     }
 
-    private fun ComposeUiTest.phone(live: FakeLiveHome, lan: () -> LanAccess = { LanAccess() }): Back {
+    private fun ComposeUiTest.phone(live: FakeLiveHome, width: Dp = 412.dp, height: Dp = 760.dp, lan: () -> LanAccess = { LanAccess() }): Back {
         val back = Back()
         show(FormFactor.PHONE) {
             CompositionLocalProvider(
                 LocalLanAccess provides lan(),
                 LocalBackHandler provides { enabled, onBack ->
-                    val latest = androidx.compose.runtime.rememberUpdatedState(onBack)
-                    androidx.compose.runtime.DisposableEffect(enabled) {
+                    val latest = rememberUpdatedState(onBack)
+                    DisposableEffect(enabled) {
                         val key = Any()
                         if (enabled) back.handlers += key to { latest.value() }
                         onDispose { back.handlers.removeAll { it.first === key } }
                     }
                 },
-            ) { Column(Modifier.size(412.dp, 760.dp)) { PhoneApp(home, DemoHome.trends, "19:30", live, settings) } }
+            ) { Column(Modifier.requiredSize(width, height)) { PhoneApp(live, settings, ::DemoLiveHome) } }
         }
         return back
     }
@@ -152,7 +165,7 @@ class PhoneFirstRunTest {
         waitForIdle()
         onNodeWithText("Turn off").assertDoesNotExist()
 
-        tab("Network").performClick()
+        tab("Automations").performClick()
         waitForIdle()
         assertTrue(back.press())
         waitForIdle()
@@ -165,7 +178,12 @@ class PhoneFirstRunTest {
         phone(FakeLiveHome(home, emptyList()))
         onNodeWithText("Look around a demo home").performScrollTo().performClick()
         waitForIdle()
-        onNodeWithText("Leave the demo").performClick()
+        onNodeWithText("Demo home: pretend devices, try anything.").assertIsDisplayed()
+        onNodeWithContentDescription("Bedside, Off").performScrollTo().performClick()
+        waitForIdle()
+        onNodeWithContentDescription("Bedside, On · 30 %").assertExists()
+        assertEquals(0, onAllNodes(hasText("Settings") and hasClickAction()).fetchSemanticsNodes().size)
+        onNodeWithText("Leave").performClick()
         waitForIdle()
         onNodeWithText("Look around a demo home").assertExists()
     }
@@ -174,12 +192,12 @@ class PhoneFirstRunTest {
     fun aDeviceCanBeCalledAnnasLampAndItsSettingsStayFoldedUntilWanted(): Unit = runComposeUiTest {
         val renamed = mutableListOf<String>()
         val live = object : FakeLiveHome(home) {
-            override suspend fun rename(device: dev.patchbay.core.model.DeviceId, name: String): PatchbayResult<Unit> { renamed += name; return PatchbayResult.Ok(Unit) }
+            override suspend fun rename(device: DeviceId, name: String): PatchbayResult<Unit> { renamed += name; return PatchbayResult.Ok(Unit) }
         }
         phone(live)
         onNodeWithContentDescription("LG OLED, On").performScrollTo().performClick()
         waitForIdle()
-        onNodeWithText("Remove…").assertDoesNotExist()
+        onNodeWithText("Remove LG OLED").assertDoesNotExist()
 
         onNodeWithText("Name, room and removal").performScrollTo().performClick()
         waitForIdle()
@@ -201,5 +219,65 @@ class PhoneFirstRunTest {
         field.performTextInput("09")
         assertEquals("07:30", value)
         onNodeWithText("07:30").assertExists()
+    }
+
+    @Test
+    fun afterPairingTheDeviceIsNamedAndPlaced(): Unit = runComposeUiTest {
+        val live = FakeLiveHome(home)
+        phone(live)
+        onNodeWithContentDescription("Front door, Tap to pair").performScrollTo().performClick()
+        waitForIdle()
+        onNodeWithText("Name it and place it").assertIsDisplayed()
+        onNodeWithText("Hallway").performScrollTo().performClick()
+        onNodeWithText("Done").performScrollTo().performClick()
+        waitForIdle()
+        assertEquals(listOf<Pair<DeviceId, String?>>(DemoHome.Ids.CAMERA to "Hallway"), live.placed.toList())
+        onNodeWithText("Name it and place it").assertDoesNotExist()
+    }
+
+    @Test
+    fun newDevicesFromASearchAreOfferedOnce(): Unit = runComposeUiTest {
+        val live = object : FakeLiveHome(home, listOf(TestDevices.light())) {
+            override suspend fun scan(): PatchbayResult<Int> { deviceFlow.value += TestDevices.tv(); return super.scan() }
+        }
+        phone(live)
+        onNodeWithText("Scan").performClick()
+        waitForIdle()
+        onNodeWithText("Found Living room TV").assertIsDisplayed()
+        onNodeWithText("Not now").performClick()
+        waitForIdle()
+        onNodeWithText("Found Living room TV").assertDoesNotExist()
+    }
+
+    @Test
+    fun onItsSideTheTabsMoveToTheEdgeAndATabletShowsTheDeviceBesideTheList(): Unit = runComposeUiTest {
+        var tablet by mutableStateOf(false)
+        show(FormFactor.PHONE) {
+            Column(if (tablet) Modifier.requiredSize(1000.dp, 700.dp) else Modifier.requiredSize(800.dp, 380.dp)) { PhoneApp(FakeLiveHome(home), settings, ::DemoLiveHome) }
+        }
+        val home = onNode(hasText("Home") and hasClickAction()).fetchSemanticsNode().boundsInRoot
+        val automations = tab("Automations").fetchSemanticsNode().boundsInRoot
+        assertTrue(automations.top >= home.bottom && automations.left == home.left, "tabs are one above the other")
+
+        tablet = true
+        waitForIdle()
+        onNodeWithContentDescription("LG OLED, On").performScrollTo().performClick()
+        waitForIdle()
+        onNodeWithText("Turn off").assertExists()
+        onNodeWithContentDescription("LG OLED, On").assertExists()
+    }
+
+    @Test
+    fun aVolumeSliderSendsOnceWhenLetGo(): Unit = runComposeUiTest {
+        val live = FakeLiveHome(home)
+        phone(live)
+        onNodeWithContentDescription("LG OLED, On").performScrollTo().performClick()
+        waitForIdle()
+        onNode(hasContentDescription("Volume") and hasProgressBarRangeInfo(ProgressBarRangeInfo(14f, 0f..100f, 9))).performScrollTo()
+            .performTouchInput { swipe(centerLeft.copy(x = width * 0.14f), centerLeft.copy(x = width * 0.4f), 300) }
+        waitForIdle()
+        val sent = live.sent.map { it.second }.filterIsInstance<Command.SetVolume>()
+        assertEquals(1, sent.size, "$sent")
+        assertTrue(sent.single().level in 38..42, "$sent")
     }
 }

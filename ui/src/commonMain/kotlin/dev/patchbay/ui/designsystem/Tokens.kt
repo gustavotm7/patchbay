@@ -90,6 +90,9 @@ object Shapes {
     val control: RoundedCornerShape = RoundedCornerShape(14.dp)
     val chip: RoundedCornerShape = RoundedCornerShape(8.dp)
     val pill: RoundedCornerShape = RoundedCornerShape(percent = 50)
+
+    /** A pill at its normal height that stays a rounded box when its text wraps, instead of cutting the text off. */
+    val button: RoundedCornerShape = RoundedCornerShape(24.dp)
 }
 
 /**

@@ -48,7 +48,7 @@
         android:theme="@style/Theme.Patchbay"
         tools:targetApi="37">
 
-        <!-- The launcher activity must be exported; nothing else is. -->
+        <!-- Exported: the launcher activity, and the Quick Settings tile, which only the system may bind (it holds the permission). Nothing else is. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -66,6 +66,20 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Local-network home monitoring and automations; no internet access" />
+        </service>
+        <!-- The owner's shortcuts outside the app (ADR 0021). -->
+        <receiver android:name=".ShortcutReceiver" android:exported="false" />
+        <receiver android:name=".ShortcutWidget" android:exported="false" android:label="Patchbay shortcuts">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_info" />
+        </receiver>
+        <service
+            android:name=".ShortcutTile"
+            android:exported="true"
+            android:icon="@drawable/ic_notification"
+            android:label="Patchbay"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
         </service>
     </application>
 </manifest>

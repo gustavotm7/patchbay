@@ -2,14 +2,19 @@
 
 package dev.patchbay.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -24,17 +29,18 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
-import dev.patchbay.core.home.LiveHome
+import androidx.compose.ui.unit.dp
 import dev.patchbay.core.model.DeviceSnapshot
 import dev.patchbay.core.model.Reachability
-import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.ui.designsystem.FormFactor
 import dev.patchbay.ui.designsystem.HSpace
 import dev.patchbay.ui.designsystem.PButton
 import dev.patchbay.ui.designsystem.PText
+import dev.patchbay.ui.designsystem.Panel
 import dev.patchbay.ui.designsystem.Patchbay
 import dev.patchbay.ui.designsystem.Shapes
 import dev.patchbay.ui.designsystem.Space
@@ -61,8 +67,8 @@ val LocalLanAccess = compositionLocalOf { LanAccess() }
 internal fun BackBar(label: String, onBack: () -> Unit) {
     val c = Patchbay.colors
     Row(
-        Modifier.padding(start = Space.s, top = Space.s).height(Space.touchTarget).clip(Shapes.pill)
-            .clickable(role = Role.Button, onClickLabel = "Back to $label", onClick = onBack).padding(horizontal = Space.m),
+        Modifier.padding(start = Space.s, top = Space.s).clip(Shapes.pill)
+            .clickable(role = Role.Button, onClickLabel = "Back to $label", onClick = onBack).defaultMinSize(minHeight = Space.touchTarget).padding(horizontal = Space.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PText("‹", Patchbay.type.title, c.textSecondary)
@@ -111,14 +117,6 @@ internal fun rememberClipboard(): TextClipboard {
 
 internal class TextClipboard(val write: (String) -> Unit, val read: () -> String)
 
-/** One sentence for the person: what happened, or why it didn't. */
-internal fun <T> PatchbayResult<T>.sentence(ok: (T) -> String): String = when (this) {
-    is PatchbayResult.Ok -> ok(value)
-    is PatchbayResult.Err -> error.message
-}
-
-internal suspend fun LiveHome.allOffSentence(): String = allOff().sentence { if (it == 0) "Everything is already off" else "Switched off $it" }
-
 /** When background things run, in the words of this kind of device. */
 @Composable
 internal fun whileRunning(): String =
@@ -133,3 +131,23 @@ internal fun reachStatus(s: DeviceSnapshot?, online: () -> Pair<String, Tone>): 
 }
 
 internal fun onOff(on: Boolean): Pair<String, Tone> = if (on) "On" to Tone.ACTIVE else "Off" to Tone.NEUTRAL
+
+/**
+ * Something that needs an answer, over whatever screen asked: at the bottom on a phone, in the middle on a desktop. Taps outside do nothing, so a
+ * code half typed isn't lost to a stray touch. Back answers like Cancel.
+ */
+@Composable
+internal fun Sheet(onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    LocalBackHandler.current(true, onBack)
+    val phone = Patchbay.formFactor == FormFactor.PHONE
+    Box(
+        Modifier.fillMaxSize().background(Patchbay.colors.background.copy(alpha = 0.72f)).pointerInput(Unit) { detectTapGestures { } },
+        contentAlignment = if (phone) Alignment.BottomCenter else Alignment.Center,
+    ) {
+        Panel(
+            Modifier.padding(Space.l).widthIn(max = 480.dp).fillMaxWidth().border(Space.hair, Patchbay.colors.outline, Shapes.panel)
+                .clip(Shapes.panel).background(Patchbay.colors.surface).verticalScroll(rememberScrollState()),
+            content = content,
+        )
+    }
+}

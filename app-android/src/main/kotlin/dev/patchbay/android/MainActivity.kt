@@ -1,15 +1,22 @@
 package dev.patchbay.android
 
+import android.app.StatusBarManager
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.drawable.Icon
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.view.WindowInsetsController
 import android.view.WindowManager
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -18,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,8 +36,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.fragment.app.FragmentActivity
 import dev.patchbay.core.BuildInfo
-import dev.patchbay.simulators.DemoHome
-import dev.patchbay.ui.designsystem.Fmt
+import dev.patchbay.simulators.DemoLiveHome
 import dev.patchbay.ui.designsystem.FormFactor
 import dev.patchbay.ui.designsystem.Patchbay
 import dev.patchbay.ui.designsystem.PatchbayTheme
@@ -75,8 +82,6 @@ class MainActivity : FragmentActivity() {
         val app = application as PatchbayApplication
         if (app.services.store.setting(WatchService.SETTING) == "true") WatchService.start(this)
         val live = app.services.home
-        val home = DemoHome.home()
-        val now = Fmt.timeOfDay(DemoHome.DEMO_NOW.value)
         val cameraPlayer = GuardedPlayer(app.services.netGuard)
         // "Remove animations" in Android settings sets the animator scale to 0.
         val reducedMotion = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
@@ -100,9 +105,17 @@ class MainActivity : FragmentActivity() {
                 portable = false,
                 dataNote = "Uninstalling Patchbay deletes all of it. Make a backup first if you want to keep it.",
                 onShare = ::share,
+                onAddWidget = ::addWidget,
+                onAddTile = if (Build.VERSION.SDK_INT >= 33) ::addTile else null,
                 version = BuildInfo.LABEL,
             )
-            PatchbayTheme(appearance.palette(isSystemInDarkTheme()), typefaces, FormFactor.PHONE, reducedMotion = reducedMotion) {
+            val palette = appearance.palette(isSystemInDarkTheme())
+            // Clock and battery stay readable when the theme chosen here isn't the phone's.
+            LaunchedEffect(palette.isDark) {
+                val bars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                window.insetsController?.setSystemBarsAppearance(if (palette.isDark) 0 else bars, bars)
+            }
+            PatchbayTheme(palette, typefaces, FormFactor.PHONE, reducedMotion = reducedMotion) {
                 // Edge-to-edge is enforced on current Android: keep content clear of the status bar, gesture bar and cutouts.
                 Box(Modifier.fillMaxSize().background(Patchbay.colors.background).windowInsetsPadding(WindowInsets.safeDrawing)) {
                     CompositionLocalProvider(
@@ -110,7 +123,7 @@ class MainActivity : FragmentActivity() {
                         LocalLanAccess provides homeNetwork.access,
                         LocalBackHandler provides { enabled, onBack -> BackHandler(enabled, onBack) },
                     ) {
-                        LockGate(app.lock) { PhoneApp(home, DemoHome.trends, now, live, settings) }
+                        LockGate(app.lock) { PhoneApp(live, settings, ::DemoLiveHome) }
                     }
                 }
             }
@@ -121,6 +134,21 @@ class MainActivity : FragmentActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         homeNetwork.onPermissionAnswer(requestCode)
+    }
+
+    /** Android shows its own dialog for both; where the home screen can't take widgets this way, it says how. */
+    private fun addWidget() {
+        val manager = AppWidgetManager.getInstance(this)
+        if (manager == null || !manager.isRequestPinAppWidgetSupported) {
+            Toast.makeText(this, "Hold an empty spot on your home screen, choose Widgets, then Patchbay", Toast.LENGTH_LONG).show()
+        } else manager.requestPinAppWidget(ComponentName(this, ShortcutWidget::class.java), null, null)
+    }
+
+    @RequiresApi(33)
+    private fun addTile() {
+        getSystemService(StatusBarManager::class.java).requestAddTileService(
+            ComponentName(this, ShortcutTile::class.java), "Patchbay", Icon.createWithResource(this, R.drawable.ic_notification), mainExecutor,
+        ) { }
     }
 
     /** The system's share sheet, for text the person asked to send (the diagnostics report). */

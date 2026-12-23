@@ -2,10 +2,6 @@
 
 package dev.patchbay.ui
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -26,6 +22,7 @@ import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.withKeyDown
 import dev.patchbay.simulators.DemoHome
+import dev.patchbay.simulators.DemoLiveHome
 import dev.patchbay.ui.screens.AppSettings
 import dev.patchbay.ui.screens.Appearance
 import dev.patchbay.ui.screens.DesktopApp
@@ -46,16 +43,16 @@ class NavigationBehaviourTest {
 
     @Test
     fun theNavRailSwitchesScreensAndMarksTheCurrentOne(): Unit = runComposeUiTest {
-        show { DesktopApp(home, DemoHome.trends, "19:30", FakeLiveHome(home), settings) }
+        show { DesktopApp(FakeLiveHome(home), settings, ::DemoLiveHome) }
 
-        nav("Devices").assertIsSelected()
+        nav("Home").assertIsSelected()
         nav("Settings").assertIsNotSelected()
         onNodeWithText("Scan").assertExists()
 
         nav("Settings").performClick()
         waitForIdle()
         nav("Settings").assertIsSelected()
-        nav("Devices").assertIsNotSelected()
+        nav("Home").assertIsNotSelected()
         onNodeWithText("Appearance").assertExists()
 
         nav("Network").performClick()
@@ -70,14 +67,14 @@ class NavigationBehaviourTest {
         waitForIdle()
         onNodeWithText("Scenes, schedules and away mode.").assertExists()
 
-        nav("Devices").performClick()
+        nav("Home").performClick()
         waitForIdle()
         onNodeWithText("Scan").assertExists()
     }
 
     @Test
     fun ctrlKOpensTheCommandBarAndEnterTakesYouWhereYouTyped(): Unit = runComposeUiTest {
-        show { DesktopApp(home, DemoHome.trends, "19:30", FakeLiveHome(home), settings) }
+        show { DesktopApp(FakeLiveHome(home), settings, ::DemoLiveHome) }
         onNodeWithText("Search devices, scenes and screens").assertDoesNotExist()
 
         onRoot().performKeyInput { withKeyDown(Key.CtrlLeft) { pressKey(Key.K) } }
@@ -96,7 +93,9 @@ class NavigationBehaviourTest {
     @Test
     fun theDiagnosticsReportCanBeReadFirstAndTheHeaderHasNoPathOnThisComputer(): Unit = runComposeUiTest {
         val live = FakeLiveHome(home)
-        show { Column(Modifier.verticalScroll(rememberScrollState())) { SettingsScreen(settings, live = live) } }
+        show { SettingsScreen(settings, live) }
+        onNodeWithText("Something not working?").performScrollTo().performClick()
+        waitForIdle()
 
         onNodeWithText("Copy diagnostics").performScrollTo().assertExists()
         onNodeWithText("Read it first").performScrollTo().performClick()

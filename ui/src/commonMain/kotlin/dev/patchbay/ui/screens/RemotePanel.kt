@@ -31,15 +31,15 @@ fun RemotePanel(live: LiveDevice, onCommand: (Command) -> Unit, modifier: Modifi
         VSpace(Space.l)
         Legend("Navigate")
         VSpace(Space.xs)
-        DpadRow { PButton("Up", key(RemoteKey.UP), it) }
+        DpadRow { PButton("Up", key(RemoteKey.UP), it, repeats = true) }
         VSpace(Space.xs)
         Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-            PButton("Left", key(RemoteKey.LEFT), Modifier.weight(1f))
+            PButton("Left", key(RemoteKey.LEFT), Modifier.weight(1f), repeats = true)
             PButton("OK", key(RemoteKey.SELECT), Modifier.weight(1f), ButtonKind.PRIMARY)
-            PButton("Right", key(RemoteKey.RIGHT), Modifier.weight(1f))
+            PButton("Right", key(RemoteKey.RIGHT), Modifier.weight(1f), repeats = true)
         }
         VSpace(Space.xs)
-        DpadRow { PButton("Down", key(RemoteKey.DOWN), it) }
+        DpadRow { PButton("Down", key(RemoteKey.DOWN), it, repeats = true) }
         VSpace(Space.m)
         Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
             PButton("Back", key(RemoteKey.BACK), Modifier.weight(1f))
@@ -50,9 +50,9 @@ fun RemotePanel(live: LiveDevice, onCommand: (Command) -> Unit, modifier: Modifi
         Legend("Volume")
         VSpace(Space.xs)
         Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-            PButton("Vol −", key(RemoteKey.VOLUME_DOWN), Modifier.weight(1f))
+            PButton("Vol −", key(RemoteKey.VOLUME_DOWN), Modifier.weight(1f), repeats = true)
             PButton("Mute", key(RemoteKey.MUTE), Modifier.weight(1f))
-            PButton("Vol +", key(RemoteKey.VOLUME_UP), Modifier.weight(1f))
+            PButton("Vol +", key(RemoteKey.VOLUME_UP), Modifier.weight(1f), repeats = true)
         }
         VSpace(Space.m)
         PButton("Power", key(RemoteKey.POWER), kind = ButtonKind.DESTRUCTIVE)

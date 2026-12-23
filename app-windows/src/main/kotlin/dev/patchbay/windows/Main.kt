@@ -27,9 +27,8 @@ import dev.patchbay.core.home.LiveHome
 import dev.patchbay.core.media.CameraVideo
 import dev.patchbay.core.media.FfmpegLocator
 import dev.patchbay.core.store.HomeStore
-import dev.patchbay.simulators.DemoHome
+import dev.patchbay.simulators.DemoLiveHome
 import dev.patchbay.ui.DesktopFonts
-import dev.patchbay.ui.designsystem.Fmt
 import dev.patchbay.ui.designsystem.FormFactor
 import dev.patchbay.ui.designsystem.PatchbayTheme
 import dev.patchbay.ui.screens.AppSettings
@@ -74,8 +73,6 @@ private object TrayIcon : Painter() {
 }
 
 private fun app(live: LiveHome, lock: DesktopLock, store: HomeStore, keyKind: String, root: File, portable: Boolean, video: CameraVideo) = application {
-    val home = DemoHome.home()
-    val now = Fmt.timeOfDay(DemoHome.DEMO_NOW.value)
     val scope = rememberCoroutineScope()
     var visible by remember { mutableStateOf(true) }
     var trayMode by remember { mutableStateOf(store.setting("ui.tray") == "true") }
@@ -130,7 +127,7 @@ private fun app(live: LiveHome, lock: DesktopLock, store: HomeStore, keyKind: St
         )
         PatchbayTheme(appearance.palette(isSystemInDarkTheme()), DesktopFonts.typefaces, FormFactor.DESKTOP) {
             CompositionLocalProvider(LocalCameraPlayer provides remember { DesktopCameraPlayer(video) }) {
-                LockGate(lock) { DesktopApp(home, DemoHome.trends, now, live, settings) }
+                LockGate(lock) { DesktopApp(live, settings, ::DemoLiveHome) }
             }
         }
     }

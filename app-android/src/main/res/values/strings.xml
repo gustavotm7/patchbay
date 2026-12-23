@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_description">Run a scene or switch a light without opening Patchbay</string>
+</resources>

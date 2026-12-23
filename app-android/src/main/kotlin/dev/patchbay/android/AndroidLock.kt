@@ -7,6 +7,8 @@ import androidx.biometric.BiometricPrompt
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import dev.patchbay.core.lock.AppLock
+import dev.patchbay.core.lock.LockAfter
+import dev.patchbay.core.lock.LockPreference
 import dev.patchbay.ui.screens.LockController
 import kotlinx.coroutines.flow.StateFlow
 
@@ -15,7 +17,11 @@ import kotlinx.coroutines.flow.StateFlow
  * PIN/pattern/password. The [AppLock] lives in [PatchbayApplication], so lock state survives activity recreation.
  * If the phone has no screen lock at all, the device itself is unprotected; we unlock and don't pretend otherwise.
  */
-class AndroidLock(internal val lock: AppLock) : LockController {
+class AndroidLock(internal val lock: AppLock, saved: String?, save: (String) -> Unit) : LockController {
+    private val preference = LockPreference(lock, saved, save)
+    override val choice: StateFlow<LockAfter> = preference.choice
+    override fun choose(choice: LockAfter): Unit = preference.choose(choice)
+
     private var activity: FragmentActivity? = null
 
     override val state: StateFlow<AppLock.State> = lock.state

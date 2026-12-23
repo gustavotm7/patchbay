@@ -8,23 +8,25 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
@@ -45,335 +47,212 @@ import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import dev.patchbay.core.home.LiveHome
 import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceId
-import dev.patchbay.core.model.DeviceSnapshot
 import dev.patchbay.core.model.Home
-import dev.patchbay.core.model.RoomId
-import dev.patchbay.core.model.TrendSource
-import dev.patchbay.ui.designsystem.DeviceGlyph
-import dev.patchbay.ui.designsystem.Fill
-import dev.patchbay.ui.designsystem.Fmt
 import dev.patchbay.ui.designsystem.HSpace
-import dev.patchbay.ui.designsystem.Hairline
-import dev.patchbay.ui.designsystem.Legend
+import dev.patchbay.ui.designsystem.PButton
 import dev.patchbay.ui.designsystem.PText
-import dev.patchbay.ui.designsystem.Panel
 import dev.patchbay.ui.designsystem.Patchbay
 import dev.patchbay.ui.designsystem.Shapes
 import dev.patchbay.ui.designsystem.Space
-import dev.patchbay.ui.designsystem.StatusTag
-import dev.patchbay.ui.designsystem.Tone
-import dev.patchbay.ui.designsystem.ToneMarker
 import dev.patchbay.ui.designsystem.VFill
 import dev.patchbay.ui.designsystem.VSpace
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 
-/** Desktop sections. The demo home is labelled as a demo so it can't be mistaken for your real devices. */
-enum class Section(val label: String) { INVENTORY("Devices"), AUTOMATIONS("Automations"), LEDGER("Activity"), EXPOSURE("Network"), HOME("Demo home"), SETTINGS("Settings") }
-
-/** What the right-hand inspector (desktop) or the pushed screen (phone) shows. */
-sealed interface Focus {
-    data class RoomFocus(val room: RoomId) : Focus
-    data class DeviceFocus(val device: DeviceId) : Focus
-}
+/** Desktop sections. */
+enum class Section(val label: String) { HOME("Home"), AUTOMATIONS("Automations"), ACTIVITY("Activity"), NETWORK("Network"), SETTINGS("Settings"), DEMO("Demo home") }
 
 /**
- * Desktop: a proper multi-pane layout — navigation rail, floor plan, inspector — not a stretched
- * phone UI. Keyboard-first: every target is focusable and shows the focus ring.
+ * Desktop: navigation rail, then the section, with the open device beside the list. Keyboard-first: every target is focusable and shows the
+ * focus ring, and Ctrl+K finds anything.
  */
 @Composable
-fun DesktopShell(
-    home: Home,
-    trends: TrendSource,
-    focus: Focus,
-    nowLabel: String,
-    modifier: Modifier = Modifier,
-    section: Section = Section.HOME,
-    onFocus: (Focus) -> Unit = {},
-    onSection: (Section) -> Unit = {},
-    live: LiveHome? = null,
-    settings: AppSettings? = null,
-) {
-    val c = Patchbay.colors
-    val selectedRoom = when (focus) {
-        is Focus.RoomFocus -> focus.room
-        is Focus.DeviceFocus -> home.device(focus.device)?.roomId
-    }
+fun DesktopApp(live: LiveHome, settings: AppSettings, demo: () -> LiveHome, start: Section = Section.HOME) {
+    var section by remember { mutableStateOf(start) }
+    var open by remember { mutableStateOf<DeviceId?>(null) }
     var barOpen by remember { mutableStateOf(false) }
-    var liveSelected by remember { mutableStateOf<DeviceId?>(null) }
     val rootFocus = remember { FocusRequester() }
-    val scope = rememberCoroutineScope()
     LaunchedEffect(barOpen) { if (!barOpen) rootFocus.requestFocus() }
-    Box(
-        modifier.fillMaxSize().background(c.background)
-            .focusRequester(rootFocus).focusable()
-            .onPreviewKeyEvent { e ->
-                if (live != null && e.type == KeyEventType.KeyDown && e.isCtrlPressed && e.key == Key.K) { barOpen = !barOpen; true } else false
-            },
+    NoticeHost(
+        Modifier.fillMaxSize().background(Patchbay.colors.background).focusRequester(rootFocus).focusable()
+            .onPreviewKeyEvent { e -> if (e.type == KeyEventType.KeyDown && e.isCtrlPressed && e.key == Key.K) { barOpen = !barOpen; true } else false },
     ) {
-    Row(Modifier.fillMaxSize()) {
-        NavRail(home, section, if (live != null) Section.entries else listOf(Section.HOME, Section.SETTINGS), onSection, onCommandBar = if (live != null) ({ barOpen = true }) else null)
-        Column(Modifier.weight(1f).fillMaxHeight()) {
-            // Each live page has its own title. The bar below, with its clock, belongs to the demo.
-            if (section != Section.HOME) {
-                when {
-                    section == Section.SETTINGS && settings != null -> ScrollPage { SettingsScreen(settings, Modifier.width(640.dp), live) }
-                    live == null || section == Section.SETTINGS -> ScrollPage { PText("This isn't available here.", Patchbay.type.body, c.textSecondary) }
-                    section == Section.INVENTORY -> LiveScreenDesktop(live, selected = liveSelected, onSelect = { liveSelected = it })
-                    section == Section.AUTOMATIONS -> ScrollPage { AutomationsScreen(live, Modifier.width(720.dp)) }
-                    section == Section.LEDGER -> ScrollPage { ActivityScreen(live, Modifier.width(720.dp)) }
-                    section == Section.EXPOSURE -> ScrollPage { NetworkScreen(live, Modifier.width(640.dp)) }
-                }
-                return@Column
-            }
-            Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = Space.xl), verticalAlignment = Alignment.CenterVertically) {
-                PText(section.label, Patchbay.type.title)
-                HSpace(Space.xl)
-                ExposureStrip(home)
-                Fill()
-                StatusTag("Demo home", Tone.NEUTRAL)
-                HSpace(Space.l)
-                PText(nowLabel, Patchbay.type.valueS, c.textSecondary)
-            }
-            Row(Modifier.fillMaxSize().padding(Space.xl)) {
-                Column(Modifier.weight(1f).fillMaxHeight()) {
-                    PText(DEMO_ONLY_NOTE, Patchbay.type.caption, c.textSecondary)
-                    VSpace(Space.s)
-                    // Loose constraints so the plan keeps its aspect ratio and fits either dimension.
-                    FloorPlanView(
-                        home, Modifier, selectedRoom = selectedRoom,
-                        onRoomClick = { onFocus(Focus.RoomFocus(it)) }, showDeviceNames = true,
-                    )
-                }
-                HSpace(Space.xl)
-                Column(Modifier.width(408.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
-                    Inspector(home, trends, focus, onFocus)
+        val notices = LocalNotices.current
+        Row(Modifier.fillMaxSize()) {
+            NavRail(section, { section = it }) { barOpen = true }
+            Box(Modifier.weight(1f).fillMaxHeight()) {
+                when (section) {
+                    Section.HOME -> LiveScreenDesktop(live, selected = open, onSelect = { open = it }, onOpenDemo = { section = Section.DEMO })
+                    Section.AUTOMATIONS -> ScrollPage { AutomationsScreen(live, Modifier.width(720.dp)) }
+                    Section.ACTIVITY -> ScrollPage { ActivityScreen(live, Modifier.width(720.dp)) }
+                    Section.NETWORK -> ScrollPage { NetworkScreen(live, Modifier.width(640.dp)) }
+                    Section.SETTINGS -> SettingsScreen(settings, live, Modifier.width(640.dp), setOf(SettingsPage.ACTIVITY, SettingsPage.NETWORK, SettingsPage.DEMO))
+                    Section.DEMO -> DemoFrame(onLeave = null) {
+                        val pretend = remember { demo() }
+                        var shown by remember { mutableStateOf<DeviceId?>(null) }
+                        LiveScreenDesktop(pretend, selected = shown, onSelect = { shown = it })
+                    }
                 }
             }
         }
-    }
-    if (barOpen && live != null) {
-        CommandBar(paletteItems(live, scope, onOpenDevice = { id -> liveSelected = id; onSection(Section.INVENTORY) }, onSection = onSection)) { barOpen = false }
-    }
+        if (barOpen) CommandBar(paletteItems(live, notices, onOpenDevice = { open = it; section = Section.HOME }, onSection = { section = it })) { barOpen = false }
     }
 }
 
 /** Everything the command bar offers: screens, scenes, "all off", and every device (open it; lights and plugs can also be switched). */
-private fun paletteItems(
-    live: LiveHome,
-    scope: CoroutineScope,
-    onOpenDevice: (DeviceId) -> Unit,
-    onSection: (Section) -> Unit,
-): List<PaletteItem> = buildList {
-    live.scenes.value.forEach { sc -> add(PaletteItem("Run scene: ${sc.name}", "scene") { scope.launch { live.runScene(sc.id) } }) }
-    add(PaletteItem("Switch everything off", "lights and plugs") { scope.launch { live.allOff() } })
+private fun paletteItems(live: LiveHome, notices: Notices, onOpenDevice: (DeviceId) -> Unit, onSection: (Section) -> Unit): List<PaletteItem> = buildList {
+    live.scenes.value.forEach { sc -> add(PaletteItem("Run scene: ${sc.name}", "scene") { notices.runScene(live, sc) }) }
+    add(PaletteItem("Switch everything off", "lights and plugs") { notices.allOff(live) })
     live.devices.value.forEach { d ->
         add(PaletteItem(d.device.name, "open") { onOpenDevice(d.device.id) })
         if (tileToggles(d)) {
             val on = d.snapshot?.state<CapabilityState.PowerState>()?.on == true
-            add(PaletteItem((if (on) "Turn off " else "Turn on ") + d.device.name, if (on) "off" else "on") {
-                scope.launch { live.send(d.device.id, Command.SetPower(!on)) }
-            })
+            add(PaletteItem((if (on) "Turn off " else "Turn on ") + d.device.name, if (on) "off" else "on") { notices.send(live, d, Command.SetPower(!on)) })
         }
     }
     Section.entries.forEach { sec -> add(PaletteItem("Go to ${sec.label}", "screen") { onSection(sec) }) }
 }
 
 @Composable
-private fun NavRail(home: Home, section: Section, sections: List<Section>, onSection: (Section) -> Unit, onCommandBar: (() -> Unit)? = null) {
+private fun NavRail(section: Section, onSection: (Section) -> Unit, onCommandBar: () -> Unit) {
     val c = Patchbay.colors
     Column(Modifier.width(220.dp).fillMaxHeight().background(c.surface).padding(vertical = Space.l, horizontal = Space.m)) {
         Column(Modifier.padding(horizontal = Space.m)) {
             PText("Patchbay", Patchbay.type.title)
-            PText(if (section == Section.HOME) home.name else "Your home, on your network", Patchbay.type.caption, c.textSecondary)
+            PText("Your home, on your network", Patchbay.type.caption, c.textSecondary)
         }
         VSpace(Space.xl)
-        sections.forEach { s ->
+        Section.entries.forEach { s ->
             val sel = s == section
             Row(
-                Modifier.fillMaxWidth().height(40.dp)
+                Modifier.fillMaxWidth().defaultMinSize(minHeight = 40.dp)
                     .clip(Shapes.control)
                     .background(if (sel) c.raised else c.surface, Shapes.control)
                     .semantics { selected = sel }
-                    .clickable(role = Role.Tab) { onSection(s) },
+                    .clickable(role = Role.Tab) { onSection(s) }.padding(horizontal = Space.m),
                 verticalAlignment = Alignment.CenterVertically,
-            ) {
-                HSpace(Space.m)
-                PText(s.label, Patchbay.type.bodyStrong, if (sel) c.text else c.textSecondary)
-            }
+            ) { PText(s.label, Patchbay.type.bodyStrong, if (sel) c.text else c.textSecondary) }
             VSpace(Space.xxs)
         }
         VFill()
-        Column(Modifier.padding(horizontal = Space.m)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ToneMarker(Tone.NEUTRAL, Modifier.size(8.dp))
-                HSpace(Space.s)
-                PText("LAN only", Patchbay.type.caption, c.textSecondary)
-            }
-            PText("0 internet connections", Patchbay.type.caption, c.textTertiary)
-            VSpace(Space.m)
-            Row(
-                Modifier.clip(Shapes.control).then(if (onCommandBar != null) Modifier.clickable(role = Role.Button, onClickLabel = "Open the command bar") { onCommandBar() } else Modifier),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PText("Ctrl K", Patchbay.type.mono, c.text)
-                HSpace(Space.s)
-                PText("Command bar", Patchbay.type.caption, c.textSecondary)
-            }
+        Row(
+            Modifier.clip(Shapes.control).clickable(role = Role.Button, onClickLabel = "Open the command bar", onClick = onCommandBar).padding(Space.m),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PText("Ctrl K", Patchbay.type.mono, c.text)
+            HSpace(Space.s)
+            PText("Find anything", Patchbay.type.caption, c.textSecondary)
         }
     }
 }
 
+enum class PhoneTab(val label: String) { HOME("Home"), AUTOMATIONS("Automations"), SETTINGS("Settings") }
+
+/** Phone and tablet entry point. [demo] makes a pretend home, shown with the same screens as the real one. */
 @Composable
-fun Inspector(home: Home, trends: TrendSource, focus: Focus, onFocus: (Focus) -> Unit) {
-    when (focus) {
-        is Focus.RoomFocus -> RoomInspector(home, focus.room, onFocus)
-        is Focus.DeviceFocus -> {
-            val d = home.device(focus.device) ?: return
-            val s = home.snapshot(d.id) ?: return
-            val room = d.roomId?.let { id -> home.floorPlan.rooms.firstOrNull { it.id == id }?.name }
-            when {
-                s.state<CapabilityState.ThermostatState>() != null -> ThermostatPanel(d, s, trends, room)
-                s.state<CapabilityState.PrintJobState>() != null -> PrinterPanel(d, s, trends, room)
-                else -> RoomInspector(home, d.roomId ?: return, onFocus)
-            }
-        }
+fun PhoneApp(live: LiveHome, settings: AppSettings, demo: () -> LiveHome) {
+    var inDemo by rememberSaveable { mutableStateOf(false) }
+    LocalBackHandler.current(inDemo) { inDemo = false }
+    if (!inDemo) PhoneFrame(live, settings, onOpenDemo = { inDemo = true })
+    else DemoFrame(onLeave = { inDemo = false }) {
+        val pretend = remember { demo() }
+        PhoneFrame(pretend, null, null)
     }
 }
 
+/** A strip that says this isn't real, over the same screens. The pretend home needs no network and has no camera pictures. */
 @Composable
-fun RoomInspector(home: Home, roomId: RoomId, onFocus: (Focus) -> Unit) {
+private fun DemoFrame(onLeave: (() -> Unit)?, content: @Composable () -> Unit) {
     val c = Patchbay.colors
-    val room = home.floorPlan.rooms.firstOrNull { it.id == roomId } ?: return
-    Column {
-        PText(room.name, Patchbay.type.title)
-        val b = room.bounds
-        PText("${Fmt.fixed(room.shapes.sumOf { it.area }, 1)} m² · ${Fmt.fixed(b.width, 1)} × ${Fmt.fixed(b.height, 1)} m", Patchbay.type.caption, c.textSecondary)
-        VSpace(Space.l)
-        Panel(Modifier.fillMaxWidth(), padding = Space.m) {
-            Legend("Devices")
-            VSpace(Space.s)
-            home.devicesIn(roomId).forEachIndexed { i, d ->
-                if (i > 0) Hairline()
-                val s = home.snapshot(d.id)
-                Row(
-                    Modifier.fillMaxWidth().clickable(role = Role.Button) { onFocus(Focus.DeviceFocus(d.id)) }.padding(vertical = Space.s),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    DeviceGlyph(d.kind, DeviceViews.glyphState(d, s), Modifier.size(22.dp), emitted = DeviceViews.emittedColor(d, s, c))
-                    HSpace(Space.m)
-                    Column(Modifier.weight(1f)) {
-                        PText(d.name, Patchbay.type.bodyStrong)
-                        PText(DeviceViews.controlPathLabel(d.controlPath), Patchbay.type.caption, c.textSecondary)
-                    }
-                    PText(summary(s), Patchbay.type.valueS, c.text)
-                }
+    CompositionLocalProvider(LocalLanAccess provides LanAccess(), LocalCameraPlayer provides null) {
+        Column(Modifier.fillMaxSize().background(c.background)) {
+            Row(Modifier.fillMaxWidth().background(c.surface).padding(horizontal = Space.l), verticalAlignment = Alignment.CenterVertically) {
+                PText("Demo home: pretend devices, try anything.", Patchbay.type.caption, c.textSecondary, Modifier.weight(1f).padding(vertical = Space.m))
+                if (onLeave != null) PButton("Leave", onLeave)
             }
+            Box(Modifier.weight(1f).fillMaxWidth()) { content() }
         }
     }
 }
 
-private fun summary(s: DeviceSnapshot?): String {
-    if (s == null) return ""
-    s.state<CapabilityState.PrintJobState>()?.let { return "${Fmt.percent(it.progress.value)} %" }
-    s.state<CapabilityState.ThermostatState>()?.let { return "${Fmt.celsius(it.current.value)} °C" }
-    s.state<CapabilityState.TemperatureReading>()?.let { return "${Fmt.celsius(it.temperature.value)} °C" }
-    s.state<CapabilityState.PowerState>()?.let { p ->
-        if (!p.on) return "Off"
-        s.state<CapabilityState.BrightnessState>()?.let { return "${Fmt.percent(it.level.value)} %" }
-        return "On"
-    }
-    s.state<CapabilityState.MediaState>()?.let { return it.status.name.lowercase().replaceFirstChar(Char::uppercase) }
-    return ""
-}
-
-/** Phone: a pushed device screen with a back affordance to its room. */
+/**
+ * Three tabs along the bottom. On a wide or low screen (a tablet, a phone on its side) they move to the left edge, and from [TWO_PANES] on the
+ * open device sits beside the list.
+ */
 @Composable
-fun DeviceScreenPhone(home: Home, trends: TrendSource, device: DeviceId, onBack: () -> Unit = {}) {
-    val c = Patchbay.colors
-    val d = home.device(device) ?: return
-    val roomName = d.roomId?.let { id -> home.floorPlan.rooms.firstOrNull { it.id == id }?.name }
-    Column(Modifier.fillMaxSize().background(c.background)) {
-        BackBar(roomName ?: "Home", onBack)
-        ScrollPage {
-            Inspector(home, trends, Focus.DeviceFocus(device)) {}
-            VSpace(Space.xl)
-        }
-    }
-}
-
-/** Desktop entry point: owns navigation state for the multi-pane shell. */
-@Composable
-fun DesktopApp(home: Home, trends: TrendSource, nowLabel: String, live: LiveHome? = null, settings: AppSettings? = null) {
-    var focus by remember { mutableStateOf<Focus>(Focus.RoomFocus(home.floorPlan.rooms.first().id)) }
-    var section by remember { mutableStateOf(if (live != null) Section.INVENTORY else Section.HOME) }
-    DesktopShell(home, trends, focus, nowLabel, section = section, onFocus = { focus = it }, onSection = { section = it }, live = live, settings = settings)
-}
-
-enum class PhoneTab(val label: String) { DEVICES("Home"), AUTOMATIONS("Automations"), ACTIVITY("Activity"), NETWORK("Network"), PLAN("Demo"), SETTINGS("Settings") }
-
-/** Phone entry point: a bottom tab bar over Devices (tiles), Network (privacy and exposure) and the demo floor plan. */
-@Composable
-fun PhoneApp(home: Home, trends: TrendSource, nowLabel: String, live: LiveHome? = null, settings: AppSettings? = null) {
-    val c = Patchbay.colors
-    if (live == null) {
-        DemoPhone(home, trends, nowLabel)
-        return
-    }
-    var tab by rememberSaveable { mutableStateOf(PhoneTab.DEVICES) }
-    // Back goes to the first tab before it leaves the app; the demo returns to where it was opened from.
-    var demoFrom by rememberSaveable { mutableStateOf(PhoneTab.DEVICES) }
-    val openDemo = { demoFrom = tab; tab = PhoneTab.PLAN }
-    LocalBackHandler.current(tab != PhoneTab.DEVICES) { tab = if (tab == PhoneTab.PLAN) demoFrom else PhoneTab.DEVICES }
+private fun PhoneFrame(live: LiveHome, settings: AppSettings?, onOpenDemo: (() -> Unit)?) {
+    var tab by rememberSaveable { mutableStateOf(PhoneTab.HOME) }
+    val tabs = if (settings != null) PhoneTab.entries else PhoneTab.entries - PhoneTab.SETTINGS
+    // Back goes to the first tab before it leaves the app.
+    LocalBackHandler.current(tab != PhoneTab.HOME) { tab = PhoneTab.HOME }
     val places = rememberSaveableStateHolder()
-    Column(Modifier.fillMaxSize().background(c.background)) {
-        Crossfade(tab, Modifier.weight(1f).fillMaxWidth(), tween(Patchbay.motion.medium, easing = Patchbay.motion.easing), label = "tab") { shown ->
-            places.SaveableStateProvider(shown.name) {
-                when (shown) {
-                    PhoneTab.DEVICES -> LiveScreenPhone(live, onOpenDemo = openDemo)
-                    PhoneTab.AUTOMATIONS -> ScrollPage { AutomationsScreen(live) }
-                    PhoneTab.ACTIVITY -> ScrollPage { ActivityScreen(live) }
-                    PhoneTab.NETWORK -> ScrollPage { NetworkScreen(live) }
-                    PhoneTab.PLAN -> DemoPhone(home, trends, nowLabel, onLeave = { tab = demoFrom })
-                    PhoneTab.SETTINGS -> if (settings != null) ScrollPage { SettingsScreen(settings, live = live, onOpenDemo = openDemo) }
+    BoxWithConstraints(Modifier.fillMaxSize().background(Patchbay.colors.background)) {
+        val side = maxWidth >= 600.dp || maxHeight < 480.dp
+        val twoPanes = maxWidth >= TWO_PANES
+        val page: @Composable (Modifier) -> Unit = { m ->
+            NoticeHost(m) {
+                Crossfade(tab, Modifier.fillMaxSize(), tween(Patchbay.motion.medium, easing = Patchbay.motion.easing), label = "tab") { shown ->
+                    places.SaveableStateProvider(shown.name) {
+                        when (shown) {
+                            PhoneTab.HOME -> if (twoPanes) TwoPaneHome(live, onOpenDemo) else LiveScreenPhone(live, onOpenDemo = onOpenDemo)
+                            PhoneTab.AUTOMATIONS -> ScrollPage { AutomationsScreen(live, Modifier.widthIn(max = 720.dp)) }
+                            PhoneTab.SETTINGS -> if (settings != null) SettingsScreen(settings, live, Modifier.widthIn(max = 720.dp), onOpenDemo = onOpenDemo)
+                        }
+                    }
                 }
             }
         }
-        BottomBar(tab, (if (settings != null) PhoneTab.entries else PhoneTab.entries - PhoneTab.SETTINGS) - PhoneTab.PLAN) { tab = it }
-    }
-}
-
-@Composable
-private fun BottomBar(selected: PhoneTab, tabs: List<PhoneTab>, onSelect: (PhoneTab) -> Unit) {
-    val c = Patchbay.colors
-    Row(Modifier.fillMaxWidth().background(c.surface).padding(horizontal = Space.s, vertical = Space.xs)) {
-        tabs.forEach { t ->
-            val sel = t == selected
-            val color = if (sel) c.text else c.textSecondary
-            Column(
-                Modifier.weight(1f).height(60.dp).clip(Shapes.control)
-                    .semantics { this.selected = sel }
-                    .clickable(role = Role.Tab) { onSelect(t) },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
-            ) {
-                TabIcon(t, sel, color, Modifier.size(24.dp))
-                VSpace(Space.xxs)
-                PText(t.label, Patchbay.type.caption, color)
+        if (side) Row(Modifier.fillMaxSize()) {
+            Column(Modifier.width(96.dp).fillMaxHeight().background(Patchbay.colors.surface).verticalScroll(rememberScrollState()).padding(Space.xs)) {
+                tabs.forEach { TabButton(it, it == tab, Modifier.fillMaxWidth()) { tab = it } }
+            }
+            page(Modifier.weight(1f).fillMaxHeight())
+        } else Column(Modifier.fillMaxSize()) {
+            page(Modifier.weight(1f).fillMaxWidth())
+            Row(Modifier.fillMaxWidth().background(Patchbay.colors.surface).padding(horizontal = Space.s, vertical = Space.xs)) {
+                tabs.forEach { TabButton(it, it == tab, Modifier.weight(1f)) { tab = it } }
             }
         }
     }
 }
 
-/** Plain geometric tab icons (no icon font): tiles, a signal ring, a floor plan. Filled when selected. */
+private val TWO_PANES = 840.dp
+
+@Composable
+private fun TwoPaneHome(live: LiveHome, onOpenDemo: (() -> Unit)?) {
+    var open by rememberSaveable { mutableStateOf<String?>(null) }
+    LocalBackHandler.current(open != null) { open = null }
+    LiveScreenDesktop(live, selected = open?.let { DeviceId(it) }, onSelect = { open = it?.value }, onOpenDemo = onOpenDemo)
+}
+
+@Composable
+private fun TabButton(tab: PhoneTab, selected: Boolean, modifier: Modifier, onSelect: () -> Unit) {
+    val c = Patchbay.colors
+    val color = if (selected) c.text else c.textSecondary
+    Column(
+        modifier.defaultMinSize(minHeight = 60.dp).clip(Shapes.control)
+            .semantics { this.selected = selected }
+            .clickable(role = Role.Tab, onClick = onSelect).padding(vertical = Space.xs),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        TabIcon(tab, selected, color, Modifier.size(24.dp))
+        VSpace(Space.xxs)
+        // Like Android's own tab bars: these labels stop growing before three of them no longer fit.
+        val d = LocalDensity.current
+        CompositionLocalProvider(LocalDensity provides Density(d.density, d.fontScale.coerceAtMost(1.3f))) { PText(tab.label, Patchbay.type.caption, color, maxLines = 1) }
+    }
+}
+
+/** Plain geometric tab icons (no icon font): tiles, a play ring, sliders. Filled when selected. */
 @Composable
 private fun TabIcon(tab: PhoneTab, selected: Boolean, color: Color, modifier: Modifier) {
     val cutout = Patchbay.colors.surface
@@ -382,15 +261,11 @@ private fun TabIcon(tab: PhoneTab, selected: Boolean, color: Color, modifier: Mo
         val st = Stroke(sw)
         val s = size.minDimension
         when (tab) {
-            PhoneTab.DEVICES -> for (i in 0..1) for (j in 0..1) {
+            PhoneTab.HOME -> for (i in 0..1) for (j in 0..1) {
                 val tl = Offset(s * (0.1f + 0.46f * i), s * (0.1f + 0.46f * j))
                 val sz = Size(s * 0.34f, s * 0.34f)
                 val r = CornerRadius(s * 0.09f)
                 if (selected) drawRoundRect(color, tl, sz, r) else drawRoundRect(color, tl, sz, r, style = st)
-            }
-            PhoneTab.NETWORK -> {
-                drawCircle(color, s * 0.42f - sw / 2, style = st)
-                drawCircle(color, s * 0.14f)
             }
             PhoneTab.AUTOMATIONS -> {
                 // A ring with a play triangle: "run this".
@@ -399,12 +274,6 @@ private fun TabIcon(tab: PhoneTab, selected: Boolean, color: Color, modifier: Mo
                     moveTo(s * 0.42f, s * 0.32f); lineTo(s * 0.70f, s * 0.5f); lineTo(s * 0.42f, s * 0.68f); close()
                 }
                 if (selected) drawPath(tri, color) else drawPath(tri, color, style = st)
-            }
-            PhoneTab.ACTIVITY -> {
-                // A clock: a ring with two hands.
-                drawCircle(color, s * 0.42f - sw / 2, style = st)
-                drawLine(color, Offset(s * 0.5f, s * 0.5f), Offset(s * 0.5f, s * 0.26f), sw)
-                drawLine(color, Offset(s * 0.5f, s * 0.5f), Offset(s * 0.68f, s * 0.58f), sw)
             }
             PhoneTab.SETTINGS -> {
                 // Three sliders: a line each, with a knob at a different position.
@@ -416,34 +285,6 @@ private fun TabIcon(tab: PhoneTab, selected: Boolean, color: Color, modifier: Mo
                     else drawCircle(color, s * 0.11f, Offset(s * k, y), style = st)
                 }
             }
-            PhoneTab.PLAN -> {
-                val tl = Offset(s * 0.1f, s * 0.14f)
-                val sz = Size(s * 0.8f, s * 0.72f)
-                val r = CornerRadius(s * 0.08f)
-                if (selected) drawRoundRect(color, tl, sz, r) else drawRoundRect(color, tl, sz, r, style = st)
-                val line = if (selected) cutout else color
-                drawLine(line, Offset(s * 0.42f, s * 0.14f), Offset(s * 0.42f, s * 0.86f), sw)
-                drawLine(line, Offset(s * 0.42f, s * 0.5f), Offset(s * 0.9f, s * 0.5f), sw)
-            }
         }
-    }
-}
-
-@Composable
-private fun DemoPhone(home: Home, trends: TrendSource, nowLabel: String, onLeave: (() -> Unit)? = null) {
-    var focus by remember { mutableStateOf<Focus?>(null) }
-    val roomOf = { f: Focus -> (f as? Focus.DeviceFocus)?.let { home.device(it.device)?.roomId }?.let { Focus.RoomFocus(it) } }
-    LocalBackHandler.current(focus != null) { focus = focus?.let(roomOf) }
-    val c = Patchbay.colors
-    when (val f = focus) {
-        null -> Column(Modifier.fillMaxSize()) {
-            if (onLeave != null) BackBar("Leave the demo", onLeave)
-            HomeScreenPhone(home, nowLabel, onRoomClick = { focus = Focus.RoomFocus(it) })
-        }
-        is Focus.RoomFocus -> Column(Modifier.fillMaxSize().background(c.background)) {
-            BackBar(home.name) { focus = null }
-            ScrollPage { RoomInspector(home, f.room) { focus = it } }
-        }
-        is Focus.DeviceFocus -> DeviceScreenPhone(home, trends, f.device) { focus = roomOf(f) }
     }
 }

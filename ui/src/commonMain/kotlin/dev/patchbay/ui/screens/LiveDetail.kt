@@ -54,12 +54,12 @@ import kotlinx.coroutines.launch
 
 /** A device's page: its controls first, then its settings (name, room, favourite, removal) folded away until wanted. */
 @Composable
-fun LiveDetail(live: LiveHome, id: DeviceId, modifier: Modifier = Modifier, pairing: Pairing = rememberPairing(live)) {
+fun LiveDetail(live: LiveHome, id: DeviceId, modifier: Modifier = Modifier, setup: Setup = rememberSetup(live)) {
     val devices by live.devices.collectAsState()
     val d = devices.firstOrNull { it.device.id == id } ?: return
     var settingsOpen by rememberSaveable(id.value) { mutableStateOf(false) }
     Column(modifier) {
-        LiveDetailBody(live, d, pairing)
+        LiveDetailBody(live, d, setup)
         VSpace(Space.l)
         AdaptivePanel(live, d)
         // A device that isn't who it was has one useful next step, and it is in there.
@@ -71,7 +71,7 @@ fun LiveDetail(live: LiveHome, id: DeviceId, modifier: Modifier = Modifier, pair
             VSpace(Space.m)
             RoomPanel(live, d)
             VSpace(Space.m)
-            RemovePanel(live, id)
+            RemovePanel(live, d)
         }
     }
 }
@@ -93,17 +93,17 @@ private fun Disclosure(label: String, open: Boolean, onToggle: () -> Unit) {
 
 /** The controls for a live device, by what it is and what it can do. */
 @Composable
-private fun LiveDetailBody(live: LiveHome, d: LiveDevice, pairing: Pairing) {
-    val scope = rememberCoroutineScope()
+private fun LiveDetailBody(live: LiveHome, d: LiveDevice, setup: Setup) {
+    val notices = LocalNotices.current
     val id = d.device.id
-    val send: (Command) -> Unit = { cmd -> scope.launch { live.send(id, cmd) } }
-    val pair = { pairing.start(id) }
+    val send: (Command) -> Unit = { cmd -> notices.send(live, d, cmd) }
+    val pair = { setup.pair(id) }
     val snap = d.snapshot
     val kind = d.device.kind
     when {
         d.trustChanged -> TrustAlert(d)
         snap?.reachability == Reachability.OFFLINE && !d.needsPairing -> OfflineNotice(d)
-        kind == DeviceKind.CAMERA -> CameraPanel(d, onPair = pair, onWatch = { live.streamLease(id) })
+        kind == DeviceKind.CAMERA -> SensitiveGate { CameraPanel(d, onPair = pair, onWatch = { live.streamLease(id) }) }
         kind == DeviceKind.APPLIANCE && d.device.capability<Capability.Power>() == null -> DataPointsPanel(d, pair)
         d.needsPairing -> NeedsPairing(d, pair)
         kind == DeviceKind.LIGHT -> LightPanel(d, onCommand = send)
@@ -235,25 +235,14 @@ private fun OfflineNotice(d: LiveDevice) {
     }
 }
 
-/** Forget a device and its saved pairing. Two taps, because it can't be undone (it can be found and paired again). */
+/** Forget a device and its saved pairing. One tap, with Undo at the bottom of the screen for a few seconds. */
 @Composable
-internal fun RemovePanel(live: LiveHome, id: DeviceId) {
-    val c = Patchbay.colors
-    val scope = rememberCoroutineScope()
-    var confirming by remember { mutableStateOf(false) }
+internal fun RemovePanel(live: LiveHome, d: LiveDevice) {
+    val notices = LocalNotices.current
     Panel(Modifier.fillMaxWidth()) {
-        Legend("Remove device")
-        VSpace(Space.xs)
-        PText("Forgets this device and its pairing. It comes back on the next scan, unpaired.", Patchbay.type.caption, c.textSecondary)
+        PText("Forgets this device and its pairing. It comes back on the next scan, unpaired.", Patchbay.type.caption, Patchbay.colors.textSecondary)
         VSpace(Space.s)
-        if (!confirming) {
-            PButton("Remove…", { confirming = true })
-        } else {
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                PButton("Confirm remove", { scope.launch { live.forget(id) } }, Modifier.weight(1f), ButtonKind.DESTRUCTIVE)
-                PButton("Cancel", { confirming = false }, Modifier.weight(1f))
-            }
-        }
+        PButton("Remove ${d.device.name}", { notices.remove(live, d) }, kind = ButtonKind.DESTRUCTIVE)
     }
 }
 

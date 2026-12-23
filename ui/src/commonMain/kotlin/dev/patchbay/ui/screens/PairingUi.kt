@@ -1,28 +1,17 @@
 package dev.patchbay.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.home.LiveDevice
@@ -39,17 +28,15 @@ import dev.patchbay.core.result.errorOrNull
 import dev.patchbay.ui.designsystem.BusyArc
 import dev.patchbay.ui.designsystem.ButtonKind
 import dev.patchbay.ui.designsystem.ChoiceGrid
-import dev.patchbay.ui.designsystem.FormFactor
 import dev.patchbay.ui.designsystem.HSpace
 import dev.patchbay.ui.designsystem.Legend
 import dev.patchbay.ui.designsystem.PButton
 import dev.patchbay.ui.designsystem.PField
+import dev.patchbay.ui.designsystem.PSlider
 import dev.patchbay.ui.designsystem.PText
 import dev.patchbay.ui.designsystem.PToggle
-import dev.patchbay.ui.designsystem.Panel
 import dev.patchbay.ui.designsystem.Patchbay
 import dev.patchbay.ui.designsystem.Readout
-import dev.patchbay.ui.designsystem.Shapes
 import dev.patchbay.ui.designsystem.Space
 import dev.patchbay.ui.designsystem.Tone
 import dev.patchbay.ui.designsystem.VSpace
@@ -77,12 +64,14 @@ class PairingDialogState : PairingPrompt {
     private var job: Job? = null
 
     /** Pairs [device], one at a time. A cancelled attempt leaves nothing on screen; a failed one says why. */
-    fun start(scope: CoroutineScope, live: LiveHome, device: DeviceId) {
+    fun start(scope: CoroutineScope, live: LiveHome, device: DeviceId, onPaired: () -> Unit = {}) {
         if (job?.isActive == true) return
         job = scope.launch {
             step = Step.Instruction("Connecting…")
             val error = live.pair(device, this@PairingDialogState).errorOrNull()
-            if (isActive) done(error?.takeIf { it !is PatchbayError.Cancelled }?.message)
+            if (!isActive) return@launch
+            done(error?.takeIf { it !is PatchbayError.Cancelled }?.message)
+            if (error == null) onPaired()
         }
     }
 
@@ -122,38 +111,45 @@ class PairingDialogState : PairingPrompt {
     }
 }
 
-/** Pairing for one screen: the dialog's state, and a way to start it that outlives the list it was tapped in. */
-class Pairing(private val live: LiveHome, private val scope: CoroutineScope) {
-    val dialog = PairingDialogState()
-    fun start(device: DeviceId) = dialog.start(scope, live, device)
+/** Setting devices up from one screen: pairing, then a name and a room. Outlives the list it was started from. */
+class Setup(private val live: LiveHome, private val scope: CoroutineScope) {
+    val pairing = PairingDialogState()
+
+    /** Devices waiting for [SetupSheet], one after the other. */
+    var placing by mutableStateOf<List<DeviceId>>(emptyList())
+
+    /** Found by the last search and not looked at yet. */
+    var fresh by mutableStateOf<List<DeviceId>>(emptyList())
+
+    fun pair(device: DeviceId) = pairing.start(scope, live, device) { placing = listOf(device) }
+
+    /** Searches, and remembers what is new. */
+    fun find() {
+        scope.launch {
+            val before = live.devices.value.map { it.device.id }.toSet()
+            live.scan()
+            fresh = live.devices.value.map { it.device.id }.filterNot { it in before }
+        }
+    }
 }
 
 @Composable
-fun rememberPairing(live: LiveHome): Pairing {
-    val scope = rememberCoroutineScope()
-    return remember(live) { Pairing(live, scope) }
+fun rememberSetup(live: LiveHome): Setup {
+    val scope = LocalNotices.current.scope
+    return remember(live) { Setup(live, scope) }
 }
 
-/**
- * The pairing steps over whatever screen started them, so they are in view however far the list was scrolled. Taps outside do nothing: a
- * code half typed isn't lost to a stray touch. Back answers like Cancel.
- */
+/** The pairing steps over whatever screen started them, so they are in view however far the list was scrolled. */
 @Composable
 internal fun PairingSheet(state: PairingDialogState) {
-    if (state.step == null) return
-    LocalBackHandler.current(true) { state.dismiss() }
-    val phone = Patchbay.formFactor == FormFactor.PHONE
-    Box(
-        Modifier.fillMaxSize().background(Patchbay.colors.background.copy(alpha = 0.72f)).pointerInput(Unit) { detectTapGestures { } },
-        contentAlignment = if (phone) Alignment.BottomCenter else Alignment.Center,
-    ) { PairingPanel(state, Modifier.padding(Space.l).widthIn(max = 480.dp).verticalScroll(rememberScrollState())) }
+    if (state.step != null) Sheet(onBack = { state.dismiss() }) { PairingSteps(state) }
 }
 
 @Composable
-fun PairingPanel(state: PairingDialogState, modifier: Modifier = Modifier) {
+internal fun PairingSteps(state: PairingDialogState) {
     val c = Patchbay.colors
     val step = state.step ?: return
-    Panel(modifier.fillMaxWidth().border(Space.hair, c.outline, Shapes.panel)) {
+    Column {
         Legend("Pairing")
         VSpace(Space.s)
         when (step) {
@@ -233,13 +229,14 @@ fun TvPanel(live: LiveDevice, onCommand: (Command) -> Unit, modifier: Modifier =
             VSpace(Space.l)
         }
         Legend("Volume")
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Readout(vol?.level?.toString() ?: "—", "/ 100", Patchbay.type.valueL, spokenUnit = "of 100", label = "Volume")
-        }
-        VSpace(Space.s)
+        // Shown where the finger is; sent when it lets go, and now and then on the way.
+        var dragged by remember(vol?.level) { mutableStateOf<Int?>(null) }
+        val level = dragged ?: vol?.level
+        Readout(level?.toString() ?: "—", "/ 100", Patchbay.type.valueL, spokenUnit = "of 100", label = "Volume")
+        PSlider("Volume", level ?: 0, { v, done -> dragged = v; if (done) onCommand(Command.SetVolume(v)) }, enabled = vol != null)
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            for ((label, step) in listOf("−5" to -5, "−1" to -1, "+1" to 1, "+5" to 5)) {
-                PButton(label, { vol?.let { onCommand(Command.SetVolume((it.level + step).coerceIn(0, 100))) } }, Modifier.weight(1f), enabled = vol != null)
+            for ((label, step) in listOf("−" to -1, "+" to 1)) {
+                PButton(label, { level?.let { l -> (l + step).coerceIn(0, 100).let { dragged = it; onCommand(Command.SetVolume(it)) } } }, Modifier.weight(1f), enabled = vol != null, repeats = true)
             }
         }
         PToggle("Mute", vol?.muted ?: false, { onCommand(Command.SetMute(it)) })

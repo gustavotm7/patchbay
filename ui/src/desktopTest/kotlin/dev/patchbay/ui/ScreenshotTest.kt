@@ -1,19 +1,22 @@
 package dev.patchbay.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import dev.patchbay.core.home.LiveDevice
 import dev.patchbay.core.home.ScanState
 import dev.patchbay.simulators.DemoHome
-import dev.patchbay.ui.designsystem.Fmt
+import dev.patchbay.simulators.DemoLiveHome
 import dev.patchbay.ui.designsystem.FormFactor
 import dev.patchbay.ui.designsystem.PatchbayColors
 import dev.patchbay.ui.designsystem.PatchbayPalettes
@@ -21,24 +24,25 @@ import dev.patchbay.ui.designsystem.PatchbayTheme
 import dev.patchbay.ui.screens.ActivityScreen
 import dev.patchbay.ui.screens.AppSettings
 import dev.patchbay.ui.screens.Appearance
+import dev.patchbay.ui.screens.AutomationEditor
 import dev.patchbay.ui.screens.AutomationsScreen
 import dev.patchbay.ui.screens.DesignSheet
-import dev.patchbay.ui.screens.DesktopShell
-import dev.patchbay.ui.screens.DeviceScreenPhone
-import dev.patchbay.ui.screens.Focus
-import dev.patchbay.ui.screens.HomeScreenPhone
+import dev.patchbay.ui.screens.DesktopApp
 import dev.patchbay.ui.screens.LanAccess
 import dev.patchbay.ui.screens.LanStatus
-import dev.patchbay.ui.screens.LightPanel
 import dev.patchbay.ui.screens.LiveDetail
+import dev.patchbay.ui.screens.LiveDeviceList
 import dev.patchbay.ui.screens.LocalLanAccess
 import dev.patchbay.ui.screens.NetworkScreen
+import dev.patchbay.ui.screens.NoticeHost
 import dev.patchbay.ui.screens.PairingDialogState
 import dev.patchbay.ui.screens.PairingSheet
 import dev.patchbay.ui.screens.PhoneApp
-import dev.patchbay.ui.screens.ScrollPage
+import dev.patchbay.ui.screens.SceneEditor
 import dev.patchbay.ui.screens.Section
 import dev.patchbay.ui.screens.SettingsScreen
+import dev.patchbay.ui.screens.SetupSheet
+import dev.patchbay.ui.screens.rememberSetup
 import java.io.File
 import kotlin.math.abs
 import kotlin.test.Test
@@ -63,8 +67,6 @@ class ScreenshotTest {
     private val record = System.getProperty("patchbay.screens.record") == "true"
 
     private val home = DemoHome.home()
-    private val trends = DemoHome.trends
-    private val now = Fmt.timeOfDay(DemoHome.DEMO_NOW.value)
 
     private data class Size(val w: Int, val h: Int, val density: Float)
 
@@ -79,70 +81,76 @@ class ScreenshotTest {
 
     @Test
     fun renderAll() {
-        for (palette in PatchbayPalettes.all) {
-            val t = palette.name
-            shot("home_phone_$t", phoneTall, palette, FormFactor.PHONE) { HomeScreenPhone(home, now) }
-            shot("thermostat_phone_$t", phoneTall, palette, FormFactor.PHONE) { DeviceScreenPhone(home, trends, DemoHome.Ids.THERMOSTAT) }
-            shot("printer_phone_$t", phoneTall, palette, FormFactor.PHONE) { DeviceScreenPhone(home, trends, DemoHome.Ids.PRINTER) }
-            shot("home_desktop_$t", desktop, palette, FormFactor.DESKTOP) {
-                DesktopShell(home, trends, Focus.RoomFocus(DemoHome.Ids.WORKSHOP), now)
-            }
-            shot("thermostat_desktop_$t", desktop, palette, FormFactor.DESKTOP) {
-                DesktopShell(home, trends, Focus.DeviceFocus(DemoHome.Ids.THERMOSTAT), now)
-            }
-            shot("printer_desktop_$t", desktop, palette, FormFactor.DESKTOP) {
-                DesktopShell(home, trends, Focus.DeviceFocus(DemoHome.Ids.PRINTER), now)
-            }
-            shot("designsystem_$t", sheet, palette, FormFactor.DESKTOP) { DesignSheet() }
-            shot("live_phone_$t", phone, palette, FormFactor.PHONE) { PhoneApp(home, trends, now, FakeLiveHome(home)) }
-            shot("light_phone_$t", phone, palette, FormFactor.PHONE) {
-                val lamp = home.device(DemoHome.Ids.FLOOR_LAMP)!!
-                Column(Modifier.fillMaxSize().background(palette.background).padding(16.dp)) {
-                    LightPanel(LiveDevice(lamp, home.snapshot(lamp.id)), onCommand = {})
-                }
-            }
-        }
         val settings = AppSettings(
             Appearance.SYSTEM, {}, {}, "windows-dpapi", "C:\\Users\\you\\Desktop\\Patchbay\\PatchbayData", portable = true, version = "0.1.0",
         )
+        for (palette in PatchbayPalettes.all) {
+            val t = palette.name
+            shot("thermostat_phone_$t", phoneTall, palette, FormFactor.PHONE) { Page(palette) { LiveDetail(DemoLiveHome(), DemoHome.Ids.THERMOSTAT) } }
+            shot("printer_phone_$t", phoneTall, palette, FormFactor.PHONE) { Page(palette) { LiveDetail(DemoLiveHome(), DemoHome.Ids.PRINTER) } }
+            shot("designsystem_$t", sheet, palette, FormFactor.DESKTOP) { DesignSheet() }
+            shot("live_phone_$t", phone, palette, FormFactor.PHONE) { PhoneApp(FakeLiveHome(home), settings, ::DemoLiveHome) }
+            shot("light_phone_$t", phone, palette, FormFactor.PHONE) { Page(palette) { LiveDetail(DemoLiveHome(), DemoHome.Ids.FLOOR_LAMP) } }
+        }
         // What someone new sees: before the first search, after one that found nothing, and while pairing.
         fun empty(state: ScanState) = object : FakeLiveHome(home, emptyList()) { override val scanState: StateFlow<ScanState> = MutableStateFlow(state) }
         shot("firstrun_phone_dark", phone, PatchbayPalettes.Dark, FormFactor.PHONE) {
-            CompositionLocalProvider(LocalLanAccess provides LanAccess(LanStatus.NEEDS_PERMISSION)) { PhoneApp(home, trends, now, empty(ScanState.IDLE), settings) }
+            CompositionLocalProvider(LocalLanAccess provides LanAccess(LanStatus.NEEDS_PERMISSION)) { PhoneApp(empty(ScanState.IDLE), settings, ::DemoLiveHome) }
         }
-        shot("nothingfound_phone_dark", phone, PatchbayPalettes.Dark, FormFactor.PHONE) { PhoneApp(home, trends, now, empty(ScanState.DONE), settings) }
+        shot("nothingfound_phone_dark", phone, PatchbayPalettes.Dark, FormFactor.PHONE) { PhoneApp(empty(ScanState.DONE), settings, ::DemoLiveHome) }
         val pairing = PairingDialogState()
         CoroutineScope(Dispatchers.Unconfined).launch { pairing.confirmFingerprint("LG OLED", "3F:9A:12:C4:55:0E:7B:21:9D:44:A0:6C:EE:18:73:02") }
-        shot("pairing_phone_dark", phone, PatchbayPalettes.Dark, FormFactor.PHONE) { PhoneApp(home, trends, now, FakeLiveHome(home), settings); PairingSheet(pairing) }
-        shot("device_phone_dark", phoneTall, PatchbayPalettes.Dark, FormFactor.PHONE) { ScrollPage(Modifier.background(PatchbayPalettes.Dark.background)) { LiveDetail(FakeLiveHome(home), DemoHome.Ids.FLOOR_LAMP) } }
-        shot("network_phone_dark", phoneTall, PatchbayPalettes.Dark, FormFactor.PHONE) {
-            Column(Modifier.fillMaxSize().background(PatchbayPalettes.Dark.background).padding(16.dp)) { NetworkScreen(FakeLiveHome(home)) }
+        shot("pairing_phone_dark", phone, PatchbayPalettes.Dark, FormFactor.PHONE) { PhoneApp(FakeLiveHome(home), settings, ::DemoLiveHome); PairingSheet(pairing) }
+        val dark = PatchbayPalettes.Dark
+        shot("setup_phone_dark", phone, dark, FormFactor.PHONE) {
+            NoticeHost {
+                val live = remember { FakeLiveHome(home) }
+                val setup = rememberSetup(live).also { it.placing = listOf(DemoHome.Ids.FLOOR_LAMP) }
+                Page(dark) { LiveDeviceList(live, null, {}, setup = setup) }
+                SetupSheet(live, setup)
+            }
         }
-        shot("settings_phone_dark", phoneTall, PatchbayPalettes.Dark, FormFactor.PHONE) {
-            Column(Modifier.fillMaxSize().background(PatchbayPalettes.Dark.background).padding(16.dp)) { SettingsScreen(settings, live = FakeLiveHome(home)) }
+        shot("tv_phone_dark", phoneTall, dark, FormFactor.PHONE) { Page(dark) { LiveDetail(DemoLiveHome(), DemoHome.Ids.TV) } }
+        shot("network_phone_dark", phoneTall, dark, FormFactor.PHONE) { Page(dark) { NetworkScreen(FakeLiveHome(home)) } }
+        shot("settings_phone_dark", phone, dark, FormFactor.PHONE) { Box(Modifier.background(dark.background)) { SettingsScreen(settings.phone(), FakeLiveHome(home), onOpenDemo = {}) } }
+        shot("settings_desktop_dark", desktop, dark, FormFactor.DESKTOP) { DesktopApp(FakeLiveHome(home), settings, ::DemoLiveHome, Section.SETTINGS) }
+        shot("automations_phone_dark", phoneTall, dark, FormFactor.PHONE) { Page(dark) { AutomationsScreen(FakeLiveHome(home)) } }
+        shot("automation_edit_phone_dark", phoneTall, dark, FormFactor.PHONE) {
+            val live = FakeLiveHome(home)
+            Page(dark) { AutomationEditor(live, live.automations.value[2]) {} }
         }
-        shot("settings_desktop_dark", desktop, PatchbayPalettes.Dark, FormFactor.DESKTOP) {
-            DesktopShell(home, trends, Focus.RoomFocus(DemoHome.Ids.WORKSHOP), now, section = Section.SETTINGS, live = FakeLiveHome(home), settings = settings)
+        shot("scene_edit_phone_dark", phoneTall, dark, FormFactor.PHONE) {
+            val live = FakeLiveHome(home)
+            Page(dark) { SceneEditor(live, live.scenes.value[0]) {} }
         }
-        shot("automations_phone_dark", phoneTall, PatchbayPalettes.Dark, FormFactor.PHONE) {
-            Column(Modifier.fillMaxSize().background(PatchbayPalettes.Dark.background).padding(16.dp)) { AutomationsScreen(FakeLiveHome(home)) }
+        shot("activity_phone_dark", phoneTall, dark, FormFactor.PHONE) { Page(dark) { ActivityScreen(FakeLiveHome(home)) } }
+        shot("live_desktop_dark", desktop, dark, FormFactor.DESKTOP) { DesktopApp(FakeLiveHome(home), settings, ::DemoLiveHome) }
+        shot("demo_phone_dark", phone, dark, FormFactor.PHONE) { PhoneApp(DemoLiveHome(), settings, ::DemoLiveHome) }
+        shot("live_landscape_dark", Size(915, 412, 2f), dark, FormFactor.PHONE) { PhoneApp(FakeLiveHome(home), settings, ::DemoLiveHome) }
+        shot("live_tablet_light", Size(1100, 760, 1.5f), PatchbayPalettes.Light, FormFactor.PHONE) { PhoneApp(FakeLiveHome(home), settings, ::DemoLiveHome) }
+        // Android's largest text: nothing may be cut off or overlap.
+        shot("live_phone_large_text", phoneTall, dark, FormFactor.PHONE, fontScale = 2f) { PhoneApp(FakeLiveHome(home), settings, ::DemoLiveHome) }
+        shot("settings_phone_large_text", phoneTall, dark, FormFactor.PHONE, fontScale = 2f) { Box(Modifier.background(dark.background)) { SettingsScreen(settings.phone(), FakeLiveHome(home), onOpenDemo = {}) } }
+        shot("automation_edit_phone_large_text", phoneTall, dark, FormFactor.PHONE, fontScale = 2f) {
+            val live = FakeLiveHome(home)
+            Page(dark) { AutomationEditor(live, live.automations.value[1]) {} }
         }
-        shot("activity_phone_dark", phoneTall, PatchbayPalettes.Dark, FormFactor.PHONE) {
-            Column(Modifier.fillMaxSize().background(PatchbayPalettes.Dark.background).padding(16.dp)) { ActivityScreen(FakeLiveHome(home)) }
-        }
-        shot("live_desktop_dark", desktop, PatchbayPalettes.Dark, FormFactor.DESKTOP) {
-            DesktopShell(home, trends, Focus.RoomFocus(DemoHome.Ids.WORKSHOP), now, section = Section.INVENTORY, live = FakeLiveHome(home))
-        }
-        // Above-the-fold phone render (what you see without scrolling).
-        shot("home_phone_dark_fold", phone, PatchbayPalettes.Dark, FormFactor.PHONE) { HomeScreenPhone(home, now) }
         if (failures.isNotEmpty()) fail("Screenshots differ from goldens:\n" + failures.joinToString("\n"))
     }
 
-    private fun shot(name: String, size: Size, palette: PatchbayColors, ff: FormFactor, content: @Composable () -> Unit) {
+    /** One screen on the palette's background, scrolled to the top. */
+    @Composable
+    private fun Page(palette: PatchbayColors, content: @Composable () -> Unit) = NoticeHost(Modifier.fillMaxSize().background(palette.background)) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) { content() }
+    }
+
+    private fun AppSettings.phone() = AppSettings(appearance, onAppearance, onLockNow, "android-keystore", "On this phone", portable = false, version = version, onAddWidget = {}, onAddTile = {}, onShare = {})
+
+    private fun shot(name: String, size: Size, palette: PatchbayColors, ff: FormFactor, fontScale: Float = 1f, content: @Composable () -> Unit) {
         val scene = ImageComposeScene(
             width = (size.w * size.density).toInt(),
             height = (size.h * size.density).toInt(),
-            density = Density(size.density),
+            density = Density(size.density, fontScale),
         ) {
             PatchbayTheme(palette, DesktopFonts.typefaces, ff) { content() }
         }

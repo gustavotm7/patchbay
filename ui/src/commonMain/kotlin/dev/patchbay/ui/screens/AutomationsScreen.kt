@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -13,41 +14,30 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import dev.patchbay.core.home.Automation
-import dev.patchbay.core.home.AutomationCondition
-import dev.patchbay.core.home.DayPoint
-import dev.patchbay.core.home.DeviceEvent
 import dev.patchbay.core.home.LiveHome
-import dev.patchbay.core.home.Names
-import dev.patchbay.core.home.TimeWindow
-import dev.patchbay.core.model.CapabilityState
-import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.model.DeviceKind
-import dev.patchbay.core.model.Reachability
-import dev.patchbay.core.result.PatchbayResult
-import dev.patchbay.core.result.errorOrNull
-import dev.patchbay.ui.designsystem.ButtonKind
-import dev.patchbay.ui.designsystem.ChoiceGrid
 import dev.patchbay.ui.designsystem.HSpace
 import dev.patchbay.ui.designsystem.Legend
 import dev.patchbay.ui.designsystem.PButton
-import dev.patchbay.ui.designsystem.PField
+import dev.patchbay.ui.designsystem.PSwitch
 import dev.patchbay.ui.designsystem.PText
 import dev.patchbay.ui.designsystem.PToggle
 import dev.patchbay.ui.designsystem.Panel
 import dev.patchbay.ui.designsystem.Patchbay
-import dev.patchbay.ui.designsystem.Segmented
 import dev.patchbay.ui.designsystem.Shapes
 import dev.patchbay.ui.designsystem.Space
-import dev.patchbay.ui.designsystem.TimeField
 import dev.patchbay.ui.designsystem.VSpace
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -68,106 +58,72 @@ internal fun ConfirmingDelete(what: String, onConfirm: () -> Unit) {
     ) { PText(if (armed) "Tap again to delete" else "Delete", Patchbay.type.caption, if (armed) c.alarm else c.textSecondary) }
 }
 
-/** Scenes, schedules and away mode: the things you set up once, kept off the home screen. */
+/** Scenes, schedules and away mode: the things you set up once, kept off the home screen. Making or changing one takes over the page. */
 @Composable
 fun AutomationsScreen(live: LiveHome, modifier: Modifier = Modifier) {
-    val c = Patchbay.colors
+    val scenes by live.scenes.collectAsState()
+    val automations by live.automations.collectAsState()
+    // "scene", "automation", or either with ":id" to change one.
+    var editing by rememberSaveable { mutableStateOf<String?>(null) }
+    val close = { editing = null }
+    val id = editing?.substringAfter(':', "")?.ifEmpty { null }
     Column(modifier) {
-        PText("Automations", Patchbay.type.largeTitle)
-        PText("Scenes, schedules and away mode.", Patchbay.type.body, c.textSecondary)
-        VSpace(Space.l)
-        AwayPanel(live)
-        ScenesPanel(live)
-        AutomationsPanel(live)
+        when (editing?.substringBefore(':')) {
+            "scene" -> key(editing) { SceneEditor(live, scenes.firstOrNull { it.id == id }, close) }
+            "automation" -> key(editing) { AutomationEditor(live, automations.firstOrNull { it.id == id }, close) }
+            else -> {
+                PText("Automations", Patchbay.type.largeTitle)
+                PText("Scenes, schedules and away mode.", Patchbay.type.body, Patchbay.colors.textSecondary)
+                VSpace(Space.l)
+                ScenesPanel(live) { editing = "scene" + if (it == null) "" else ":$it" }
+                AutomationsPanel(live) { editing = "automation" + if (it == null) "" else ":$it" }
+                AwayPanel(live)
+            }
+        }
     }
 }
 
-/** Saved scenes with a Run button each, and a way to make a new one from the lights and plugs as they are right now. */
+/** A saved thing you can open to change, with one action beside it. */
 @Composable
-internal fun ScenesPanel(live: LiveHome) {
+private fun EditableRow(title: String, detail: String, detailColor: Color, onOpen: () -> Unit, action: @Composable () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(
+            Modifier.weight(1f).defaultMinSize(minHeight = Space.touchTarget).clip(Shapes.control)
+                .clickable(role = Role.Button, onClickLabel = "Change $title", onClick = onOpen).padding(vertical = Space.xs),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            PText(title, Patchbay.type.bodyStrong)
+            PText(detail, Patchbay.type.caption, detailColor)
+        }
+        HSpace(Space.m)
+        action()
+    }
+}
+
+/** Saved scenes with a Run button each; tap one to change it. */
+@Composable
+internal fun ScenesPanel(live: LiveHome, onEdit: (String?) -> Unit) {
     val c = Patchbay.colors
     val scenes by live.scenes.collectAsState()
     val devices by live.devices.collectAsState()
-    val scope = rememberCoroutineScope()
-    val eligible = devices.filter {
-        (it.device.kind == DeviceKind.LIGHT || it.device.kind == DeviceKind.PLUG) &&
-            it.snapshot?.reachability == Reachability.ONLINE && it.snapshot?.state<CapabilityState.PowerState>() != null ||
-            it.device.kind == DeviceKind.THERMOSTAT && it.snapshot?.reachability == Reachability.ONLINE && it.snapshot?.state<CapabilityState.ThermostatState>() != null ||
-            (it.device.kind == DeviceKind.TV || it.device.kind == DeviceKind.MEDIA_RECEIVER || it.device.kind == DeviceKind.SPEAKER) &&
-            it.snapshot?.reachability == Reachability.ONLINE && it.snapshot?.state<CapabilityState.VolumeState>() != null
-    }
-    if (scenes.isEmpty() && eligible.isEmpty()) return
-    var creating by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
-    var picked by remember { mutableStateOf(setOf<DeviceId>()) }
-    var message by remember { mutableStateOf<String?>(null) }
+    val notices = LocalNotices.current
     Panel(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Legend("Scenes")
-                if (scenes.isEmpty() && !creating) PText("One tap sets several lights and plugs the way they are now.", Patchbay.type.caption, c.textSecondary)
+                if (scenes.isEmpty()) PText("One tap sets several lights, plugs and volumes the way they are now.", Patchbay.type.caption, c.textSecondary)
             }
-            if (!creating && eligible.isNotEmpty()) {
-                PButton("All off", {
-                    scope.launch {
-                        message = live.allOffSentence()
-                    }
-                })
-                HSpace(Space.s)
-                PButton("New scene", { creating = true; message = null; picked = eligible.map { it.device.id }.toSet() })
-            }
+            PButton("New scene", { onEdit(null) }, enabled = devices.any(::sceneable))
         }
         scenes.forEach { sc ->
             VSpace(Space.s)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    PText(sc.name, Patchbay.type.bodyStrong)
-                    PText("${sc.devices.size} devices", Patchbay.type.caption, c.textSecondary)
-                }
-                ConfirmingDelete(sc.name) { scope.launch { live.deleteScene(sc.id) } }
-                HSpace(Space.xs)
-                PButton("Run", {
-                    scope.launch {
-                        message = live.runScene(sc.id).sentence { "${sc.name}: done" }
-                    }
-                }, kind = ButtonKind.PRIMARY)
+            EditableRow(sc.name, if (sc.devices.size == 1) "1 device" else "${sc.devices.size} devices", c.textSecondary, { onEdit(sc.id) }) {
+                PButton("Run", { notices.runScene(live, sc) })
             }
-        }
-        message?.let {
-            VSpace(Space.s)
-            PText(it, Patchbay.type.caption, c.textSecondary)
-        }
-        if (creating) {
-            VSpace(Space.m)
-            PField("Name", name, { name = Names.typing(it) })
-            VSpace(Space.s)
-            PText("Include", Patchbay.type.bodyStrong)
-            eligible.forEach { d ->
-                PToggle(d.device.name, d.device.id in picked, { on -> picked = if (on) picked + d.device.id else picked - d.device.id })
-            }
-            VSpace(Space.s)
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                PButton(
-                    "Save scene", {
-                        scope.launch {
-                            when (val r = live.saveScene(name, picked.toList())) {
-                                is PatchbayResult.Ok -> { creating = false; name = ""; message = null }
-                                is PatchbayResult.Err -> message = r.error.message
-                            }
-                        }
-                    },
-                    Modifier.weight(1f), ButtonKind.PRIMARY, enabled = name.isNotBlank() && picked.isNotEmpty(),
-                )
-                PButton("Cancel", { creating = false; message = null }, Modifier.weight(1f))
-            }
-            VSpace(Space.xs)
-            PText("Saves each device's power, brightness and colour as they are right now.", Patchbay.type.caption, c.textTertiary)
         }
     }
     VSpace(Space.l)
 }
-
-internal val DAY_LETTERS = listOf("M", "T", "W", "T", "F", "S", "S")
 
 internal fun daysText(days: Set<Int>): String = when {
     days.size == 7 -> "Every day"
@@ -181,176 +137,34 @@ internal fun whenText(a: Automation): String {
     val only = a.condition?.describe()?.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: ""
     val t = a.trigger
     if (t != null) return "When ${t.deviceName ?: "a removed device"} ${t.event.label}$only"
-    return (a.sun?.let { sunName -> sunName.replaceFirstChar { ch -> ch.uppercase() } + if (a.offsetMinutes != 0) " %+d min".format(a.offsetMinutes) else "" }
+    return (a.sun?.let { sunText(it, a.offsetMinutes) }
         ?: "%02d:%02d".format(a.hour, a.minute)) + " · ${daysText(a.days)}$only"
 }
 
-/** Run a scene at a time on chosen days, or when a device does something. Only while Patchbay is open or in the tray; the panel says so. */
+/** What runs by itself, each with its switch; tap one to change it. */
 @Composable
-internal fun AutomationsPanel(live: LiveHome) {
+internal fun AutomationsPanel(live: LiveHome, onEdit: (String?) -> Unit) {
     val c = Patchbay.colors
     val automations by live.automations.collectAsState()
     val scenes by live.scenes.collectAsState()
     val scope = rememberCoroutineScope()
-    if (scenes.isEmpty() && automations.isEmpty()) return
-    var creating by remember { mutableStateOf(false) }
-    var name by remember { mutableStateOf("") }
-    var time by remember { mutableStateOf("07:30") }
-    var sceneId by remember { mutableStateOf<String?>(null) }
-    var whenKind by remember { mutableStateOf("time") }
-    var offset by remember { mutableStateOf("0") }
-    val devices by live.devices.collectAsState()
-    val watchable = devices.filter { DeviceEvent.availableFor(it.device.capabilities).isNotEmpty() }
-    var pickedDevice by remember { mutableStateOf<DeviceId?>(null) }
-    var pickedEvent by remember { mutableStateOf<DeviceEvent?>(null) }
-    var windowKind by remember { mutableStateOf("any") }
-    var fromText by remember { mutableStateOf("18:00") }
-    var untilText by remember { mutableStateOf("23:00") }
-    var presence by remember { mutableStateOf("either") }
-    val location by live.location.collectAsState()
-    var days by remember { mutableStateOf(setOf(1, 2, 3, 4, 5, 6, 7)) }
-    var error by remember { mutableStateOf<String?>(null) }
-    fun saved(r: PatchbayResult<Unit>) {
-        error = r.errorOrNull()?.message
-        if (error == null) { creating = false; name = "" }
-    }
     Panel(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Legend("Automations")
-                PText("Run a scene at a set time, at sunrise or sunset, or when a device does something. Works ${whileRunning()}.", Patchbay.type.caption, c.textSecondary)
+                PText(
+                    if (scenes.isEmpty()) "Make a scene first; an automation runs it for you." else "Run a scene at a time, at sunrise or sunset, or when a device does something. Works ${whileRunning()}.",
+                    Patchbay.type.caption, c.textSecondary,
+                )
             }
-            if (!creating && scenes.isNotEmpty()) PButton("New", { creating = true; error = null; sceneId = scenes.first().id })
+            HSpace(Space.m)
+            PButton("New", { onEdit(null) }, enabled = scenes.isNotEmpty())
         }
         automations.forEach { a ->
             VSpace(Space.s)
-            PToggle(a.name, a.enabled, { on -> scope.launch { live.setAutomationEnabled(a.id, on) } })
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PText(
-                    whenText(a) + " · ${a.sceneName ?: "scene deleted"}",
-                    Patchbay.type.caption, if (a.sceneName == null || (a.trigger != null && a.trigger?.deviceName == null)) c.attention else c.textSecondary, Modifier.weight(1f),
-                )
-                ConfirmingDelete(a.name) { scope.launch { live.deleteAutomation(a.id) } }
-            }
-        }
-        if (creating) {
-            VSpace(Space.m)
-            PField("Name", name, { name = Names.typing(it) })
-            VSpace(Space.s)
-            PText("Scene", Patchbay.type.bodyStrong)
-            VSpace(Space.xs)
-            ChoiceGrid(scenes, scenes.firstOrNull { it.id == sceneId }, { it.name }, { sceneId = it.id })
-            VSpace(Space.s)
-            VSpace(Space.xs)
-            PText("When", Patchbay.type.bodyStrong)
-            VSpace(Space.xs)
-            Segmented(listOf("time", "sunrise", "sunset", "device"), whenKind, { it.replaceFirstChar { ch -> ch.uppercase() } }, { whenKind = it }, Modifier.fillMaxWidth())
-            VSpace(Space.s)
-            if (whenKind == "device") {
-                if (watchable.isEmpty()) {
-                    PText("No device Patchbay can watch yet. Lights, plugs, TVs and printers can.", Patchbay.type.caption, c.attention)
-                } else {
-                    PText("Device", Patchbay.type.bodyStrong)
-                    VSpace(Space.xs)
-                    ChoiceGrid(
-                        watchable, watchable.firstOrNull { it.device.id == pickedDevice }, { it.device.name },
-                        { pickedDevice = it.device.id; pickedEvent = DeviceEvent.availableFor(it.device.capabilities).first() },
-                    )
-                    VSpace(Space.xs)
-                    watchable.firstOrNull { it.device.id == pickedDevice }?.let { picked ->
-                        VSpace(Space.xs)
-                        PText("When it", Patchbay.type.bodyStrong)
-                        VSpace(Space.xs)
-                        ChoiceGrid(DeviceEvent.availableFor(picked.device.capabilities), pickedEvent, { it.label.replaceFirstChar { ch -> ch.uppercase() } }, { pickedEvent = it })
-                        VSpace(Space.s)
-                    }
-                    PText("Nothing starts within 30 seconds of another automation, so automations can't set each other off.", Patchbay.type.caption, c.textTertiary)
-                }
-            } else if (whenKind == "time") {
-                TimeField("Time (24 hour)", time, { time = it })
-            } else if (location == null) {
-                PText("Set your home location in Settings first. It's typed by you and stays on this device.", Patchbay.type.caption, c.attention)
-            } else {
-                PField("Minutes after (use a minus sign for before)", offset, { v -> offset = v.filter { it.isDigit() || it == '-' }.take(4) })
-            }
-            if (whenKind != "device") {
-                VSpace(Space.s)
-                PText("Days", Patchbay.type.bodyStrong)
-                VSpace(Space.xs)
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    DAY_LETTERS.forEachIndexed { i, letter ->
-                        val d = i + 1
-                        PButton(letter, { days = if (d in days) days - d else days + d }, Modifier.weight(1f), if (d in days) ButtonKind.PRIMARY else ButtonKind.SECONDARY)
-                    }
-                }
-            }
-            VSpace(Space.s)
-            PText("Only", Patchbay.type.bodyStrong)
-            VSpace(Space.xs)
-            Segmented(
-                listOf("any", "dark", "day", "between"), windowKind,
-                { when (it) { "any" -> "Any time"; "dark" -> "After dark"; "day" -> "Daytime"; else -> "Between" } }, { windowKind = it }, Modifier.fillMaxWidth(),
-            )
-            if (windowKind == "between") {
-                VSpace(Space.xs)
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                    val point = { v: String -> v.filter { it.isLetterOrDigit() || it == ':' || it == '+' || it == '-' }.take(12) }
-                    PField("From", fromText, { fromText = point(it) }, Modifier.weight(1f))
-                    PField("Until", untilText, { untilText = point(it) }, Modifier.weight(1f))
-                }
-            }
-            if (windowKind == "between") PText("A time like 18:00, or sunrise, sunset, sunset+30", Patchbay.type.caption, c.textTertiary)
-            if (windowKind == "dark" || windowKind == "day" || (windowKind == "between" && (fromText.contains("sun", ignoreCase = true) || untilText.contains("sun", ignoreCase = true)))) {
-                VSpace(Space.xs)
-                PText(if (location == null) "Sunrise and sunset need your home location: set it in Settings first." else "Worked out from your home location.", Patchbay.type.caption, if (location == null) c.attention else c.textTertiary)
-            }
-            VSpace(Space.xs)
-            Segmented(
-                listOf("either", "home", "away"), presence,
-                { when (it) { "either" -> "Home or away"; "home" -> "Only at home"; else -> "Only away" } }, { presence = it }, Modifier.fillMaxWidth(),
-            )
-            error?.let {
-                VSpace(Space.xs)
-                PText(it, Patchbay.type.caption, c.alarm)
-            }
-            VSpace(Space.s)
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                PButton(
-                    "Save", {
-                        val parts = time.split(':')
-                        val h = parts.getOrNull(0)?.toIntOrNull()
-                        val m = parts.getOrNull(1)?.toIntOrNull()
-                        val off = offset.toIntOrNull()
-                        val sid = sceneId
-                        val target = pickedDevice
-                        val what = pickedEvent
-                        val startPoint = DayPoint.parse(fromText)
-                        val endPoint = DayPoint.parse(untilText)
-                        val window = when (windowKind) {
-                            "dark" -> TimeWindow.AFTER_DARK
-                            "day" -> TimeWindow.DAYTIME
-                            "between" -> if (startPoint != null && endPoint != null) TimeWindow(startPoint, endPoint) else null
-                            else -> null
-                        }
-                        val condition = AutomationCondition(window, when (presence) { "home" -> false; "away" -> true; else -> null }).takeUnless { it.isEmpty }
-                        if (windowKind == "between" && window == null) error = "Enter the start and end as HH:MM, sunrise or sunset, for example 18:00 or sunset+30"
-                        else if (whenKind == "device") {
-                            if (sid == null) error = "Pick a scene"
-                            else if (target == null || what == null) error = "Pick a device and what it does"
-                            else scope.launch {
-                                saved(live.saveDeviceAutomation(name, sid, target, what, condition))
-                            }
-                        }
-                        else if (whenKind == "time" && (h == null || m == null || parts.size != 2)) error = "Enter the time as HH:MM, for example 07:30"
-                        else if (whenKind != "time" && off == null) error = "Enter the offset in minutes, for example 30 or -15"
-                        else if (sid == null) error = "Pick a scene"
-                        else scope.launch {
-                            saved(live.saveAutomation(name, sid, h ?: 0, m ?: 0, days, if (whenKind == "time") null else whenKind, off ?: 0, condition))
-                        }
-                    },
-                    Modifier.weight(1f), ButtonKind.PRIMARY, enabled = name.isNotBlank(),
-                )
-                PButton("Cancel", { creating = false; error = null }, Modifier.weight(1f))
+            val broken = a.sceneName == null || (a.trigger != null && a.trigger?.deviceName == null)
+            EditableRow(a.name, whenText(a) + " · ${a.sceneName ?: "scene deleted"}", if (broken) c.attention else c.textSecondary, { onEdit(a.id) }) {
+                PSwitch(a.name, a.enabled, { on -> scope.launch { live.setAutomationEnabled(a.id, on) } })
             }
         }
     }

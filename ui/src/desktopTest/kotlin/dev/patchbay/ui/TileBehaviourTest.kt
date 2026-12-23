@@ -2,22 +2,41 @@
 
 package dev.patchbay.ui
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.center
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
+import androidx.compose.ui.test.swipe
+import androidx.compose.ui.unit.dp
+import dev.patchbay.core.home.LiveDevice
+import dev.patchbay.core.model.Capability
+import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceId
+import dev.patchbay.core.model.DeviceSnapshot
+import dev.patchbay.core.model.EpochMillis
+import dev.patchbay.core.model.Percent
 import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.simulators.DemoHome
+import dev.patchbay.ui.designsystem.FormFactor
 import dev.patchbay.ui.screens.LiveDetail
 import dev.patchbay.ui.screens.LiveDeviceList
 import dev.patchbay.ui.screens.RemovePanel
@@ -173,41 +192,97 @@ class TileBehaviourTest {
         onNodeWithText("Good night").performClick()
         waitForIdle()
 
-        onNodeWithText("1 of 2 devices didn't respond").assertExists()
+        onNodeWithText("Good night: 1 of 2 devices didn't respond").assertExists()
+        live.runSceneResult = { PatchbayResult.Ok(Unit) }
+        onNodeWithText("Try again").performClick()
+        waitForIdle()
+        onNodeWithText("Good night: done").assertExists()
     }
 
     @Test
-    fun allOffSaysHowManyWereSwitchedOff(): Unit = runComposeUiTest {
+    fun allOffSaysHowManyWereSwitchedOffAndUndoPutsThemBack(): Unit = runComposeUiTest {
         val live = FakeLiveHome(home)
         show { SceneStrip(live) }
 
         onNodeWithText("All off").performClick()
         waitForIdle()
-
         onNodeWithText("Switched off 2").assertExists()
+        onNodeWithText("Undo").performClick()
+        waitForIdle()
+
+        assertEquals(setOf(DemoHome.Ids.FLOOR_LAMP to Command.SetPower(true), DemoHome.Ids.SHELF_STRIP to Command.SetPower(true)), live.sent.toSet())
     }
 
     @Test
-    fun removingADeviceTakesASecondTapAndCancelBacksOut(): Unit = runComposeUiTest {
+    fun aRoomWithSomethingOnCanBeSwitchedOffByItself(): Unit = runComposeUiTest {
         val live = FakeLiveHome(home)
-        show { RemovePanel(live, DemoHome.Ids.FLOOR_LAMP) }
+        show { Column(Modifier.verticalScroll(rememberScrollState())) { LiveDeviceList(live, null, {}) } }
 
-        onNodeWithText("Remove…").performClick()
+        onNodeWithText("2 on · Turn off").performScrollTo().performClick() // the living room; nothing is on in the bedroom, so it has no button
         waitForIdle()
-        assertTrue(live.forgotten.isEmpty(), "the first tap only asks")
-        onNodeWithText("Confirm remove").assertExists()
+        assertEquals(listOf<String?>("Living room"), live.roomsOff.toList())
+        assertEquals(1, onAllNodes(hasText("Turn off", substring = true)).fetchSemanticsNodes().size)
+    }
 
-        onNodeWithText("Cancel").performClick()
+    private fun dimmable(level: Double) = LiveDevice(
+        TestDevices.light().device.copy(capabilities = listOf(Capability.Power, Capability.Brightness())),
+        DeviceSnapshot(lamp, Reachability.ONLINE, listOf(CapabilityState.PowerState(true), CapabilityState.BrightnessState(Percent(level))), EpochMillis(1_000)),
+    )
+
+    @Test
+    fun draggingALitTileDimsItAndDoesNotSwitchIt(): Unit = runComposeUiTest {
+        val live = FakeLiveHome(home, listOf(dimmable(80.0)))
+        show(FormFactor.PHONE) { Column(Modifier.width(360.dp)) { LiveDeviceList(live, null, {}) } }
+
+        onNodeWithContentDescription("Desk lamp, On · 80 %").performTouchInput { swipe(center, center.copy(x = center.x - width / 4f), 300) }
         waitForIdle()
-        onNodeWithText("Confirm remove").assertDoesNotExist()
-        onNodeWithText("Remove…").assertExists()
+
+        val sent = live.sent.map { it.second }
+        assertEquals(1, sent.size, "one command, when the finger lets go: $sent")
+        val level = (sent.single() as Command.SetBrightness).level.value
+        assertTrue(level in 50.0..65.0, "a quarter of the tile is about 25 %: $level")
+    }
+
+    @Test
+    fun aScreenReaderCanDimWithoutDragging(): Unit = runComposeUiTest {
+        val live = FakeLiveHome(home, listOf(dimmable(80.0)))
+        show { LiveDeviceList(live, null, {}) }
+        val actions = onNodeWithContentDescription("Desk lamp, On · 80 %").fetchSemanticsNode().config[SemanticsActions.CustomActions]
+        runOnIdle { actions.first { it.label == "Dimmer" }.action() }
+        waitForIdle()
+        assertEquals(listOf<Command>(Command.SetBrightness(Percent(60.0))), live.sent.map { it.second })
+    }
+
+    @Test
+    fun aRefusedTapSaysSoAndCanBeTriedAgain(): Unit = runComposeUiTest {
+        val live = FakeLiveHome(home, listOf(TestDevices.light(on = false)))
+        live.sendResult = { PatchbayResult.Err(PatchbayError.Unreachable("no answer")) }
+        show { LiveDeviceList(live, null, {}) }
+        tile("Desk lamp, Off").performClick()
+        waitForIdle()
+        onNodeWithText("Desk lamp: no answer").assertExists()
+
+        live.sendResult = { PatchbayResult.Ok(Unit) }
+        onNodeWithText("Try again").performClick()
+        waitForIdle()
+        assertEquals(2, live.sent.size)
+        onNodeWithText("Desk lamp: no answer").assertDoesNotExist()
+    }
+
+    @Test
+    fun removingADeviceTakesOneTapAndUndoBringsItBack(): Unit = runComposeUiTest {
+        val live = FakeLiveHome(home, listOf(TestDevices.light(), TestDevices.tv()))
+        show { Column(Modifier.verticalScroll(rememberScrollState())) { LiveDeviceList(live, null, {}); RemovePanel(live, live.devices.value.first()) } }
+
+        onNodeWithText("Remove Desk lamp").performScrollTo().performClick()
+        waitForIdle()
+        assertEquals(listOf(lamp), live.forgotten.toList())
+        onNodeWithContentDescription("Desk lamp, Off").assertDoesNotExist()
+
+        onNodeWithText("Undo").performClick()
+        waitForIdle()
         assertTrue(live.forgotten.isEmpty())
-
-        onNodeWithText("Remove…").performClick()
-        waitForIdle()
-        onNodeWithText("Confirm remove").performClick()
-        waitForIdle()
-        assertEquals(listOf(DemoHome.Ids.FLOOR_LAMP), live.forgotten.toList())
+        onNodeWithContentDescription("Desk lamp, Off").assertExists()
     }
 
     @Test

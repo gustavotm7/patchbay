@@ -7,4 +7,8 @@
         <item name="android:windowLightStatusBar">false</item>
     </style>
     <color name="pb_background">#FF0A0B0D</color>
+    <color name="pb_widget_card">#FF14161A</color>
+    <color name="pb_widget_slot">#FF1E2126</color>
+    <color name="pb_widget_text">#FFF2F4F7</color>
+    <color name="pb_widget_quiet">#FFA7AEBA</color>
 </resources>

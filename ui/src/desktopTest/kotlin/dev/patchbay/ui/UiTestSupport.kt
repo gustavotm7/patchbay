@@ -23,12 +23,13 @@ import dev.patchbay.core.model.Reachability
 import dev.patchbay.ui.designsystem.FormFactor
 import dev.patchbay.ui.designsystem.PatchbayPalettes
 import dev.patchbay.ui.designsystem.PatchbayTheme
+import dev.patchbay.ui.screens.NoticeHost
 
-/** Puts [content] in the real theme (bundled fonts, dark palette, desktop form factor) on the palette's background, as the app does. */
+/** Puts [content] in the real theme (bundled fonts, dark palette) with messages at the bottom, on the palette's background, as the app does. */
 internal fun ComposeUiTest.show(formFactor: FormFactor = FormFactor.DESKTOP, content: @Composable () -> Unit) = setContent {
     val palette = PatchbayPalettes.Dark
     PatchbayTheme(palette, DesktopFonts.typefaces, formFactor) {
-        Box(Modifier.fillMaxSize().background(palette.background)) { content() }
+        Box(Modifier.fillMaxSize().background(palette.background)) { NoticeHost(Modifier.fillMaxSize(), content) }
     }
 }
 
