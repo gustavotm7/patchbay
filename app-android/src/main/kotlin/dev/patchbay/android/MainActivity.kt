@@ -117,6 +117,12 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        homeNetwork.onPermissionAnswer(requestCode)
+    }
+
     /** The system's share sheet, for text the person asked to send (the diagnostics report). */
     private fun share(text: String) {
         val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "Patchbay report").putExtra(Intent.EXTRA_TEXT, text)

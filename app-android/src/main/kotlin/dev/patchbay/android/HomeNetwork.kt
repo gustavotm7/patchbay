@@ -1,5 +1,6 @@
 package dev.patchbay.android
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -13,8 +14,6 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
-import androidx.activity.ComponentActivity
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -26,7 +25,7 @@ import dev.patchbay.ui.screens.LanStatus
  * is asked for when the person taps "Find my devices", not at launch. Only the kind of network is looked at, never its name (that would need
  * location access).
  */
-class HomeNetwork(private val activity: ComponentActivity) {
+class HomeNetwork(private val activity: Activity) {
     private var granted by mutableStateOf(Build.VERSION.SDK_INT < 37) // read for real in start(): the activity has no context yet while it is constructed
     private var onLan by mutableStateOf(true) // assume yes until Android has had a moment to say otherwise
     private val networks = mutableSetOf<Network>()
@@ -34,11 +33,13 @@ class HomeNetwork(private val activity: ComponentActivity) {
     private var onGranted: (() -> Unit)? = null
     private var askedAt = 0L
 
-    private val ask = activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
-        granted = ok
+    /** The activity passes Android's answer on. (Not the newer result API: it crashes with the old Fragment library that androidx.biometric brings.) */
+    fun onPermissionAnswer(requestCode: Int) {
+        if (requestCode != REQUEST) return
+        granted = hasPermission()
         val then = onGranted.also { onGranted = null }
         when {
-            ok -> then?.invoke()
+            granted -> then?.invoke()
             // Refused often enough, Android answers "no" at once without asking. Then only the system's settings page can change it.
             SystemClock.elapsedRealtime() - askedAt < NO_DIALOG_MS && !activity.shouldShowRequestPermissionRationale(PERMISSION) ->
                 activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null)))
@@ -59,7 +60,7 @@ class HomeNetwork(private val activity: ComponentActivity) {
         if (granted) return then()
         onGranted = then
         askedAt = SystemClock.elapsedRealtime()
-        ask.launch(PERMISSION)
+        activity.requestPermissions(arrayOf(PERMISSION), REQUEST)
     }
 
     private val callback = object : ConnectivityManager.NetworkCallback() {
@@ -90,6 +91,7 @@ class HomeNetwork(private val activity: ComponentActivity) {
 
     private companion object {
         const val PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"
+        const val REQUEST = 1
         const val NO_DIALOG_MS = 400L
         const val SETTLE_MS = 1_500L
     }
