@@ -49,8 +49,6 @@ import dev.patchbay.ui.designsystem.Patchbay
 import dev.patchbay.ui.designsystem.Readout
 import dev.patchbay.ui.designsystem.Shapes
 import dev.patchbay.ui.designsystem.Space
-import dev.patchbay.ui.designsystem.StatusTag
-import dev.patchbay.ui.designsystem.Tone
 import dev.patchbay.ui.designsystem.VSpace
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -71,22 +69,10 @@ fun LightPanel(live: LiveDevice, onCommand: (Command) -> Unit, modifier: Modifie
     val kelvin = s?.state<CapabilityState.ColourTemperatureState>()?.kelvin?.value
     val rgb = s?.state<CapabilityState.RgbState>()?.colour
     val cct = d.capability<Capability.ColourTemperature>()
-    val reach = s?.reachability
 
     Column(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                PText(d.name, Patchbay.type.title)
-                PText(listOfNotNull(d.vendor, d.model, DeviceViews.controlPathLabel(d.controlPath)).joinToString(" · "), Patchbay.type.caption, c.textSecondary)
-            }
-            when {
-                reach == Reachability.OFFLINE -> StatusTag("Offline", Tone.ALARM)
-                reach == Reachability.DEGRADED -> StatusTag("No reply", Tone.ATTENTION)
-                s == null -> StatusTag("Connecting", Tone.NEUTRAL)
-                on -> StatusTag("On", Tone.ACTIVE)
-                else -> StatusTag("Off", Tone.NEUTRAL)
-            }
-        }
+        val (status, tone) = reachStatus(s) { onOff(on) }
+        DeviceHeader(d.name, listOf(d.vendor, d.model), status, tone)
         VSpace(Space.l)
         PToggle("Power", on, { onCommand(Command.SetPower(it)) })
         VSpace(Space.m)
@@ -120,7 +106,7 @@ fun LightPanel(live: LiveDevice, onCommand: (Command) -> Unit, modifier: Modifie
                 warmest = cct.warmest.value,
                 coolest = cct.coolest.value,
                 showMarker = kelvin != null,
-                enabled = reach != Reachability.OFFLINE,
+                enabled = s?.reachability != Reachability.OFFLINE,
                 onChange = { k, b ->
                     onCommand(Command.SetColourTemperature(Kelvin(k)))
                     onCommand(Command.SetBrightness(Percent(b.toDouble())))

@@ -79,7 +79,7 @@ class WatchService : Service() {
     private fun ongoing(): Notification {
         val stop = PendingIntent.getService(this, 1, Intent(this, WatchService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, CH_ONGOING)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Patchbay is watching your devices")
             .setContentText("Local network only. Tap to open.")
             .setContentIntent(open())
@@ -92,9 +92,9 @@ class WatchService : Service() {
     private fun alert(message: String) {
         val nm = getSystemService(NotificationManager::class.java)
         if (!nm.areNotificationsEnabled()) return
-        val publicVersion = Notification.Builder(this, CH_ALERTS).setSmallIcon(R.mipmap.ic_launcher).setContentTitle("Patchbay alert").build()
+        val publicVersion = Notification.Builder(this, CH_ALERTS).setSmallIcon(R.drawable.ic_notification).setContentTitle("Patchbay alert").build()
         val n = Notification.Builder(this, CH_ALERTS)
-            .setSmallIcon(R.mipmap.ic_launcher)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Patchbay")
             .setContentText(message)
             .setStyle(Notification.BigTextStyle().bigText(message))

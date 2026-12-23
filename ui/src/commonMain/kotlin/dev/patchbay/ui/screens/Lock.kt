@@ -16,6 +16,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,7 +59,9 @@ interface LockController {
 fun LockGate(lock: LockController?, content: @Composable () -> Unit) {
     if (lock == null) return content()
     val state by lock.state.collectAsState()
-    if (state == AppLock.State.UNLOCKED) content() else LockScreen(lock)
+    // Unlocking returns to where you were, not to the first tab.
+    val places = rememberSaveableStateHolder()
+    if (state == AppLock.State.UNLOCKED) places.SaveableStateProvider("app", content) else LockScreen(lock)
 }
 
 @Composable

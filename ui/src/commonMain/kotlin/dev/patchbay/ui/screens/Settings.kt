@@ -1,14 +1,11 @@
 package dev.patchbay.ui.screens
 
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -18,16 +15,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import dev.patchbay.core.home.LiveHome
 import dev.patchbay.core.home.QuietHours
 import dev.patchbay.core.result.PatchbayResult
+import dev.patchbay.core.result.errorOrNull
 import dev.patchbay.ui.designsystem.ButtonKind
 import dev.patchbay.ui.designsystem.Legend
 import dev.patchbay.ui.designsystem.PButton
+import dev.patchbay.ui.designsystem.PField
 import dev.patchbay.ui.designsystem.PText
 import dev.patchbay.ui.designsystem.PToggle
 import dev.patchbay.ui.designsystem.Panel
@@ -35,8 +32,8 @@ import dev.patchbay.ui.designsystem.Patchbay
 import dev.patchbay.ui.designsystem.PatchbayColors
 import dev.patchbay.ui.designsystem.PatchbayPalettes
 import dev.patchbay.ui.designsystem.Segmented
-import dev.patchbay.ui.designsystem.Shapes
 import dev.patchbay.ui.designsystem.Space
+import dev.patchbay.ui.designsystem.TimeField
 import dev.patchbay.ui.designsystem.VSpace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -71,6 +68,12 @@ class AppSettings(
     /** Portable Windows build: the folder holds everything. */
     val portable: Boolean,
     val version: String,
+    /** What happens to the data when the app goes, in one sentence. */
+    val dataNote: String =
+        if (portable) "Portable: everything is in this folder, so deleting the Patchbay folder removes all of it."
+        else "Uninstalling or deleting the app does not remove this folder. Delete it too if you want everything gone.",
+    /** Opens the system's share sheet with some text. Null where there is none (the text can still be copied). */
+    val onShare: ((String) -> Unit)? = null,
     /** Windows only: keep running in the system tray when the window is closed. Null where there is no tray. */
     val trayMode: Boolean? = null,
     val onTrayMode: ((Boolean) -> Unit)? = null,
@@ -92,8 +95,6 @@ fun SettingsScreen(s: AppSettings, modifier: Modifier = Modifier, live: LiveHome
             VSpace(Space.xs)
             PText("System follows your device. Night is a warm, very dim theme for a dark bedroom.", Patchbay.type.caption, c.textSecondary)
         }
-        if (live != null) HomeLocationPanel(live)
-        if (live != null) QuietHoursPanel(live)
         if (s.onLockNow != null) {
             VSpace(Space.m)
             Panel(Modifier.fillMaxWidth()) {
@@ -114,6 +115,12 @@ fun SettingsScreen(s: AppSettings, modifier: Modifier = Modifier, live: LiveHome
                 PText(s.backgroundNote, Patchbay.type.caption, c.textSecondary)
             }
         }
+        if (live != null) {
+            QuietHoursPanel(live)
+            HomeLocationPanel(live)
+            BackupPanel(live)
+            DiagnosticsPanel(s, live)
+        }
         if (onOpenDemo != null) {
             VSpace(Space.m)
             Panel(Modifier.fillMaxWidth()) {
@@ -124,8 +131,6 @@ fun SettingsScreen(s: AppSettings, modifier: Modifier = Modifier, live: LiveHome
                 PButton("Open demo home", onOpenDemo)
             }
         }
-        if (live != null) DiagnosticsPanel(s, live)
-        if (live != null) BackupPanel(live)
         VSpace(Space.m)
         Panel(Modifier.fillMaxWidth()) {
             Legend("Your data")
@@ -133,9 +138,7 @@ fun SettingsScreen(s: AppSettings, modifier: Modifier = Modifier, live: LiveHome
             PText(s.dataLocation, Patchbay.type.mono, c.text)
             VSpace(Space.xs)
             PText(
-                if (s.portable) "Portable: everything is in this folder, so deleting the Patchbay folder removes all of it."
-                else "Uninstalling or deleting the app does not remove this folder. Delete it too if you want everything gone.",
-                Patchbay.type.caption, c.textSecondary,
+                s.dataNote, Patchbay.type.caption, c.textSecondary,
             )
             VSpace(Space.s)
             PText("Encrypted at rest. Key protection: ${s.keyProtection}.", Patchbay.type.caption, c.textSecondary)
@@ -161,25 +164,26 @@ fun SettingsScreen(s: AppSettings, modifier: Modifier = Modifier, live: LiveHome
 @Composable
 private fun DiagnosticsPanel(s: AppSettings, live: LiveHome) {
     val c = Patchbay.colors
-    val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    var copied by remember { mutableStateOf(false) }
     var shown by remember { mutableStateOf<String?>(null) }
     val header = listOf("Patchbay ${s.version}", "Key protection: ${s.keyProtection}", "Portable build: ${s.portable}")
-    fun build(then: (String) -> Unit) { scope.launch { then(withContext(Dispatchers.Default) { live.diagnosticsReport(header) }) } }
+    suspend fun report(): String = withContext(Dispatchers.Default) { live.diagnosticsReport(header) }
+    @Composable fun ReadFirst() = PButton(if (shown == null) "Read it first" else "Hide", { if (shown == null) scope.launch { shown = report() } else shown = null })
     VSpace(Space.m)
     Panel(Modifier.fillMaxWidth()) {
-        Legend("Diagnostics")
+        Legend("Something not working?")
         VSpace(Space.xs)
         PText(
-            "If a device doesn't work, copy this and send it with what you did. It holds settings, counters and the last problems: no names, passwords, codes or readings. Nothing is sent anywhere.",
+            "Send this report with a line about what you did. It has settings, counters and the last problems: no names, passwords, codes or readings. It goes nowhere unless you send it.",
             Patchbay.type.caption, c.textSecondary,
         )
         VSpace(Space.s)
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            PButton(if (copied) "Copied" else "Copy diagnostics", { build { clipboard.setText(AnnotatedString(it)); copied = true } })
-            PButton(if (shown == null) "Read it first" else "Hide", { if (shown == null) build { shown = it } else shown = null })
+            s.onShare?.let { share -> PButton("Share report", { scope.launch { share(report()) } }, kind = ButtonKind.PRIMARY) }
+            CopyButton("Copy diagnostics") { report() }
+            if (s.onShare == null) ReadFirst()
         }
+        if (s.onShare != null) { VSpace(Space.s); ReadFirst() }
         shown?.let { text ->
             VSpace(Space.s)
             Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
@@ -196,7 +200,7 @@ private fun DiagnosticsPanel(s: AppSettings, live: LiveHome) {
 @Composable
 private fun BackupPanel(live: LiveHome) {
     val c = Patchbay.colors
-    val clipboard = LocalClipboardManager.current
+    val clipboard = rememberClipboard()
     val scope = rememberCoroutineScope()
     var passphrase by remember { mutableStateOf("") }
     var confirmingRestore by remember { mutableStateOf(false) }
@@ -211,23 +215,17 @@ private fun BackupPanel(live: LiveHome) {
         Legend("Backup")
         VSpace(Space.xs)
         PText(
-            "An encrypted copy of your devices, pairings, scenes and automations, so a new phone or laptop does not mean pairing everything again. Only the passphrase opens it: if you forget it, the backup cannot be read. Copy puts it on the clipboard; Restore reads it from there. Nothing is sent anywhere.",
+            "An encrypted copy of your devices, pairings, scenes and automations, for a new phone or laptop. Copy it, paste it somewhere safe, and copy it again to restore. Without the passphrase nobody can open it, including you.",
             Patchbay.type.caption, c.textSecondary,
         )
         VSpace(Space.s)
-        PText("Passphrase (at least 8 characters)", Patchbay.type.bodyStrong)
-        VSpace(Space.xs)
-        BasicTextField(
-            value = passphrase, onValueChange = { passphrase = it.filter { ch -> !ch.isISOControl() }.take(128); confirmingRestore = false },
-            singleLine = true, visualTransformation = PasswordVisualTransformation(),
-            textStyle = Patchbay.type.valueM.copy(color = c.text), modifier = Modifier.fillMaxWidth().androidx_border(c),
-        )
+        PField("Passphrase (at least 8 characters)", passphrase, { passphrase = it.filter { ch -> !ch.isISOControl() }.take(128); confirmingRestore = false }, secret = true)
         VSpace(Space.s)
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            PButton("Copy encrypted backup", {
+            PButton("Copy backup", {
                 scope.launch {
                     val r = live.createBackup(passphrase)
-                    if (r is PatchbayResult.Ok) clipboard.setText(AnnotatedString(r.value))
+                    if (r is PatchbayResult.Ok) clipboard.write(r.value)
                     show(r) { "Copied. Paste it into a note or a file and keep it somewhere safe." }
                 }
             }, enabled = passphrase.length >= 8)
@@ -242,7 +240,7 @@ private fun BackupPanel(live: LiveHome) {
             Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
                 PButton("Confirm restore", {
                     confirmingRestore = false
-                    scope.launch { show(live.restoreBackup(clipboard.getText()?.text.orEmpty(), passphrase)) { it } }
+                    scope.launch { show(live.restoreBackup(clipboard.read(), passphrase)) { it } }
                 }, kind = ButtonKind.DESTRUCTIVE)
                 PButton("Cancel", { confirmingRestore = false })
             }
@@ -267,19 +265,11 @@ private fun HomeLocationPanel(live: LiveHome) {
     Panel(Modifier.fillMaxWidth()) {
         Legend("Home location")
         VSpace(Space.xs)
-        PText("For sunrise and sunset automations. You type it; it stays on this device and is never read from your phone. A town-level value is enough.", Patchbay.type.caption, c.textSecondary)
+        PText("For sunrise and sunset automations. You type it, so Patchbay never needs location access. Your town is close enough: a maps app shows these numbers for any place.", Patchbay.type.caption, c.textSecondary)
         VSpace(Space.s)
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             for ((label, value, set) in listOf(Triple("Latitude", lat, { v: String -> lat = v }), Triple("Longitude", lon, { v: String -> lon = v }))) {
-                Column(Modifier.weight(1f)) {
-                    PText(label, Patchbay.type.bodyStrong)
-                    VSpace(Space.xs)
-                    BasicTextField(
-                        value = value, onValueChange = { v -> set(v.filter { it.isDigit() || it == '-' || it == '.' }.take(10)) }, singleLine = true,
-                        textStyle = Patchbay.type.valueM.copy(color = c.text),
-                        modifier = Modifier.fillMaxWidth().androidx_border(c),
-                    )
-                }
+                PField(label, value, { v -> set(v.filter { it.isDigit() || it == '-' || it == '.' }.take(10)) }, Modifier.weight(1f), KeyboardType.Text)
             }
         }
         error?.let {
@@ -290,7 +280,7 @@ private fun HomeLocationPanel(live: LiveHome) {
         PButton("Save location", {
             val la = lat.toDoubleOrNull(); val lo = lon.toDoubleOrNull()
             if (la == null || lo == null) error = "Enter numbers, for example 51.5 and -0.12"
-            else scope.launch { error = (live.setLocation(la, lo) as? PatchbayResult.Err)?.error?.message }
+            else scope.launch { error = live.setLocation(la, lo).errorOrNull()?.message }
         })
     }
 }
@@ -311,21 +301,12 @@ private fun QuietHoursPanel(live: LiveHome) {
             { on -> scope.launch { live.setQuietHours(if (on) QuietHours.parse("$from-$to") ?: QuietHours(22 * 60, 7 * 60) else null) } },
         )
         VSpace(Space.xs)
-        PText("No alerts for a device that stops answering or a print that finishes. A changed security key still alerts, and everything is still in Activity.", Patchbay.type.caption, c.textSecondary)
+        PText("No alerts in these hours, except a changed security key. Everything is still in Activity.", Patchbay.type.caption, c.textSecondary)
         if (quiet != null) {
             VSpace(Space.s)
             Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                for ((label, value, set) in listOf(Triple("From", from, { v: String -> from = v }), Triple("Until", to, { v: String -> to = v }))) {
-                    Column(Modifier.weight(1f)) {
-                        PText(label, Patchbay.type.bodyStrong)
-                        VSpace(Space.xs)
-                        BasicTextField(
-                            value = value, onValueChange = { v -> set(v.filter { it.isDigit() || it == ':' }.take(5)) }, singleLine = true,
-                            textStyle = Patchbay.type.valueM.copy(color = c.text),
-                            modifier = Modifier.fillMaxWidth().androidx_border(c),
-                        )
-                    }
-                }
+                TimeField("From", from, { from = it }, Modifier.weight(1f))
+                TimeField("Until", to, { to = it }, Modifier.weight(1f))
             }
             error?.let { VSpace(Space.xs); PText(it, Patchbay.type.caption, c.alarm) }
             VSpace(Space.s)
@@ -337,6 +318,3 @@ private fun QuietHoursPanel(live: LiveHome) {
         }
     }
 }
-
-private fun Modifier.androidx_border(c: PatchbayColors): Modifier =
-    this.border(Space.hair, c.outline, Shapes.control).padding(Space.m)

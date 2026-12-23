@@ -25,6 +25,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -120,38 +122,26 @@ fun DesktopShell(
     Row(Modifier.fillMaxSize()) {
         NavRail(home, section, if (live != null) Section.entries else listOf(Section.HOME, Section.SETTINGS), onSection, onCommandBar = if (live != null) ({ barOpen = true }) else null)
         Column(Modifier.weight(1f).fillMaxHeight()) {
+            // Each live page has its own title. The bar below, with its clock, belongs to the demo.
+            if (section != Section.HOME) {
+                when {
+                    section == Section.SETTINGS && settings != null -> ScrollPage { SettingsScreen(settings, Modifier.width(640.dp), live) }
+                    live == null || section == Section.SETTINGS -> ScrollPage { PText("This isn't available here.", Patchbay.type.body, c.textSecondary) }
+                    section == Section.INVENTORY -> LiveScreenDesktop(live, selected = liveSelected, onSelect = { liveSelected = it })
+                    section == Section.AUTOMATIONS -> ScrollPage { AutomationsScreen(live, Modifier.width(720.dp)) }
+                    section == Section.LEDGER -> ScrollPage { ActivityScreen(live, Modifier.width(720.dp)) }
+                    section == Section.EXPOSURE -> ScrollPage { NetworkScreen(live, Modifier.width(640.dp)) }
+                }
+                return@Column
+            }
             Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = Space.xl), verticalAlignment = Alignment.CenterVertically) {
                 PText(section.label, Patchbay.type.title)
-                if (section == Section.HOME) {
-                    HSpace(Space.xl)
-                    ExposureStrip(home)
-                }
+                HSpace(Space.xl)
+                ExposureStrip(home)
                 Fill()
-                StatusTag(if (section == Section.HOME || live == null) "Demo home" else "Live", Tone.NEUTRAL)
+                StatusTag("Demo home", Tone.NEUTRAL)
                 HSpace(Space.l)
                 PText(nowLabel, Patchbay.type.valueS, c.textSecondary)
-            }
-            if (section == Section.INVENTORY && live != null) {
-                LiveScreenDesktop(live, externalSelected = liveSelected, onExternalSelect = { liveSelected = it })
-                return@Column
-            }
-            if (section == Section.SETTINGS) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.xl)) {
-                    if (settings != null) SettingsScreen(settings, Modifier.width(640.dp), live) else PText("Settings aren't available here.", Patchbay.type.body, c.textSecondary)
-                }
-                return@Column
-            }
-            if (section == Section.AUTOMATIONS && live != null) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.xl)) { AutomationsScreen(live, Modifier.width(720.dp)) }
-                return@Column
-            }
-            if (section == Section.LEDGER && live != null) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.xl)) { ActivityScreen(live, Modifier.width(720.dp)) }
-                return@Column
-            }
-            if (section == Section.EXPOSURE && live != null) {
-                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.xl)) { NetworkScreen(live, Modifier.width(640.dp)) }
-                return@Column
             }
             Row(Modifier.fillMaxSize().padding(Space.xl)) {
                 Column(Modifier.weight(1f).fillMaxHeight()) {
@@ -203,7 +193,7 @@ private fun NavRail(home: Home, section: Section, sections: List<Section>, onSec
     Column(Modifier.width(220.dp).fillMaxHeight().background(c.surface).padding(vertical = Space.l, horizontal = Space.m)) {
         Column(Modifier.padding(horizontal = Space.m)) {
             PText("Patchbay", Patchbay.type.title)
-            PText(home.name, Patchbay.type.caption, c.textSecondary)
+            PText(if (section == Section.HOME) home.name else "Your home, on your network", Patchbay.type.caption, c.textSecondary)
         }
         VSpace(Space.xl)
         sections.forEach { s ->
@@ -312,16 +302,8 @@ fun DeviceScreenPhone(home: Home, trends: TrendSource, device: DeviceId, onBack:
     val d = home.device(device) ?: return
     val roomName = d.roomId?.let { id -> home.floorPlan.rooms.firstOrNull { it.id == id }?.name }
     Column(Modifier.fillMaxSize().background(c.background)) {
-        Row(
-            Modifier.padding(start = Space.s, top = Space.s).height(Space.touchTarget).clip(Shapes.pill)
-                .clickable(role = Role.Button, onClick = onBack).padding(horizontal = Space.m),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            PText("‹", Patchbay.type.title, c.textSecondary)
-            HSpace(Space.s)
-            PText(roomName ?: "Home", Patchbay.type.bodyStrong, c.textSecondary)
-        }
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.l)) {
+        BackBar(roomName ?: "Home", onBack)
+        ScrollPage {
             Inspector(home, trends, Focus.DeviceFocus(device)) {}
             VSpace(Space.xl)
         }
@@ -336,7 +318,7 @@ fun DesktopApp(home: Home, trends: TrendSource, nowLabel: String, live: LiveHome
     DesktopShell(home, trends, focus, nowLabel, section = section, onFocus = { focus = it }, onSection = { section = it }, live = live, settings = settings)
 }
 
-enum class PhoneTab(val label: String) { DEVICES("Devices"), AUTOMATIONS("Automations"), ACTIVITY("Activity"), NETWORK("Network"), PLAN("Demo"), SETTINGS("Settings") }
+enum class PhoneTab(val label: String) { DEVICES("Home"), AUTOMATIONS("Automations"), ACTIVITY("Activity"), NETWORK("Network"), PLAN("Demo"), SETTINGS("Settings") }
 
 /** Phone entry point: a bottom tab bar over Devices (tiles), Network (privacy and exposure) and the demo floor plan. */
 @Composable
@@ -346,23 +328,24 @@ fun PhoneApp(home: Home, trends: TrendSource, nowLabel: String, live: LiveHome? 
         DemoPhone(home, trends, nowLabel)
         return
     }
-    var tab by remember { mutableStateOf(PhoneTab.DEVICES) }
+    var tab by rememberSaveable { mutableStateOf(PhoneTab.DEVICES) }
+    // Back goes to the first tab before it leaves the app; the demo returns to where it was opened from.
+    var demoFrom by rememberSaveable { mutableStateOf(PhoneTab.DEVICES) }
+    val openDemo = { demoFrom = tab; tab = PhoneTab.PLAN }
+    LocalBackHandler.current(tab != PhoneTab.DEVICES) { tab = if (tab == PhoneTab.PLAN) demoFrom else PhoneTab.DEVICES }
+    val places = rememberSaveableStateHolder()
     Column(Modifier.fillMaxSize().background(c.background)) {
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            Crossfade(
-                targetState = tab,
-                animationSpec = tween(Patchbay.motion.medium, easing = Patchbay.motion.easing),
-                label = "tab",
-            ) { shownTab -> when (shownTab) {
-                PhoneTab.DEVICES -> LiveScreenPhone(live)
-                PhoneTab.AUTOMATIONS -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.l)) { AutomationsScreen(live) }
-                PhoneTab.ACTIVITY -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.l)) { ActivityScreen(live) }
-                PhoneTab.NETWORK -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.l)) { NetworkScreen(live) }
-                PhoneTab.PLAN -> DemoPhone(home, trends, nowLabel)
-                PhoneTab.SETTINGS -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.l)) {
-                    if (settings != null) SettingsScreen(settings, live = live, onOpenDemo = { tab = PhoneTab.PLAN })
+        Crossfade(tab, Modifier.weight(1f).fillMaxWidth(), tween(Patchbay.motion.medium, easing = Patchbay.motion.easing), label = "tab") { shown ->
+            places.SaveableStateProvider(shown.name) {
+                when (shown) {
+                    PhoneTab.DEVICES -> LiveScreenPhone(live, onOpenDemo = openDemo)
+                    PhoneTab.AUTOMATIONS -> ScrollPage { AutomationsScreen(live) }
+                    PhoneTab.ACTIVITY -> ScrollPage { ActivityScreen(live) }
+                    PhoneTab.NETWORK -> ScrollPage { NetworkScreen(live) }
+                    PhoneTab.PLAN -> DemoPhone(home, trends, nowLabel, onLeave = { tab = demoFrom })
+                    PhoneTab.SETTINGS -> if (settings != null) ScrollPage { SettingsScreen(settings, live = live, onOpenDemo = openDemo) }
                 }
-            } }
+            }
         }
         BottomBar(tab, (if (settings != null) PhoneTab.entries else PhoneTab.entries - PhoneTab.SETTINGS) - PhoneTab.PLAN) { tab = it }
     }
@@ -447,27 +430,20 @@ private fun TabIcon(tab: PhoneTab, selected: Boolean, color: Color, modifier: Mo
 }
 
 @Composable
-private fun DemoPhone(home: Home, trends: TrendSource, nowLabel: String) {
+private fun DemoPhone(home: Home, trends: TrendSource, nowLabel: String, onLeave: (() -> Unit)? = null) {
     var focus by remember { mutableStateOf<Focus?>(null) }
+    val roomOf = { f: Focus -> (f as? Focus.DeviceFocus)?.let { home.device(it.device)?.roomId }?.let { Focus.RoomFocus(it) } }
+    LocalBackHandler.current(focus != null) { focus = focus?.let(roomOf) }
     val c = Patchbay.colors
     when (val f = focus) {
-        null -> HomeScreenPhone(home, nowLabel, onRoomClick = { focus = Focus.RoomFocus(it) })
+        null -> Column(Modifier.fillMaxSize()) {
+            if (onLeave != null) BackBar("Leave the demo", onLeave)
+            HomeScreenPhone(home, nowLabel, onRoomClick = { focus = Focus.RoomFocus(it) })
+        }
         is Focus.RoomFocus -> Column(Modifier.fillMaxSize().background(c.background)) {
-            Row(
-                Modifier.padding(start = Space.s, top = Space.s).height(Space.touchTarget).clip(Shapes.pill)
-                    .clickable(role = Role.Button) { focus = null }.padding(horizontal = Space.m),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PText("‹", Patchbay.type.title, c.textSecondary)
-                HSpace(Space.s)
-                PText(home.name, Patchbay.type.bodyStrong, c.textSecondary)
-            }
-            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Space.l)) {
-                RoomInspector(home, f.room) { focus = it }
-            }
+            BackBar(home.name) { focus = null }
+            ScrollPage { RoomInspector(home, f.room) { focus = it } }
         }
-        is Focus.DeviceFocus -> DeviceScreenPhone(home, trends, f.device) {
-            focus = home.device(f.device)?.roomId?.let { Focus.RoomFocus(it) }
-        }
+        is Focus.DeviceFocus -> DeviceScreenPhone(home, trends, f.device) { focus = roomOf(f) }
     }
 }

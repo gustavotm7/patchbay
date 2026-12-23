@@ -1,11 +1,13 @@
 package dev.patchbay.android
 
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
@@ -34,7 +36,9 @@ import dev.patchbay.ui.designsystem.PatchbayTheme
 import dev.patchbay.ui.designsystem.PatchbayTypefaces
 import dev.patchbay.ui.screens.AppSettings
 import dev.patchbay.ui.screens.Appearance
+import dev.patchbay.ui.screens.LocalBackHandler
 import dev.patchbay.ui.screens.LocalCameraPlayer
+import dev.patchbay.ui.screens.LocalLanAccess
 import dev.patchbay.ui.screens.LockGate
 import dev.patchbay.ui.screens.PhoneApp
 
@@ -45,6 +49,7 @@ import dev.patchbay.ui.screens.PhoneApp
 class MainActivity : FragmentActivity() {
 
     private var multicastLock: WifiManager.MulticastLock? = null
+    private val homeNetwork = HomeNetwork(this)
 
     private val typefaces by lazy {
         PatchbayTypefaces(
@@ -67,7 +72,6 @@ class MainActivity : FragmentActivity() {
         // screenshots and the recents thumbnail. A per-screen opt-out may come with app lock (Phase 1).
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
 
-        requestLocalNetworkIfNeeded()
         val app = application as PatchbayApplication
         if (app.services.store.setting(WatchService.SETTING) == "true") WatchService.start(this)
         val live = app.services.home
@@ -88,19 +92,24 @@ class MainActivity : FragmentActivity() {
                     if (on) { requestNotificationsIfNeeded(); WatchService.start(this@MainActivity) } else WatchService.stop(this@MainActivity)
                 },
                 backgroundLabel = "Keep watching in the background",
-                backgroundNote = "Shows a quiet notification and keeps checking your devices and running automations with the screen off. " +
-                    "Alerts (a device stopped answering, a print finished) need the notification permission; lock-screen alerts hide the device name. Stop it here or from the notification. It does not start by itself after a restart.",
+                backgroundNote = "Runs automations and sends alerts with the screen off. A quiet notification shows it is on. After restarting the phone, open Patchbay once to start it again.",
                 onAppearance = { appearance = it; app.services.store.putSetting("ui.appearance", it.name) },
                 onLockNow = { app.lock.lock.lockNow() },
                 keyProtection = app.services.keyKind,
-                dataLocation = "Private to this app (Android's app sandbox, not backed up)",
+                dataLocation = "On this phone, private to Patchbay",
                 portable = false,
+                dataNote = "Uninstalling Patchbay deletes all of it. Make a backup first if you want to keep it.",
+                onShare = ::share,
                 version = BuildInfo.LABEL,
             )
             PatchbayTheme(appearance.palette(isSystemInDarkTheme()), typefaces, FormFactor.PHONE, reducedMotion = reducedMotion) {
                 // Edge-to-edge is enforced on current Android: keep content clear of the status bar, gesture bar and cutouts.
                 Box(Modifier.fillMaxSize().background(Patchbay.colors.background).windowInsetsPadding(WindowInsets.safeDrawing)) {
-                    CompositionLocalProvider(LocalCameraPlayer provides cameraPlayer) {
+                    CompositionLocalProvider(
+                        LocalCameraPlayer provides cameraPlayer,
+                        LocalLanAccess provides homeNetwork.access,
+                        LocalBackHandler provides { enabled, onBack -> BackHandler(enabled, onBack) },
+                    ) {
                         LockGate(app.lock) { PhoneApp(home, DemoHome.trends, now, live, settings) }
                     }
                 }
@@ -108,11 +117,10 @@ class MainActivity : FragmentActivity() {
         }
     }
 
-    /** Android 17 (API 37) local network protection: runtime permission in the Nearby devices group. */
-    private fun requestLocalNetworkIfNeeded() {
-        if (Build.VERSION.SDK_INT < 37) return
-        if (checkSelfPermission(PERMISSION_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED) return
-        requestPermissions(arrayOf(PERMISSION_LOCAL_NETWORK), 1)
+    /** The system's share sheet, for text the person asked to send (the diagnostics report). */
+    private fun share(text: String) {
+        val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_SUBJECT, "Patchbay report").putExtra(Intent.EXTRA_TEXT, text)
+        startActivity(Intent.createChooser(send, "Share report"))
     }
 
     /** Android 13+: alerts need the notification permission. Refusing only silences alerts; watching still works. */
@@ -125,6 +133,7 @@ class MainActivity : FragmentActivity() {
     // Multicast (discovery) only while the app is visible. Holding the lock costs battery.
     override fun onStart() {
         super.onStart()
+        homeNetwork.start()
         (application as PatchbayApplication).lock.let { it.attach(this); it.lock.onForeground() }
         val wifi = applicationContext.getSystemService(WifiManager::class.java) ?: return
         multicastLock = wifi.createMulticastLock("patchbay-discovery").apply {
@@ -134,6 +143,7 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onStop() {
+        homeNetwork.stop()
         (application as PatchbayApplication).lock.let { it.lock.onBackground(); it.detach(this) }
         multicastLock?.release()
         multicastLock = null
@@ -141,7 +151,6 @@ class MainActivity : FragmentActivity() {
     }
 
     private companion object {
-        const val PERMISSION_LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK"
         const val PERMISSION_NOTIFICATIONS = "android.permission.POST_NOTIFICATIONS"
     }
 

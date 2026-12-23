@@ -6,7 +6,8 @@
   ACCESS_NETWORK_STATE         detect Wi-Fi/LAN availability and the active link's addresses.
   CHANGE_WIFI_MULTICAST_STATE  WifiManager.MulticastLock for mDNS/SSDP/Govee discovery.
   ACCESS_LOCAL_NETWORK         Android 17+ (targetSdk 37) local network protection.
-                               Runtime permission in the NEARBY_DEVICES group.
+                               Runtime permission in the NEARBY_DEVICES group, asked for when the
+                               person taps "Find my devices" (HomeNetwork.kt).
   POST_NOTIFICATIONS           alerts (a device stopped answering, a print finished, a changed security key). Runtime
                                permission on Android 13+; refusing it only silences alerts.
   FOREGROUND_SERVICE           keeps Patchbay watching your devices and running automations with the screen off,

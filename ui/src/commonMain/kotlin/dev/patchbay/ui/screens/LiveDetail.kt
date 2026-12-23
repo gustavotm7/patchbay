@@ -1,255 +1,219 @@
 package dev.patchbay.ui.screens
 
-import androidx.compose.foundation.border
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import dev.patchbay.core.home.LiveDevice
 import dev.patchbay.core.home.LiveHome
+import dev.patchbay.core.home.Names
 import dev.patchbay.core.model.Capability
 import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.model.DeviceKind
 import dev.patchbay.core.model.Reachability
-import dev.patchbay.core.result.PatchbayError
-import dev.patchbay.core.result.PatchbayResult
+import dev.patchbay.core.result.errorOrNull
 import dev.patchbay.ui.designsystem.ButtonKind
+import dev.patchbay.ui.designsystem.ChoiceGrid
 import dev.patchbay.ui.designsystem.Legend
 import dev.patchbay.ui.designsystem.PButton
+import dev.patchbay.ui.designsystem.PField
 import dev.patchbay.ui.designsystem.PText
 import dev.patchbay.ui.designsystem.PToggle
 import dev.patchbay.ui.designsystem.Panel
 import dev.patchbay.ui.designsystem.Patchbay
 import dev.patchbay.ui.designsystem.Shapes
 import dev.patchbay.ui.designsystem.Space
-import dev.patchbay.ui.designsystem.StatusTag
 import dev.patchbay.ui.designsystem.Tone
 import dev.patchbay.ui.designsystem.VSpace
 import kotlinx.coroutines.launch
 
 // A device page: its controls by kind, then name, room, adaptive lighting and removal.
 
-/** A device's page: its controls, then which room it is in. */
+/** A device's page: its controls first, then its settings (name, room, favourite, removal) folded away until wanted. */
 @Composable
-fun LiveDetail(live: LiveHome, id: DeviceId, modifier: Modifier = Modifier) {
+fun LiveDetail(live: LiveHome, id: DeviceId, modifier: Modifier = Modifier, pairing: Pairing = rememberPairing(live)) {
+    val devices by live.devices.collectAsState()
+    val d = devices.firstOrNull { it.device.id == id } ?: return
+    var settingsOpen by rememberSaveable(id.value) { mutableStateOf(false) }
     Column(modifier) {
-        LiveDetailBody(live, id, Modifier)
+        LiveDetailBody(live, d, pairing)
         VSpace(Space.l)
-        AdaptivePanel(live, id)
-        NamePanel(live, id)
-        VSpace(Space.l)
-        RoomPanel(live, id)
-        VSpace(Space.l)
-        RemovePanel(live, id)
+        AdaptivePanel(live, d)
+        // A device that isn't who it was has one useful next step, and it is in there.
+        val open = settingsOpen || d.trustChanged
+        Disclosure("Name, room and removal", open) { settingsOpen = !open }
+        if (open) {
+            VSpace(Space.m)
+            NamePanel(live, d)
+            VSpace(Space.m)
+            RoomPanel(live, d)
+            VSpace(Space.m)
+            RemovePanel(live, id)
+        }
     }
 }
 
-/** The controls for a live device: lights get the LightPanel; anything else a summary. */
+/** A row that opens and closes what is below it. */
 @Composable
-internal fun LiveDetailBody(live: LiveHome, id: DeviceId, modifier: Modifier = Modifier) {
-    val devices by live.devices.collectAsState()
+private fun Disclosure(label: String, open: Boolean, onToggle: () -> Unit) {
+    val c = Patchbay.colors
+    Row(
+        Modifier.fillMaxWidth().clip(Shapes.panel).background(c.surface, Shapes.panel)
+            .semantics { stateDescription = if (open) "expanded" else "collapsed" }
+            .clickable(role = Role.Button, onClick = onToggle).padding(horizontal = Space.l).defaultMinSize(minHeight = Space.touchTarget + Space.s),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PText(label, Patchbay.type.bodyStrong, modifier = Modifier.weight(1f))
+        PText(if (open) "−" else "+", Patchbay.type.title, c.textSecondary)
+    }
+}
+
+/** The controls for a live device, by what it is and what it can do. */
+@Composable
+private fun LiveDetailBody(live: LiveHome, d: LiveDevice, pairing: Pairing) {
     val scope = rememberCoroutineScope()
-    val d = devices.firstOrNull { it.device.id == id } ?: return
+    val id = d.device.id
     val send: (Command) -> Unit = { cmd -> scope.launch { live.send(id, cmd) } }
-    if (d.trustChanged) {
-        TrustAlert(d, modifier)
-    } else if (d.snapshot?.reachability == Reachability.OFFLINE && !d.needsPairing) {
-        OfflineNotice(d, modifier)
-    } else if (d.device.kind == DeviceKind.LIGHT) {
-        LightPanel(d, onCommand = send, modifier = modifier)
-    } else if (d.device.capability<Capability.RemoteKeys>() != null) {
-        RemotePanel(d, onCommand = send, modifier = modifier)
-    } else if (d.device.kind == DeviceKind.TV || d.device.kind == DeviceKind.MEDIA_RECEIVER || d.device.kind == DeviceKind.SPEAKER) {
-        TvPanel(d, onCommand = send, modifier = modifier)
-    } else if (d.device.kind == DeviceKind.PRINTER_3D) {
-        val snap = d.snapshot
-        if (snap == null || snap.state<CapabilityState.PrintJobState>() == null) {
-            Column(modifier) {
-                PText(d.device.name, Patchbay.type.title)
-                PText(if (d.needsPairing) "Pair to start monitoring." else "Waiting for the first report…", Patchbay.type.body, Patchbay.colors.textSecondary)
-            }
-        } else {
-            PrinterPanel(
-                d.device, snap, live.trends, roomName = null, modifier = modifier,
+    val pair = { pairing.start(id) }
+    val snap = d.snapshot
+    val kind = d.device.kind
+    when {
+        d.trustChanged -> TrustAlert(d)
+        snap?.reachability == Reachability.OFFLINE && !d.needsPairing -> OfflineNotice(d)
+        kind == DeviceKind.CAMERA -> CameraPanel(d, onPair = pair, onWatch = { live.streamLease(id) })
+        kind == DeviceKind.APPLIANCE && d.device.capability<Capability.Power>() == null -> DataPointsPanel(d, pair)
+        d.needsPairing -> NeedsPairing(d, pair)
+        kind == DeviceKind.LIGHT -> LightPanel(d, onCommand = send)
+        d.device.capability<Capability.RemoteKeys>() != null -> RemotePanel(d, onCommand = send)
+        kind == DeviceKind.TV || kind == DeviceKind.MEDIA_RECEIVER || kind == DeviceKind.SPEAKER -> TvPanel(d, onCommand = send)
+        kind == DeviceKind.PRINTER_3D ->
+            if (snap?.state<CapabilityState.PrintJobState>() == null) Waiting(d)
+            else PrinterPanel(
+                d.device, snap, live.trends, roomName = null,
                 onPrintAction = { send(Command.ControlPrint(it)) },
                 onLight = { send(Command.SetAuxLight("Chamber light", it)) },
             )
-        }
-    } else if (d.device.kind == DeviceKind.CAMERA) {
-        val pairing = remember { PairingDialogState() }
-        Column(modifier) {
-            PairingPanel(pairing)
-            if (pairing.step != null) VSpace(Space.m)
-            CameraPanel(
-                d,
-                onWatch = { live.streamLease(id) },
-                onPair = {
-                    scope.launch {
-                        val r = live.pair(id, pairing)
-                        pairing.done((r as? PatchbayResult.Err)?.error?.takeIf { it !is PatchbayError.Cancelled }?.message)
-                    }
-                },
+        kind == DeviceKind.THERMOSTAT ->
+            if (snap?.state<CapabilityState.ThermostatState>() == null) Waiting(d)
+            else ThermostatPanel(
+                d.device, snap, live.trends, roomName = null,
+                onMode = { send(Command.SetHvacMode(it)) },
+                onSetpoints = SetpointListener { h, k -> send(Command.SetSetpoints(h, k)) },
             )
-        }
-    } else if (d.device.kind == DeviceKind.THERMOSTAT) {
-        val pairing = remember { PairingDialogState() }
-        val snap = d.snapshot
-        Column(modifier) {
-            PairingPanel(pairing)
-            if (pairing.step != null) VSpace(Space.m)
-            if (d.needsPairing || snap == null || snap.state<CapabilityState.ThermostatState>() == null) {
-                PText(d.device.name, Patchbay.type.title)
-                PText(
-                    if (d.needsPairing) "Enter the setup code from the thermostat (Settings, HomeKit). If it is in Apple Home, remove it there first." else "Waiting for the first reading…",
-                    Patchbay.type.body, Patchbay.colors.textSecondary,
-                )
-                if (d.needsPairing) {
-                    VSpace(Space.m)
-                    PButton("Pair with setup code", {
-                        scope.launch {
-                            val r = live.pair(id, pairing)
-                            pairing.done((r as? PatchbayResult.Err)?.error?.takeIf { it !is PatchbayError.Cancelled }?.message)
-                        }
-                    })
-                }
-            } else {
-                ThermostatPanel(
-                    d.device, snap, live.trends, roomName = null,
-                    onMode = { send(Command.SetHvacMode(it)) },
-                    onSetpoints = SetpointListener { h, k -> send(Command.SetSetpoints(h, k)) },
-                )
-            }
-        }
-    } else if (d.device.kind == DeviceKind.PLUG || d.device.capability<Capability.Power>() != null) {
-        PlugPanel(d, onCommand = send, modifier = modifier)
-    } else if (d.device.kind == DeviceKind.APPLIANCE) {
-        DataPointsPanel(live, d, modifier)
-    } else {
-        Column(modifier) { PText(d.device.name, Patchbay.type.title) }
+        kind == DeviceKind.PLUG || d.device.capability<Capability.Power>() != null -> PlugPanel(d, onCommand = send)
+        else -> DeviceHeader(d.device.name, listOf(d.device.vendor, d.address))
     }
+}
+
+@Composable
+private fun Waiting(d: LiveDevice) {
+    DeviceHeader(d.device.name, listOf(d.device.vendor, d.device.model))
+    VSpace(Space.s)
+    PText("Waiting for the first reading…", Patchbay.type.body, Patchbay.colors.textSecondary)
+}
+
+/** The same first step for every device that must be paired, with what to have ready. */
+@Composable
+private fun NeedsPairing(d: LiveDevice, onPair: () -> Unit) {
+    DeviceHeader(d.device.name, listOf(d.device.vendor, d.device.model), "Needs pairing", Tone.ATTENTION)
+    VSpace(Space.m)
+    PText(
+        when (d.device.kind) {
+            DeviceKind.THERMOSTAT -> "Have the setup code ready (on the thermostat: Settings, HomeKit). If it is in Apple Home, remove it there first."
+            DeviceKind.PRINTER_3D -> "Have the access code ready (on the printer's screen, in its network settings)."
+            DeviceKind.TV, DeviceKind.MEDIA_RECEIVER -> "Have the TV on and in view: it may ask you to accept, or show a code."
+            else -> "This device needs a one-time setup before Patchbay can control it."
+        },
+        Patchbay.type.body, Patchbay.colors.textSecondary,
+    )
+    VSpace(Space.m)
+    PButton("Pair", onPair, Modifier.fillMaxWidth(), ButtonKind.PRIMARY)
 }
 
 /** A device in read-only "learn" mode: pair with its local key, then list the data points it reports so the right controls can be built for it. */
 @Composable
-internal fun DataPointsPanel(live: LiveHome, d: LiveDevice, modifier: Modifier) {
+private fun DataPointsPanel(d: LiveDevice, onPair: () -> Unit) {
     val c = Patchbay.colors
-    val scope = rememberCoroutineScope()
-    val pairing = remember { PairingDialogState() }
-    val clipboard = LocalClipboardManager.current
-    var copied by remember { mutableStateOf(false) }
     val values = d.snapshot?.state<CapabilityState.DiagnosticValues>()
-    Column(modifier) {
-        PairingPanel(pairing)
-        if (pairing.step != null) VSpace(Space.m)
-        PText(d.device.name, Patchbay.type.title)
-        PText("Read-only: Patchbay shows what this device reports and sends it nothing.", Patchbay.type.caption, c.textSecondary)
-        VSpace(Space.m)
-        if (d.needsPairing) {
-            PText("Enter the device's 16-character local key (see docs/TUYA_KEYS.md).", Patchbay.type.body, c.textSecondary)
-            VSpace(Space.s)
-            PButton("Enter local key", {
-                scope.launch {
-                    val r = live.pair(d.device.id, pairing)
-                    pairing.done((r as? PatchbayResult.Err)?.error?.takeIf { it !is PatchbayError.Cancelled }?.message)
-                }
-            })
-        } else if (values == null) {
-            PText("Waiting for the first reading…", Patchbay.type.body, c.textSecondary)
-        } else {
-            Panel(Modifier.fillMaxWidth(), padding = Space.m) {
-                Legend(values.title)
-                VSpace(Space.xs)
-                values.values.forEach { (k, v) ->
-                    Row(Modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
-                        PText("DP $k", Patchbay.type.mono, c.textSecondary, Modifier.width(72.dp))
-                        PText(v, Patchbay.type.mono, c.text)
-                    }
+    DeviceHeader(d.device.name, listOf("Read-only: Patchbay shows what this device reports and sends it nothing"))
+    VSpace(Space.m)
+    if (d.needsPairing) {
+        PText("Enter this device's 16-character local key. It comes from the maker's developer site.", Patchbay.type.body, c.textSecondary)
+        VSpace(Space.s)
+        PButton("Enter local key", onPair, kind = ButtonKind.PRIMARY)
+    } else if (values == null) {
+        PText("Waiting for the first reading…", Patchbay.type.body, c.textSecondary)
+    } else {
+        Panel(Modifier.fillMaxWidth()) {
+            Legend(values.title)
+            VSpace(Space.xs)
+            values.values.forEach { (k, v) ->
+                Row(Modifier.fillMaxWidth().height(28.dp), verticalAlignment = Alignment.CenterVertically) {
+                    PText("DP $k", Patchbay.type.mono, c.textSecondary, Modifier.width(72.dp))
+                    PText(v, Patchbay.type.mono, c.text)
                 }
             }
-            VSpace(Space.s)
-            PButton(if (copied) "Copied" else "Copy data points", {
-                clipboard.setText(AnnotatedString(values.values.entries.joinToString("\n") { (k, v) -> "DP $k = $v" }))
-                copied = true
-            })
         }
+        VSpace(Space.s)
+        CopyButton("Copy data points") { values.values.entries.joinToString("\n") { (k, v) -> "DP $k = $v" } }
     }
 }
 
 /** Which room this device is in: pick an existing room, none, or type a new one. */
 @Composable
-internal fun RoomPanel(live: LiveHome, id: DeviceId) {
-    val c = Patchbay.colors
+internal fun RoomPanel(live: LiveHome, d: LiveDevice) {
     val rooms by live.rooms.collectAsState()
-    val devices by live.devices.collectAsState()
     val scope = rememberCoroutineScope()
     var newRoom by remember { mutableStateOf("") }
-    val current = devices.firstOrNull { it.device.id == id }?.device?.roomId?.value
     Panel(Modifier.fillMaxWidth()) {
         Legend("Room")
         VSpace(Space.s)
-        (listOf<String?>(null) + rooms).chunked(2).forEach { row ->
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                row.forEach { r ->
-                    PButton(r ?: "None", { scope.launch { live.assignRoom(id, r) } }, Modifier.weight(1f), if (r == current) ButtonKind.PRIMARY else ButtonKind.SECONDARY)
-                }
-                if (row.size == 1) Box(Modifier.weight(1f))
-            }
-            VSpace(Space.s)
+        val none = "None"
+        ChoiceGrid(listOf(none) + rooms, d.device.roomId?.value ?: none, { it }, { r -> scope.launch { live.assignRoom(d.device.id, r.takeIf { it != none }) } })
+        VSpace(Space.m)
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            PField("New room", newRoom, { newRoom = Names.typing(it, Names.ROOM_MAX) }, Modifier.weight(1f))
+            PButton("Add", { scope.launch { live.assignRoom(d.device.id, newRoom); newRoom = "" } }, enabled = Names.clean(newRoom, Names.ROOM_MAX) != null)
         }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            BasicTextField(
-                value = newRoom,
-                onValueChange = { v -> newRoom = v.filter { it.isLetterOrDigit() || it == ' ' || it == '-' }.take(24) },
-                singleLine = true,
-                textStyle = Patchbay.type.valueM.copy(color = c.text),
-                modifier = Modifier.weight(1f).border(Space.hair, c.outline, Shapes.control).padding(Space.m),
-            )
-            PButton("Add room", { scope.launch { live.assignRoom(id, newRoom); newRoom = "" } }, enabled = newRoom.isNotBlank())
-        }
-        VSpace(Space.xs)
-        PText("A new room is created the first time a device is put in it.", Patchbay.type.caption, c.textTertiary)
     }
 }
 
 /** The loud one (ADR 0005): the device is not who you paired. No controls are shown. */
 @Composable
-internal fun TrustAlert(d: LiveDevice, modifier: Modifier) {
+private fun TrustAlert(d: LiveDevice) {
     val c = Patchbay.colors
-    Column(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                PText(d.device.name, Patchbay.type.title)
-                PText(listOfNotNull(d.device.vendor, d.address).joinToString(" · "), Patchbay.type.caption, c.textSecondary)
-            }
-            StatusTag("Security alert", Tone.ALARM)
-        }
+    Column {
+        DeviceHeader(d.device.name, listOf(d.device.vendor, d.address), "Security alert", Tone.ALARM)
         VSpace(Space.l)
         Panel(Modifier.fillMaxWidth()) {
             PText("This device is presenting a different security key.", Patchbay.type.bodyStrong, c.alarm)
             VSpace(Space.xs)
             PText(
                 "Patchbay remembers the key this device showed when you paired it, and it has stopped talking to it. A firmware update or a factory reset can change the key. " +
-                    "So can another device on your network pretending to be this one. If you know why it changed, remove it below and pair it again; you'll see the new fingerprint. If you don't, leave it alone.",
+                    "So can another device on your network pretending to be this one. If you know why it changed, remove it below, scan, and pair it again. If you don't, leave it alone.",
                 Patchbay.type.body, c.textSecondary,
             )
         }
@@ -258,16 +222,10 @@ internal fun TrustAlert(d: LiveDevice, modifier: Modifier) {
 
 /** No dead buttons: when a device doesn't answer, say so instead of showing controls that do nothing. */
 @Composable
-internal fun OfflineNotice(d: LiveDevice, modifier: Modifier) {
+private fun OfflineNotice(d: LiveDevice) {
     val c = Patchbay.colors
-    Column(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                PText(d.device.name, Patchbay.type.title)
-                PText(listOfNotNull(d.device.vendor, d.device.model, d.address).joinToString(" · "), Patchbay.type.caption, c.textSecondary)
-            }
-            StatusTag("Offline", Tone.ALARM)
-        }
+    Column {
+        DeviceHeader(d.device.name, listOf(d.device.vendor, d.device.model, d.address), "Offline", Tone.ALARM)
         VSpace(Space.l)
         Panel(Modifier.fillMaxWidth()) {
             PText("No reply from this device.", Patchbay.type.bodyStrong)
@@ -286,7 +244,7 @@ internal fun RemovePanel(live: LiveHome, id: DeviceId) {
     Panel(Modifier.fillMaxWidth()) {
         Legend("Remove device")
         VSpace(Space.xs)
-        PText("Forgets this device and its saved pairing on this device. It comes back on the next scan, unpaired.", Patchbay.type.caption, c.textSecondary)
+        PText("Forgets this device and its pairing. It comes back on the next scan, unpaired.", Patchbay.type.caption, c.textSecondary)
         VSpace(Space.s)
         if (!confirming) {
             PButton("Remove…", { confirming = true })
@@ -301,57 +259,39 @@ internal fun RemovePanel(live: LiveHome, id: DeviceId) {
 
 /** Adaptive lighting for a light with a white colour temperature: cool at midday, warm in the evening, never overriding a change you make. */
 @Composable
-internal fun AdaptivePanel(live: LiveHome, id: DeviceId) {
-    val c = Patchbay.colors
-    val devices by live.devices.collectAsState()
+internal fun AdaptivePanel(live: LiveHome, d: LiveDevice) {
+    if (d.device.kind != DeviceKind.LIGHT || d.needsPairing || d.trustChanged || d.device.capability<Capability.ColourTemperature>() == null) return
     val adaptive by live.adaptive.collectAsState()
     val scope = rememberCoroutineScope()
-    val d = devices.firstOrNull { it.device.id == id } ?: return
-    if (d.device.kind != DeviceKind.LIGHT || d.device.capability<Capability.ColourTemperature>() == null) return
     Panel(Modifier.fillMaxWidth()) {
-        Legend("Adaptive lighting")
-        VSpace(Space.xs)
-        PToggle("Follow the day", id in adaptive, { on -> scope.launch { live.setAdaptive(id, on) } })
-        VSpace(Space.xs)
+        PToggle("Follow the day", d.device.id in adaptive, { on -> scope.launch { live.setAdaptive(d.device.id, on) } })
         PText(
-            "Moves the white colour through the day: cool at midday, warm in the evening. Brightness and colours are never touched. If you change the colour yourself it stops until you switch the light off and on. Runs only while Patchbay is open or in the tray.",
-            Patchbay.type.caption, c.textSecondary,
+            "Cool white at midday, warm in the evening. If you change the colour yourself, it waits until the light has been off and on again. Works ${whileRunning()}.",
+            Patchbay.type.caption, Patchbay.colors.textSecondary,
         )
     }
     VSpace(Space.l)
 }
 
-/** Give a device a name of your own, and pin it to the top of the Devices tab. */
+/** Give a device a name of your own, and pin it to the top of the home screen. */
 @Composable
-internal fun NamePanel(live: LiveHome, id: DeviceId) {
-    val c = Patchbay.colors
-    val devices by live.devices.collectAsState()
+internal fun NamePanel(live: LiveHome, d: LiveDevice) {
     val favs by live.favourites.collectAsState()
     val scope = rememberCoroutineScope()
-    val current = devices.firstOrNull { it.device.id == id }?.device?.name ?: return
+    val id = d.device.id
+    val current = d.device.name
     var text by remember(id, current) { mutableStateOf(current) }
     var error by remember { mutableStateOf<String?>(null) }
     Panel(Modifier.fillMaxWidth()) {
-        Legend("Name")
-        VSpace(Space.s)
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            BasicTextField(
-                value = text, onValueChange = { v -> text = v.filter { it.isLetterOrDigit() || it == ' ' || it == '-' }.take(32) }, singleLine = true,
-                textStyle = Patchbay.type.valueM.copy(color = c.text),
-                modifier = Modifier.weight(1f).border(Space.hair, c.outline, Shapes.control).padding(Space.m),
-            )
-            PButton("Save", {
-                scope.launch {
-                    error = (live.rename(id, text) as? PatchbayResult.Err)?.error?.message
-                }
-            }, enabled = text.isNotBlank() && text.trim() != current)
+        Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            PField("Name", text, { text = Names.typing(it) }, Modifier.weight(1f))
+            PButton("Save", { scope.launch { error = live.rename(id, text).errorOrNull()?.message } }, enabled = text.isNotBlank() && text.trim() != current)
         }
         error?.let {
             VSpace(Space.xs)
-            PText(it, Patchbay.type.caption, c.alarm)
+            PText(it, Patchbay.type.caption, Patchbay.colors.alarm)
         }
         VSpace(Space.xs)
         PToggle("Show in Favourites", id in favs, { on -> scope.launch { live.setFavourite(id, on) } })
     }
-    VSpace(Space.l)
 }

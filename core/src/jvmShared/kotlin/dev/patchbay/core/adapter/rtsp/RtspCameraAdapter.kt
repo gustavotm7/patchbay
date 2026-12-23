@@ -10,6 +10,7 @@ import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.RecentProblems
 import dev.patchbay.core.adapter.StreamLease
 import dev.patchbay.core.adapter.StreamProvider
+import dev.patchbay.core.home.Names
 import dev.patchbay.core.model.AdapterId
 import dev.patchbay.core.model.Capability
 import dev.patchbay.core.model.Command
@@ -24,6 +25,7 @@ import dev.patchbay.core.net.LanAddress
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
+import dev.patchbay.core.result.invalid
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.SocketTimeoutException
@@ -110,10 +112,7 @@ public class RtspCameraAdapter(
             is PatchbayResult.Ok -> r.value
             is PatchbayResult.Err -> return r
         }
-        val name = key.trim().replace(Regex("\\s+"), " ")
-        if (name.length !in 1..32 || !name.all { it.isLetterOrDigit() || it == ' ' || it == '-' }) {
-            return PatchbayResult.Err(PatchbayError.InvalidArgument("Give the camera a short name using letters, numbers, spaces or hyphens"))
-        }
+        val name = Names.clean(key) ?: return invalid(Names.RULE)
         return PatchbayResult.Ok(
             DiscoveredDevice(
                 adapter = ID, key = a.literal.map { if (it.isLetterOrDigit()) it else '-' }.joinToString(""), address = a.literal,

@@ -1,7 +1,5 @@
 package dev.patchbay.ui.screens
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -29,16 +26,20 @@ import dev.patchbay.core.home.AutomationCondition
 import dev.patchbay.core.home.DayPoint
 import dev.patchbay.core.home.DeviceEvent
 import dev.patchbay.core.home.LiveHome
+import dev.patchbay.core.home.Names
 import dev.patchbay.core.home.TimeWindow
 import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.model.DeviceKind
 import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.result.PatchbayResult
+import dev.patchbay.core.result.errorOrNull
 import dev.patchbay.ui.designsystem.ButtonKind
+import dev.patchbay.ui.designsystem.ChoiceGrid
 import dev.patchbay.ui.designsystem.HSpace
 import dev.patchbay.ui.designsystem.Legend
 import dev.patchbay.ui.designsystem.PButton
+import dev.patchbay.ui.designsystem.PField
 import dev.patchbay.ui.designsystem.PText
 import dev.patchbay.ui.designsystem.PToggle
 import dev.patchbay.ui.designsystem.Panel
@@ -46,6 +47,7 @@ import dev.patchbay.ui.designsystem.Patchbay
 import dev.patchbay.ui.designsystem.Segmented
 import dev.patchbay.ui.designsystem.Shapes
 import dev.patchbay.ui.designsystem.Space
+import dev.patchbay.ui.designsystem.TimeField
 import dev.patchbay.ui.designsystem.VSpace
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -108,10 +110,7 @@ internal fun ScenesPanel(live: LiveHome) {
             if (!creating && eligible.isNotEmpty()) {
                 PButton("All off", {
                     scope.launch {
-                        message = when (val r = live.allOff()) {
-                            is PatchbayResult.Ok -> if (r.value == 0) "Everything is already off" else "Switched off ${r.value}"
-                            is PatchbayResult.Err -> r.error.message
-                        }
+                        message = live.allOffSentence()
                     }
                 })
                 HSpace(Space.s)
@@ -129,10 +128,7 @@ internal fun ScenesPanel(live: LiveHome) {
                 HSpace(Space.xs)
                 PButton("Run", {
                     scope.launch {
-                        message = when (val r = live.runScene(sc.id)) {
-                            is PatchbayResult.Ok -> "${sc.name}: done"
-                            is PatchbayResult.Err -> r.error.message
-                        }
+                        message = live.runScene(sc.id).sentence { "${sc.name}: done" }
                     }
                 }, kind = ButtonKind.PRIMARY)
             }
@@ -143,15 +139,7 @@ internal fun ScenesPanel(live: LiveHome) {
         }
         if (creating) {
             VSpace(Space.m)
-            PText("Name", Patchbay.type.bodyStrong)
-            VSpace(Space.xs)
-            BasicTextField(
-                value = name,
-                onValueChange = { v -> name = v.filter { it.isLetterOrDigit() || it == ' ' || it == '-' }.take(32) },
-                singleLine = true,
-                textStyle = Patchbay.type.valueM.copy(color = c.text),
-                modifier = Modifier.fillMaxWidth().border(Space.hair, c.outline, Shapes.control).padding(Space.m),
-            )
+            PField("Name", name, { name = Names.typing(it) })
             VSpace(Space.s)
             PText("Include", Patchbay.type.bodyStrong)
             eligible.forEach { d ->
@@ -222,11 +210,15 @@ internal fun AutomationsPanel(live: LiveHome) {
     val location by live.location.collectAsState()
     var days by remember { mutableStateOf(setOf(1, 2, 3, 4, 5, 6, 7)) }
     var error by remember { mutableStateOf<String?>(null) }
+    fun saved(r: PatchbayResult<Unit>) {
+        error = r.errorOrNull()?.message
+        if (error == null) { creating = false; name = "" }
+    }
     Panel(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Legend("Automations")
-                PText("Run a scene at a set time, at sunrise or sunset, or when a device does something. Runs while Patchbay is open, in the tray, or watching in the background (Settings).", Patchbay.type.caption, c.textSecondary)
+                PText("Run a scene at a set time, at sunrise or sunset, or when a device does something. Works ${whileRunning()}.", Patchbay.type.caption, c.textSecondary)
             }
             if (!creating && scenes.isNotEmpty()) PButton("New", { creating = true; error = null; sceneId = scenes.first().id })
         }
@@ -243,23 +235,12 @@ internal fun AutomationsPanel(live: LiveHome) {
         }
         if (creating) {
             VSpace(Space.m)
-            PText("Name", Patchbay.type.bodyStrong)
-            VSpace(Space.xs)
-            BasicTextField(
-                value = name, onValueChange = { v -> name = v.filter { it.isLetterOrDigit() || it == ' ' || it == '-' }.take(32) }, singleLine = true,
-                textStyle = Patchbay.type.valueM.copy(color = c.text),
-                modifier = Modifier.fillMaxWidth().border(Space.hair, c.outline, Shapes.control).padding(Space.m),
-            )
+            PField("Name", name, { name = Names.typing(it) })
             VSpace(Space.s)
             PText("Scene", Patchbay.type.bodyStrong)
             VSpace(Space.xs)
-            scenes.chunked(2).forEach { row ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                    row.forEach { sc -> PButton(sc.name, { sceneId = sc.id }, Modifier.weight(1f), if (sc.id == sceneId) ButtonKind.PRIMARY else ButtonKind.SECONDARY) }
-                    if (row.size == 1) Box(Modifier.weight(1f))
-                }
-                VSpace(Space.xs)
-            }
+            ChoiceGrid(scenes, scenes.firstOrNull { it.id == sceneId }, { it.name }, { sceneId = it.id })
+            VSpace(Space.s)
             VSpace(Space.xs)
             PText("When", Patchbay.type.bodyStrong)
             VSpace(Space.xs)
@@ -271,51 +252,26 @@ internal fun AutomationsPanel(live: LiveHome) {
                 } else {
                     PText("Device", Patchbay.type.bodyStrong)
                     VSpace(Space.xs)
-                    watchable.chunked(2).forEach { row ->
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                            row.forEach { d ->
-                                PButton(
-                                    d.device.name,
-                                    { pickedDevice = d.device.id; pickedEvent = DeviceEvent.availableFor(d.device.capabilities).first() },
-                                    Modifier.weight(1f), if (d.device.id == pickedDevice) ButtonKind.PRIMARY else ButtonKind.SECONDARY,
-                                )
-                            }
-                            if (row.size == 1) Box(Modifier.weight(1f))
-                        }
-                        VSpace(Space.xs)
-                    }
+                    ChoiceGrid(
+                        watchable, watchable.firstOrNull { it.device.id == pickedDevice }, { it.device.name },
+                        { pickedDevice = it.device.id; pickedEvent = DeviceEvent.availableFor(it.device.capabilities).first() },
+                    )
+                    VSpace(Space.xs)
                     watchable.firstOrNull { it.device.id == pickedDevice }?.let { picked ->
                         VSpace(Space.xs)
                         PText("When it", Patchbay.type.bodyStrong)
                         VSpace(Space.xs)
-                        DeviceEvent.availableFor(picked.device.capabilities).chunked(2).forEach { row ->
-                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                                row.forEach { ev -> PButton(ev.label.replaceFirstChar { ch -> ch.uppercase() }, { pickedEvent = ev }, Modifier.weight(1f), if (ev == pickedEvent) ButtonKind.PRIMARY else ButtonKind.SECONDARY) }
-                                if (row.size == 1) Box(Modifier.weight(1f))
-                            }
-                            VSpace(Space.xs)
-                        }
+                        ChoiceGrid(DeviceEvent.availableFor(picked.device.capabilities), pickedEvent, { it.label.replaceFirstChar { ch -> ch.uppercase() } }, { pickedEvent = it })
+                        VSpace(Space.s)
                     }
                     PText("Nothing starts within 30 seconds of another automation, so automations can't set each other off.", Patchbay.type.caption, c.textTertiary)
                 }
             } else if (whenKind == "time") {
-                PText("Time (24 hour, HH:MM)", Patchbay.type.bodyStrong)
-                VSpace(Space.xs)
-                BasicTextField(
-                    value = time, onValueChange = { v -> time = v.filter { it.isDigit() || it == ':' }.take(5) }, singleLine = true,
-                    textStyle = Patchbay.type.valueM.copy(color = c.text),
-                    modifier = Modifier.fillMaxWidth().border(Space.hair, c.outline, Shapes.control).padding(Space.m),
-                )
+                TimeField("Time (24 hour)", time, { time = it })
             } else if (location == null) {
                 PText("Set your home location in Settings first. It's typed by you and stays on this device.", Patchbay.type.caption, c.attention)
             } else {
-                PText("Minutes after (use a minus sign for before)", Patchbay.type.bodyStrong)
-                VSpace(Space.xs)
-                BasicTextField(
-                    value = offset, onValueChange = { v -> offset = v.filter { it.isDigit() || it == '-' }.take(4) }, singleLine = true,
-                    textStyle = Patchbay.type.valueM.copy(color = c.text),
-                    modifier = Modifier.fillMaxWidth().border(Space.hair, c.outline, Shapes.control).padding(Space.m),
-                )
+                PField("Minutes after (use a minus sign for before)", offset, { v -> offset = v.filter { it.isDigit() || it == '-' }.take(4) })
             }
             if (whenKind != "device") {
                 VSpace(Space.s)
@@ -338,24 +294,12 @@ internal fun AutomationsPanel(live: LiveHome) {
             if (windowKind == "between") {
                 VSpace(Space.xs)
                 Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                    Column(Modifier.weight(1f)) {
-                        PText("From (18:00, sunset, sunset+30)", Patchbay.type.caption, c.textSecondary)
-                        BasicTextField(
-                            value = fromText, onValueChange = { v -> fromText = v.filter { it.isLetterOrDigit() || it == ':' || it == '+' || it == '-' }.take(12) }, singleLine = true,
-                            textStyle = Patchbay.type.valueM.copy(color = c.text),
-                            modifier = Modifier.fillMaxWidth().border(Space.hair, c.outline, Shapes.control).padding(Space.m),
-                        )
-                    }
-                    Column(Modifier.weight(1f)) {
-                        PText("Until", Patchbay.type.caption, c.textSecondary)
-                        BasicTextField(
-                            value = untilText, onValueChange = { v -> untilText = v.filter { it.isLetterOrDigit() || it == ':' || it == '+' || it == '-' }.take(12) }, singleLine = true,
-                            textStyle = Patchbay.type.valueM.copy(color = c.text),
-                            modifier = Modifier.fillMaxWidth().border(Space.hair, c.outline, Shapes.control).padding(Space.m),
-                        )
-                    }
+                    val point = { v: String -> v.filter { it.isLetterOrDigit() || it == ':' || it == '+' || it == '-' }.take(12) }
+                    PField("From", fromText, { fromText = point(it) }, Modifier.weight(1f))
+                    PField("Until", untilText, { untilText = point(it) }, Modifier.weight(1f))
                 }
             }
+            if (windowKind == "between") PText("A time like 18:00, or sunrise, sunset, sunset+30", Patchbay.type.caption, c.textTertiary)
             if (windowKind == "dark" || windowKind == "day" || (windowKind == "between" && (fromText.contains("sun", ignoreCase = true) || untilText.contains("sun", ignoreCase = true)))) {
                 VSpace(Space.xs)
                 PText(if (location == null) "Sunrise and sunset need your home location: set it in Settings first." else "Worked out from your home location.", Patchbay.type.caption, if (location == null) c.attention else c.textTertiary)
@@ -394,20 +338,14 @@ internal fun AutomationsPanel(live: LiveHome) {
                             if (sid == null) error = "Pick a scene"
                             else if (target == null || what == null) error = "Pick a device and what it does"
                             else scope.launch {
-                                when (val r = live.saveDeviceAutomation(name, sid, target, what, condition)) {
-                                    is PatchbayResult.Ok -> { creating = false; name = ""; error = null }
-                                    is PatchbayResult.Err -> error = r.error.message
-                                }
+                                saved(live.saveDeviceAutomation(name, sid, target, what, condition))
                             }
                         }
                         else if (whenKind == "time" && (h == null || m == null || parts.size != 2)) error = "Enter the time as HH:MM, for example 07:30"
                         else if (whenKind != "time" && off == null) error = "Enter the offset in minutes, for example 30 or -15"
                         else if (sid == null) error = "Pick a scene"
                         else scope.launch {
-                            when (val r = live.saveAutomation(name, sid, h ?: 0, m ?: 0, days, if (whenKind == "time") null else whenKind, off ?: 0, condition)) {
-                                is PatchbayResult.Ok -> { creating = false; name = ""; error = null }
-                                is PatchbayResult.Err -> error = r.error.message
-                            }
+                            saved(live.saveAutomation(name, sid, h ?: 0, m ?: 0, days, if (whenKind == "time") null else whenKind, off ?: 0, condition))
                         }
                     },
                     Modifier.weight(1f), ButtonKind.PRIMARY, enabled = name.isNotBlank(),
@@ -439,7 +377,7 @@ internal fun AwayPanel(live: LiveHome) {
         VSpace(Space.xs)
         PText(
             if (away.active) "Away is on. Everything was switched off${if (away.simulate.isNotEmpty()) "; lights switch on and off between 18:00 and 23:00 as if someone were home" else ""}."
-            else "Turning it on switches everything off now. With the imitation on, lights flip at irregular times in the evening and go off at 23:00. It runs only while Patchbay is open or in the tray.",
+            else "Turning it on switches everything off now. With the imitation on, lights come and go in the evening until 23:00. Works ${whileRunning()}.",
             Patchbay.type.caption, c.textSecondary,
         )
     }

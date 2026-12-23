@@ -27,6 +27,7 @@ import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.net.NetGuardStats
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
+import dev.patchbay.core.result.invalid
 import dev.patchbay.core.store.HomeStore
 import dev.patchbay.core.store.StoredDevice
 import dev.patchbay.core.store.StoredPairing
@@ -41,7 +42,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -218,7 +221,8 @@ public class LanHome(
         _problem.value = null
     }
 
-    override fun recentLog(maxLines: Int): String {
+    /** The tail of this session's log (already redacted), for the diagnostics report. */
+    private fun recentLog(maxLines: Int): String {
         val f = log?.file?.takeIf { it.exists() } ?: return "No log yet."
         return f.readLines().takeLast(maxLines.coerceIn(1, 2_000)).joinToString("\n")
     }
@@ -289,7 +293,9 @@ public class LanHome(
     override suspend fun pair(device: DeviceId, prompt: PairingPrompt): PatchbayResult<Unit> {
         val adapter = owners[device] ?: return PatchbayResult.Err(PatchbayError.Unreachable("unknown device"))
         val found = pendingPairing[device] ?: return PatchbayResult.Err(PatchbayError.InvalidArgument("device is already paired"))
-        val pairing = when (val r = adapter.pair(found, prompt)) {
+        val answer = adapter.pair(found, prompt)
+        currentCoroutineContext().ensureActive() // cancelled while the device was thinking: say nothing, keep nothing
+        val pairing = when (val r = answer) {
             is PatchbayResult.Ok -> r.value
             is PatchbayResult.Err -> {
                 // Backing out is the user's choice, not a fault: say nothing and leave nothing on screen.
@@ -371,8 +377,7 @@ public class LanHome(
     }
 
     override suspend fun assignRoom(device: DeviceId, room: String?) {
-        val name = room?.trim()?.replace(Regex("\\s+"), " ")
-        if (room != null && (name.isNullOrEmpty() || name.length > 24 || !name.all { it.isLetterOrDigit() || it == ' ' || it == '-' })) return
+        val name = room?.let { Names.clean(it, Names.ROOM_MAX) ?: return }
         val roomId = name?.let { RoomId(it) }
         synchronized(this) {
             _devices.update { list -> list.map { if (it.device.id == device) it.copy(device = it.device.copy(roomId = roomId)) else it } }
@@ -382,10 +387,7 @@ public class LanHome(
     }
 
     override suspend fun rename(device: DeviceId, name: String): PatchbayResult<Unit> {
-        val clean = name.trim().replace(Regex("\\s+"), " ")
-        if (clean.length !in 1..32 || !clean.all { it.isLetterOrDigit() || it == ' ' || it == '-' }) {
-            return PatchbayResult.Err(PatchbayError.InvalidArgument("Use a short name with letters, numbers, spaces or hyphens"))
-        }
+        val clean = Names.clean(name) ?: return invalid(Names.RULE)
         val old = _devices.value.firstOrNull { it.device.id == device }?.device?.name ?: return PatchbayResult.Err(PatchbayError.InvalidArgument("unknown device"))
         synchronized(this) {
             _devices.update { list -> list.map { if (it.device.id == device) it.copy(device = it.device.copy(name = clean)) else it } }

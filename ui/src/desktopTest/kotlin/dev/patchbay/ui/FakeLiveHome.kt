@@ -29,6 +29,7 @@ import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.simulators.DemoHome
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -154,13 +155,15 @@ internal open class FakeLiveHome(private val home: Home, devicesOverride: List<L
     @Volatile var restoreResult: PatchbayResult<String> = PatchbayResult.Ok("Restored 3 devices and 2 pairings. Close Patchbay and open it again to use them.")
     override suspend fun createBackup(passphrase: String): PatchbayResult<String> { backupRequests += "create" to passphrase; return backupResult }
     override suspend fun restoreBackup(text: String, passphrase: String): PatchbayResult<String> { backupRequests += "restore:$text" to passphrase; return restoreResult }
-    override fun recentLog(maxLines: Int): String = "log"
     override fun diagnosticsReport(header: List<String>): String { diagnosticsHeaders = header; return "diagnostics for " + header.joinToString(" | ") }
     override val manualAdd: List<ManualAdd> = listOf(ManualAdd(AdapterId("rtsp"), "RTSP camera", "Name"))
     override suspend fun addManually(adapter: AdapterId, address: String, key: String, choice: String?): PatchbayResult<DeviceId> =
         PatchbayResult.Err(PatchbayError.Unsupported("screenshot fake"))
-    override suspend fun scan(): PatchbayResult<Int> = PatchbayResult.Ok(devices.value.size)
-    override suspend fun pair(device: DeviceId, prompt: PairingPrompt): PatchbayResult<Unit> { pairRequests += device; return PatchbayResult.Ok(Unit) }
+    val scans = AtomicInteger()
+    override suspend fun scan(): PatchbayResult<Int> { scans.incrementAndGet(); return PatchbayResult.Ok(devices.value.size) }
+    /** Plays the device's side of pairing. */
+    @Volatile var pairing: suspend (PairingPrompt) -> PatchbayResult<Unit> = { PatchbayResult.Ok(Unit) }
+    override suspend fun pair(device: DeviceId, prompt: PairingPrompt): PatchbayResult<Unit> { pairRequests += device; return pairing(prompt) }
     override suspend fun streamLease(device: DeviceId): PatchbayResult<StreamLease> = PatchbayResult.Err(PatchbayError.Unsupported("screenshot fake"))
     override suspend fun send(device: DeviceId, command: Command): PatchbayResult<Unit> { sent += device to command; return sendResult() }
 }

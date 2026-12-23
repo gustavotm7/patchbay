@@ -3,6 +3,7 @@ package dev.patchbay.core.home
 import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
+import dev.patchbay.core.result.invalid
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -84,9 +85,6 @@ internal class Automations(
 
     private fun deviceName(id: String): String? = ctx.devices.value.firstOrNull { it.device.id.value == id }?.device?.name
 
-    private fun cleanName(name: String): String? =
-        name.trim().replace(Regex("\\s+"), " ").takeIf { it.length in 1..32 && it.all { c -> c.isLetterOrDigit() || c == ' ' || c == '-' } }
-
     /** Null when the condition is acceptable (or absent); otherwise what is wrong with it. */
     private fun conditionProblem(c: AutomationCondition?): PatchbayError? {
         val w = c?.window ?: return null
@@ -121,8 +119,7 @@ internal class Automations(
     }
 
     suspend fun saveDeviceAutomation(name: String, sceneId: String, device: DeviceId, event: DeviceEvent, condition: AutomationCondition? = null): PatchbayResult<Unit> {
-        val clean = cleanName(name)
-            ?: return PatchbayResult.Err(PatchbayError.InvalidArgument("Give the automation a short name using letters, numbers, spaces or hyphens"))
+        val clean = Names.clean(name) ?: return invalid(Names.RULE)
         if (scenes.find(sceneId) == null) return PatchbayResult.Err(PatchbayError.InvalidArgument("Pick a scene to run"))
         val live = ctx.devices.value.firstOrNull { it.device.id == device }
             ?: return PatchbayResult.Err(PatchbayError.InvalidArgument("Pick a device"))
@@ -167,8 +164,7 @@ internal class Automations(
     }
 
     suspend fun save(name: String, sceneId: String, hour: Int, minute: Int, days: Set<Int>, sun: String?, offsetMinutes: Int, condition: AutomationCondition? = null): PatchbayResult<Unit> {
-        val clean = cleanName(name)
-            ?: return PatchbayResult.Err(PatchbayError.InvalidArgument("Give the automation a short name using letters, numbers, spaces or hyphens"))
+        val clean = Names.clean(name) ?: return invalid(Names.RULE)
         if (sun != null) {
             if (sun != "sunrise" && sun != "sunset") return PatchbayResult.Err(PatchbayError.InvalidArgument("Choose sunrise or sunset"))
             if (offsetMinutes !in -180..180) return PatchbayResult.Err(PatchbayError.InvalidArgument("The offset can be up to 3 hours before or after"))

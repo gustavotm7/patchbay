@@ -5,11 +5,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import dev.patchbay.core.home.LiveDevice
+import dev.patchbay.core.home.ScanState
 import dev.patchbay.simulators.DemoHome
 import dev.patchbay.ui.designsystem.Fmt
 import dev.patchbay.ui.designsystem.FormFactor
@@ -25,15 +27,27 @@ import dev.patchbay.ui.screens.DesktopShell
 import dev.patchbay.ui.screens.DeviceScreenPhone
 import dev.patchbay.ui.screens.Focus
 import dev.patchbay.ui.screens.HomeScreenPhone
+import dev.patchbay.ui.screens.LanAccess
+import dev.patchbay.ui.screens.LanStatus
 import dev.patchbay.ui.screens.LightPanel
+import dev.patchbay.ui.screens.LiveDetail
+import dev.patchbay.ui.screens.LocalLanAccess
 import dev.patchbay.ui.screens.NetworkScreen
+import dev.patchbay.ui.screens.PairingDialogState
+import dev.patchbay.ui.screens.PairingSheet
 import dev.patchbay.ui.screens.PhoneApp
+import dev.patchbay.ui.screens.ScrollPage
 import dev.patchbay.ui.screens.Section
 import dev.patchbay.ui.screens.SettingsScreen
 import java.io.File
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.fail
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 
@@ -88,12 +102,22 @@ class ScreenshotTest {
                 }
             }
         }
-        shot("network_phone_dark", phoneTall, PatchbayPalettes.Dark, FormFactor.PHONE) {
-            Column(Modifier.fillMaxSize().background(PatchbayPalettes.Dark.background).padding(16.dp)) { NetworkScreen(FakeLiveHome(home)) }
-        }
         val settings = AppSettings(
             Appearance.SYSTEM, {}, {}, "windows-dpapi", "C:\\Users\\you\\Desktop\\Patchbay\\PatchbayData", portable = true, version = "0.1.0",
         )
+        // What someone new sees: before the first search, after one that found nothing, and while pairing.
+        fun empty(state: ScanState) = object : FakeLiveHome(home, emptyList()) { override val scanState: StateFlow<ScanState> = MutableStateFlow(state) }
+        shot("firstrun_phone_dark", phone, PatchbayPalettes.Dark, FormFactor.PHONE) {
+            CompositionLocalProvider(LocalLanAccess provides LanAccess(LanStatus.NEEDS_PERMISSION)) { PhoneApp(home, trends, now, empty(ScanState.IDLE), settings) }
+        }
+        shot("nothingfound_phone_dark", phone, PatchbayPalettes.Dark, FormFactor.PHONE) { PhoneApp(home, trends, now, empty(ScanState.DONE), settings) }
+        val pairing = PairingDialogState()
+        CoroutineScope(Dispatchers.Unconfined).launch { pairing.confirmFingerprint("LG OLED", "3F:9A:12:C4:55:0E:7B:21:9D:44:A0:6C:EE:18:73:02") }
+        shot("pairing_phone_dark", phone, PatchbayPalettes.Dark, FormFactor.PHONE) { PhoneApp(home, trends, now, FakeLiveHome(home), settings); PairingSheet(pairing) }
+        shot("device_phone_dark", phoneTall, PatchbayPalettes.Dark, FormFactor.PHONE) { ScrollPage(Modifier.background(PatchbayPalettes.Dark.background)) { LiveDetail(FakeLiveHome(home), DemoHome.Ids.FLOOR_LAMP) } }
+        shot("network_phone_dark", phoneTall, PatchbayPalettes.Dark, FormFactor.PHONE) {
+            Column(Modifier.fillMaxSize().background(PatchbayPalettes.Dark.background).padding(16.dp)) { NetworkScreen(FakeLiveHome(home)) }
+        }
         shot("settings_phone_dark", phoneTall, PatchbayPalettes.Dark, FormFactor.PHONE) {
             Column(Modifier.fillMaxSize().background(PatchbayPalettes.Dark.background).padding(16.dp)) { SettingsScreen(settings, live = FakeLiveHome(home)) }
         }

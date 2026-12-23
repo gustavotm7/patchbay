@@ -9,13 +9,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import dev.patchbay.core.home.ExposureReport
 import dev.patchbay.core.home.LiveHome
@@ -26,12 +23,10 @@ import dev.patchbay.ui.designsystem.GlyphState
 import dev.patchbay.ui.designsystem.HSpace
 import dev.patchbay.ui.designsystem.Hairline
 import dev.patchbay.ui.designsystem.Legend
-import dev.patchbay.ui.designsystem.PButton
 import dev.patchbay.ui.designsystem.PText
 import dev.patchbay.ui.designsystem.Panel
 import dev.patchbay.ui.designsystem.Patchbay
 import dev.patchbay.ui.designsystem.Space
-import dev.patchbay.ui.designsystem.StatusTag
 import dev.patchbay.ui.designsystem.Tone
 import dev.patchbay.ui.designsystem.ToneMarker
 import dev.patchbay.ui.designsystem.VSpace
@@ -61,13 +56,11 @@ fun NetworkScreen(live: LiveHome, modifier: Modifier = Modifier) {
                 Patchbay.type.caption, c.textSecondary,
             )
         }
-        ScanReportPanel(live)
         CensusPanel(live)
         ExposurePanel(live)
-        LogPanel(live)
         VSpace(Space.m)
         PText(
-            "Supported now: Govee lights (LAN), TP-Link Kasa plugs, Tuya bulbs (by address), eufy and other RTSP cameras (by address), LG webOS TVs, Chromecast and Google TV (playback, volume, remote keys), ecobee thermostats (HomeKit), Bambu Lab printers (monitoring + pause/resume/stop). Not yet: ESPHome.",
+            "Works with Govee lights, TP-Link Kasa plugs, Tuya bulbs, eufy and other RTSP cameras, LG TVs, Chromecast and Google TV, ecobee thermostats and Bambu Lab printers.",
             Patchbay.type.caption, c.textTertiary,
         )
     }
@@ -84,16 +77,16 @@ internal fun CensusPanel(live: LiveHome) {
     val scan by live.scanState.collectAsState()
     if (scan == ScanState.IDLE) return
     VSpace(Space.m)
-    Panel(Modifier.fillMaxWidth(), padding = Space.m) {
+    Panel(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Legend("Everything else that answered")
+            Legend("Also on your network")
             Box(Modifier.weight(1f))
             PText("${census.size}", Patchbay.type.valueS, c.textSecondary)
         }
         VSpace(Space.s)
         if (census.isEmpty()) {
             PText(
-                if (scan == ScanState.SCANNING) "Listening for mDNS and SSDP replies…" else "No mDNS or SSDP replies. Guest-network isolation blocks these.",
+                if (scan == ScanState.SCANNING) "Listening…" else "Nothing else announced itself. Guest networks hide devices from each other.",
                 Patchbay.type.body, c.textSecondary,
             )
         }
@@ -110,7 +103,7 @@ internal fun CensusPanel(live: LiveHome) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             ToneMarker(Tone.ATTENTION, Modifier.size(8.dp))
                             HSpace(Space.xs)
-                            PText("Unidentified: services ${f.services.take(3).joinToString(", ").ifEmpty { "none advertised" }}", Patchbay.type.caption, c.attention, maxLines = 2)
+                            PText("Unidentified" + f.services.take(3).takeIf { it.isNotEmpty() }?.joinToString(prefix = ": ").orEmpty(), Patchbay.type.caption, c.attention, maxLines = 2)
                         }
                     } else {
                         PText(hints.joinToString(" · "), Patchbay.type.caption, c.textTertiary, maxLines = 2)
@@ -131,12 +124,10 @@ internal fun ExposurePanel(live: LiveHome) {
     val devices by live.devices.collectAsState()
     val census by live.census.collectAsState()
     val scan by live.scanState.collectAsState()
-    val clipboard = LocalClipboardManager.current
-    var copied by remember { mutableStateOf(false) }
     if (scan == ScanState.IDLE) return
     val report = remember(devices, census) { ExposureReport.build(devices, census, generatedAt = "this session") }
     VSpace(Space.m)
-    Panel(Modifier.fillMaxWidth(), padding = Space.m) {
+    Panel(Modifier.fillMaxWidth()) {
         Legend("Exposure")
         VSpace(Space.s)
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -154,64 +145,7 @@ internal fun ExposurePanel(live: LiveHome) {
             Patchbay.type.caption, c.textTertiary,
         )
         VSpace(Space.s)
-        PButton(if (copied) "Copied" else "Copy report", {
-            clipboard.setText(AnnotatedString(report.text()))
-            copied = true
-        })
-    }
-}
-
-/** What each system found in the last scan, and what to try when it found nothing. This is how a missing device gets explained. */
-@Composable
-internal fun ScanReportPanel(live: LiveHome) {
-    val c = Patchbay.colors
-    val report by live.scanReport.collectAsState()
-    if (report.isEmpty()) return
-    VSpace(Space.m)
-    Panel(Modifier.fillMaxWidth()) {
-        Legend("Last scan")
-        report.forEachIndexed { i, r ->
-            VSpace(Space.s)
-            if (i > 0) Hairline()
-            if (i > 0) VSpace(Space.s)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                PText(r.name, Patchbay.type.bodyStrong, modifier = Modifier.weight(1f))
-                when {
-                    !r.discoverable -> StatusTag("By address", Tone.NEUTRAL)
-                    r.found == 0 -> StatusTag("None found", Tone.ATTENTION)
-                    else -> StatusTag("${r.found} found", Tone.ACTIVE)
-                }
-            }
-            val note = r.note
-            val explanation = when {
-                !r.discoverable -> "These don't announce themselves. Add them with Add by address on the Devices tab."
-                r.found == 0 -> note
-                else -> null
-            }
-            if (explanation != null) {
-                VSpace(Space.xs)
-                PText(explanation, Patchbay.type.caption, c.textSecondary)
-            }
-        }
-    }
-}
-
-/** The redacted session log, copied only when asked. Passwords, codes and keys are already removed. */
-@Composable
-internal fun LogPanel(live: LiveHome) {
-    val c = Patchbay.colors
-    val clipboard = LocalClipboardManager.current
-    var copied by remember { mutableStateOf(false) }
-    VSpace(Space.m)
-    Panel(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Legend("Session log")
-                PText("Copies the latest log lines with secrets removed. Nothing is sent anywhere; you paste it where you choose.", Patchbay.type.caption, c.textSecondary)
-            }
-            HSpace(Space.m)
-            PButton(if (copied) "Copied" else "Copy log", { clipboard.setText(AnnotatedString(live.recentLog())); copied = true })
-        }
+        CopyButton("Copy report") { report.text() }
     }
 }
 
@@ -220,15 +154,13 @@ internal fun LogPanel(live: LiveHome) {
 fun ActivityScreen(live: LiveHome, modifier: Modifier = Modifier) {
     val c = Patchbay.colors
     val entries by live.activity.collectAsState()
-    val clipboard = LocalClipboardManager.current
-    var copied by remember { mutableStateOf(false) }
     Column(modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 PText("Activity", Patchbay.type.largeTitle)
                 PText("What changed and when. Stays on this device.", Patchbay.type.body, c.textSecondary)
             }
-            if (entries.isNotEmpty()) PButton(if (copied) "Copied" else "Copy as CSV", { clipboard.setText(AnnotatedString(live.activityCsv())); copied = true })
+            if (entries.isNotEmpty()) CopyButton("Copy as CSV") { live.activityCsv() }
         }
         VSpace(Space.l)
         if (entries.isEmpty()) {

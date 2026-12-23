@@ -12,6 +12,7 @@ import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.model.Rgb
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
+import dev.patchbay.core.result.invalid
 import java.util.UUID
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -53,10 +54,7 @@ internal class Scenes(
     }
 
     suspend fun save(name: String, devices: List<DeviceId>): PatchbayResult<Unit> {
-        val clean = name.trim().replace(Regex("\\s+"), " ")
-        if (clean.length !in 1..32 || !clean.all { it.isLetterOrDigit() || it == ' ' || it == '-' }) {
-            return PatchbayResult.Err(PatchbayError.InvalidArgument("Give the scene a short name using letters, numbers, spaces or hyphens"))
-        }
+        val clean = Names.clean(name) ?: return invalid(Names.RULE)
         val steps = devices.mapNotNull { id ->
             val live = ctx.devices.value.firstOrNull { it.device.id == id } ?: return@mapNotNull null
             // Lights, plugs, thermostats and the volume of TVs and speakers only: nothing that moves, records, locks or heats a printer can be part of a scene.

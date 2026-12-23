@@ -6,11 +6,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import dev.patchbay.core.home.LiveDevice
 import dev.patchbay.core.model.Command
-import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.model.RemoteKey
 import dev.patchbay.ui.designsystem.ButtonKind
 import dev.patchbay.ui.designsystem.Legend
@@ -18,7 +16,6 @@ import dev.patchbay.ui.designsystem.PButton
 import dev.patchbay.ui.designsystem.PText
 import dev.patchbay.ui.designsystem.Patchbay
 import dev.patchbay.ui.designsystem.Space
-import dev.patchbay.ui.designsystem.StatusTag
 import dev.patchbay.ui.designsystem.Tone
 import dev.patchbay.ui.designsystem.VSpace
 
@@ -29,21 +26,12 @@ fun RemotePanel(live: LiveDevice, onCommand: (Command) -> Unit, modifier: Modifi
     val s = live.snapshot
     fun key(k: RemoteKey) = { onCommand(Command.PressKey(k)) }
     Column(modifier) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                PText(live.device.name, Patchbay.type.title)
-                PText(listOfNotNull(live.device.vendor, live.address).joinToString(" · "), Patchbay.type.caption, c.textSecondary)
-            }
-            when {
-                live.needsPairing -> StatusTag("Needs pairing", Tone.ATTENTION)
-                s?.reachability == Reachability.ONLINE -> StatusTag("Connected", Tone.ACTIVE)
-                else -> StatusTag("No reply", Tone.ATTENTION)
-            }
-        }
+        val (status, tone) = reachStatus(s) { "Connected" to Tone.ACTIVE }
+        DeviceHeader(live.device.name, listOf(live.device.vendor, live.address), status, tone)
         VSpace(Space.l)
         Legend("Navigate")
         VSpace(Space.xs)
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) { PButton("Up", key(RemoteKey.UP), Modifier.weight(1f)); Box(Modifier.weight(2f)) }
+        DpadRow { PButton("Up", key(RemoteKey.UP), it) }
         VSpace(Space.xs)
         Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
             PButton("Left", key(RemoteKey.LEFT), Modifier.weight(1f))
@@ -51,7 +39,7 @@ fun RemotePanel(live: LiveDevice, onCommand: (Command) -> Unit, modifier: Modifi
             PButton("Right", key(RemoteKey.RIGHT), Modifier.weight(1f))
         }
         VSpace(Space.xs)
-        Row(Modifier.fillMaxWidth()) { PButton("Down", key(RemoteKey.DOWN), Modifier.weight(1f)); Box(Modifier.weight(2f)) }
+        DpadRow { PButton("Down", key(RemoteKey.DOWN), it) }
         VSpace(Space.m)
         Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
             PButton("Back", key(RemoteKey.BACK), Modifier.weight(1f))
@@ -70,5 +58,15 @@ fun RemotePanel(live: LiveDevice, onCommand: (Command) -> Unit, modifier: Modifi
         PButton("Power", key(RemoteKey.POWER), kind = ButtonKind.DESTRUCTIVE)
         VSpace(Space.xs)
         PText("Power toggles the TV like the power button on its remote.", Patchbay.type.caption, c.textTertiary)
+    }
+}
+
+/** One key in the middle column, so Up and Down line up with OK. */
+@Composable
+private fun DpadRow(key: @Composable (Modifier) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+        Box(Modifier.weight(1f))
+        key(Modifier.weight(1f))
+        Box(Modifier.weight(1f))
     }
 }
