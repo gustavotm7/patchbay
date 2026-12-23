@@ -6,7 +6,7 @@ differs, the tool named below (`tinytuya`) has maintained instructions.
 
 ## First: can your light work with Patchbay?
 
-- Set up in the **LampUX**, **Smart Life** or **Tuya** app: yes, with the key below. Press **Scan** in Patchbay; it appears as "Tuya device".
+- Set up in the **LampUX**, **Smart Life** or **Tuya** app: it should, with the key below (LampUX lights move to Smart Life first). Press **Scan** in Patchbay; it appears as "Tuya device".
 - Set up in the newer **Lepro** app: no. Those lights only listen to Lepro's cloud, and Patchbay never uses a vendor cloud.
 
 ## What you need
@@ -14,16 +14,21 @@ differs, the tool named below (`tinytuya`) has maintained instructions.
 The **local key**, exactly 16 characters, one for each light. If Patchbay found the light by itself, that is all. To add one by address you also need its
 **device ID** (20 to 24 letters and numbers) and its IP address. Protocols 3.3, 3.4 and 3.5 all work; Patchbay finds out which.
 
-## Option A: tinytuya wizard (most common)
+## Getting the key (tinytuya wizard)
 
-1. Set the bulb up in its app (LampUX or Smart Life) as normal.
-2. Make a free account at the Tuya IoT Platform (iot.tuya.com), create a **Cloud project**, and link your app account to it (the project's
-   "Devices" tab → "Link App Account" → scan the QR code with the app).
-3. On any computer with Python: `pip install tinytuya`, then `python -m tinytuya wizard`. It asks for the project's Access ID and Secret and
-   writes `devices.json` with each device's **id**, **key** (the local key) and **ip**. Run `python -m tinytuya scan` to see each device's
-   protocol **version** on your network.
-4. Keep the Access Secret private; delete the cloud project afterwards if you like. The local key stays valid until you remove the bulb from
-   the app and add it again (then it changes, and you repeat this).
+Checked against tinytuya's own instructions on 2026-12-23. Not yet tried on Lepro lights. **Do one light first**, start to finish, before moving the rest.
+
+1. **Scan in Patchbay before anything else.** If the light appears as "Tuya device", it speaks the right protocol. If not, stop here.
+2. **Move that light to the Smart Life app.** Tuya's website links Smart Life and Tuya Smart accounts; no source was found saying it accepts LampUX ones. Make a real account
+   (a guest account gets deleted), remove the light from LampUX, reset it and add it to Smart Life. This drops it from LampUX, with its schedules there, and from Google Home
+   until Smart Life is linked in Google Home. Do it *before* fetching the key: adding a light again changes its key.
+3. **Make a project** at https://iot.tuya.com: create a developer account, then Cloud → Create Cloud Project, with the data center for your region. Under **Service API**, check that
+   **IoT Core** and **Authorization** are there. The IoT Core trial is free and runs out after a month; the keys keep working.
+4. **Link the account:** the project → Devices → Link Tuya App Account → Add App Account, then scan the QR code with Smart Life (Me tab, scan button at the top right). No devices
+   listed? The project is in the wrong data center.
+5. **On a computer with Python:** `python -m pip install tinytuya`, then `python -m tinytuya wizard`. It asks for the project's Access ID, Access Secret and region, and prints each
+   light with its **key**.
+6. The wizard leaves `devices.json`, `tinytuya.json` and `tuya-raw.json` in that folder, with the keys and the secret in them. Delete them when done, and don't send them to anyone.
 
 ## Then, in Patchbay
 

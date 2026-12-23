@@ -6,7 +6,7 @@ Read this, then `docs/PLAN.md` (what we are doing and why) and `docs/STATUS.md` 
 
 - **Goal:** a Play Store closed test with real people. `docs/PLAN.md` has the milestones; milestones 1 and 1b (first five minutes, everyday polish) are done. **Next is
   milestone 2: the owner's ten steps on a phone** (`docs/HARDWARE_TEST.md`), then fixing what it finds.
-- First phone test (2026-12-23): printer, Google speakers and Kasa plugs found; Lepro lights and LG TVs not. Fixes are in (HARDWARE_TEST FD1.x, ADR 0022) but not confirmed. Ask which app the Lepro lights use.
+- First phone test (2026-12-23): printer, Google speakers and Kasa plugs found; Lepro lights and LG TVs not. Fixes are in (HARDWARE_TEST FD1.x, ADR 0022) but not confirmed. The Lepro lights use the LampUX app, so they should be Tuya; the owner tries one light first (`docs/TUYA_KEYS.md`).
 - Branch `ci/verification-bootstrap` holds everything; `main` is the 2026-11-05 baseline and still the default branch (only the owner can change that).
 - **Android code compiles only in CI.** Push to a trial branch first (`try/android-start` exists for this), and fast-forward the work branch when all nine jobs are green.
 - `tools/android-smoke.sh` starts the debug and the minified release app on an emulator. Test changes to it against a stand-in adb (`ADB=...`); its commits list the cases.

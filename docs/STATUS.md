@@ -8,7 +8,7 @@ Last updated: 2026-12-23. Work branch: **`ci/verification-bootstrap`** (ahead of
 ## Now (2026-12-23): towards a Play Store beta
 
 The owner reports that everything tried so far worked. `docs/PLAN.md` is the plan from here: seven milestones to a closed test with real people.
-Milestones 1 and 1b, the first five minutes on Android and everyday polish, are done (ADRs 0020 and 0021; the plan lists what changed). The owner's phone test has begun (2026-12-23): the printer, Google speakers and Kasa plugs were found, the rest not. Searches now ask three times and Govee lights and LG TVs can be added by address (HARDWARE_TEST FD1.x). Tuya lights are now found by their broadcasts, LG TVs also by the casting search, and screenshots can be allowed in Settings (ADR 0022). The owner's lights are Lepro (which app they use is not known yet; only LampUX, Smart Life and Tuya ones can work) and the TVs are LG. Next: whether the others now appear, and the rest of the ten steps.
+Milestones 1 and 1b, the first five minutes on Android and everyday polish, are done (ADRs 0020 and 0021; the plan lists what changed). The owner's phone test has begun (2026-12-23): the printer, Google speakers and Kasa plugs were found, the rest not. Searches now ask three times and Govee lights and LG TVs can be added by address (HARDWARE_TEST FD1.x). Tuya lights are now found by their broadcasts, LG TVs also by the casting search, and screenshots can be allowed in Settings (ADR 0022). The owner's lights are Lepro, set up in LampUX, so they should be Tuya (not confirmed); the TVs are LG. Next: whether the others now appear, and the rest of the ten steps.
 Rows below that say "not yet tried" are from before that report and will be updated from its results.
 
 ## Latest review (2026-12-07)
