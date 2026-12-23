@@ -1,19 +1,18 @@
 # Read this first
 
 Patchbay is a local-only home control app (Android + Windows). Nothing in it talks to the internet or to any vendor cloud.
-Nothing in it has run on a real device yet. The next hour that matters is yours, with one Windows laptop and the devices you own.
+Your first tests went well, so the goal is now a Play Store beta with real people: `docs/PLAN.md`. The next step is yours, on your phone.
 
-## 1. Install (Windows, no installer, nothing to set up)
+## 1. Install on your phone
 
-- Download `patchbay-windows-portable` from the latest green CI run on `ci/verification-bootstrap` (the link is in `docs/STATUS.md`, "Get the builds").
-- Right-click the zip → Properties → **Unblock**, extract it, start `Patchbay\Patchbay.exe`. Its data stays in `PatchbayData` next to it; delete the folder to remove every trace.
-- Settings → About shows the version and commit (for example `0.1.312 (a1b2c3d)`). Quote it when you report back.
+- Download `patchbay-android` (link in `docs/STATUS.md`, "Get the builds"), unzip it on the phone and open `app-android-debug.apk`.
+- If an older test build is installed: Settings → Backup → **Copy backup**, save it in a note, uninstall, install the new one, then **Restore**.
+- Settings → About shows the version and commit. Quote it when you report back.
 
 ## 2. The ten steps (45 minutes)
 
-`docs/HARDWARE_TEST.md`, section **First contact**: scan, a Govee light, a Kasa plug, the LG TV, a Chromecast or Google TV, the Bambu printer,
-a scene, a restart, then Settings → Diagnostics → Copy diagnostics. Skip what you don't own; don't debug, a "no" is a result. Send back the
-diagnostics and one line per step (pass, fail, skipped). The rest of `HARDWARE_TEST.md` is reference for later.
+`docs/HARDWARE_TEST.md`, section **First contact**. Skip what you don't own; don't debug, a "no" is a result. Then Settings → **Something not working?** →
+**Share report**, with one line per step (pass, fail, skipped).
 
 ## 3. Decisions only you can make
 
@@ -29,7 +28,7 @@ diagnostics and one line per step (pass, fail, skipped). The rest of `HARDWARE_T
 
 ## 4. If you want more
 
-- What works and how it was checked: `docs/STATUS.md`. Why it is built this way: `CLAUDE.md` (the privacy rules) and `docs/adr/` (0001 to 0019).
+- What works and how it was checked: `docs/STATUS.md`. Why it is built this way: `CLAUDE.md` (the privacy rules) and `docs/adr/` (0001 to 0020).
 - If something fails: `docs/TROUBLESHOOTING.md`, then send the step number and what you saw.
 - Continuing in a new Claude session: `docs/HANDOFF.md`.
 
