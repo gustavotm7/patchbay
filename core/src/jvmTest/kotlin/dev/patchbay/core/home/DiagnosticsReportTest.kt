@@ -77,12 +77,12 @@ class DiagnosticsReportTest {
         val text = DiagnosticsReport.build(
             input(
                 devices = listOf(device(1, listOf("problem: bad\u0000line\r\nwith control\u0007 characters", "x".repeat(5_000), "access_code=12345678 password: hunter2"))),
-                log = listOf("tok eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9 mac 1F:80:C5:32:32:36:72:4E serial 01P00A123456789 id ebf5889331f7b82250fasi"),
+                log = listOf("tok eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9 mac 1F:80:C5:32:32:36:72:4E serial 01P00A123456789 id ebf0123456789abcd0fasi"),
             ),
         )
         assertFalse(text.any { it.isISOControl() && it != '\n' }, "no control characters but newlines")
         assertTrue(text.lines().all { it.length <= 330 }, "every line is bounded")
-        for (secret in listOf("12345678", "hunter2", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9", "1F:80:C5:32:32:36", "01P00A123456789", "ebf5889331f7b82250fasi")) {
+        for (secret in listOf("12345678", "hunter2", "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9", "1F:80:C5:32:32:36", "01P00A123456789", "ebf0123456789abcd0fasi")) {
             assertFalse(secret in text, "leaked: $secret")
         }
     }
@@ -91,12 +91,12 @@ class DiagnosticsReportTest {
     fun namesTheOwnerChoseAndAddressesInFreeTextAreMasked() {
         val text = DiagnosticsReport.build(
             input(
-                devices = listOf(device(1, listOf("problem: could not reach Gustavo's lamp at 192.168.1.77"))),
+                devices = listOf(device(1, listOf("problem: could not reach Alex's lamp at 192.168.1.77"))),
                 activity = listOf(LedgerEntry(now - 5_000, "#1 Govee H6076 (light)", "Running scene Movie night")),
-                log = listOf("found Gustavo's lamp at 192.168.1.77", "scene movie NIGHT ran; the Kitchen is fine", "Kitchenette is not the same word"),
-            ).copy(personalNames = listOf("Gustavo's lamp", "Movie night", "Kitchen", "TV")),
+                log = listOf("found Alex's lamp at 192.168.1.77", "scene movie NIGHT ran; the Kitchen is fine", "Kitchenette is not the same word"),
+            ).copy(personalNames = listOf("Alex's lamp", "Movie night", "Kitchen", "TV")),
         )
-        assertFalse("Gustavo" in text, text)
+        assertFalse("Alex" in text, text)
         assertFalse("192.168.1.77" in text, text)
         assertFalse("Movie night" in text || "movie NIGHT" in text, text)
         assertTrue("found (name) at 192.168.*.77" in text, text)

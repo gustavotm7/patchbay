@@ -30,7 +30,7 @@ import kotlinx.serialization.json.JsonPrimitive
  * (often with 22-character ids) that answer the normal query with "data unvalid" and must be asked for their data points by number.
  */
 class TuyaQuirksTest {
-    private val devId = "ebf5889331f7b82250fasi" // 22 characters, like the vacuum in docs/TUYA_KEYS.md
+    private val devId = "ebf0123456789abcd0fasi" // 22 characters, like the vacuum in docs/TUYA_KEYS.md
     private val key = "0123456789abcdef"
 
     private class Prompt(val key: String) : PairingPrompt {

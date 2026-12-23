@@ -49,7 +49,7 @@ class RedactorTest {
 
     @Test
     fun masksTuyaDeviceIdsKeepingTheTail() {
-        assertEquals("tuya …fasi online", r("tuya ebf5889331f7b82250fasi online"))
+        assertEquals("tuya …fasi online", r("tuya ebf0123456789abcd0fasi online"))
         assertFalse("bf1234567890abcdef12" in r("device bf1234567890abcdef12 answered"))
         assertEquals("device …a9z1", r("device AbCdEfGh1234567890a9z1"))
     }
