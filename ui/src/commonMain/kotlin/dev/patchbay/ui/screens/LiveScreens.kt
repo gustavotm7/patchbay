@@ -87,7 +87,7 @@ import kotlinx.coroutines.launch
  * also where Android asks for the local network permission, because this is where it makes sense.
  */
 @Composable
-internal fun FirstRunPanel(scan: ScanState, onFind: () -> Unit, onOpenDemo: (() -> Unit)? = null) {
+internal fun FirstRunPanel(scan: ScanState, onFind: () -> Unit, onOpenDemo: (() -> Unit)? = null, onRestore: (() -> Unit)? = null) {
     val c = Patchbay.colors
     val scanning = scan == ScanState.SCANNING
     val scanned = scan == ScanState.DONE || scan == ScanState.FAILED
@@ -121,6 +121,10 @@ internal fun FirstRunPanel(scan: ScanState, onFind: () -> Unit, onOpenDemo: (() 
         if (onOpenDemo != null) {
             VSpace(Space.s)
             PButton("Look around a demo home", onOpenDemo, Modifier.fillMaxWidth())
+        }
+        if (onRestore != null) {
+            VSpace(Space.s)
+            PButton("Restore a backup", onRestore, Modifier.fillMaxWidth())
         }
     }
 }
@@ -217,7 +221,7 @@ fun LiveDeviceList(
         VSpace(Space.l)
         LanNotice(hasDevices = devices.isNotEmpty())
         if (devices.isEmpty()) {
-            FirstRunPanel(scan, find, onOpenDemo)
+            FirstRunPanel(scan, find, onOpenDemo, onRestore = { setup.restoring = true }.takeIf { LocalBackupFiles.current != null })
         } else {
             KeysPanel(live, devices)
             FreshDevices(devices, setup)
@@ -425,6 +429,7 @@ fun LiveScreenPhone(live: LiveHome, modifier: Modifier = Modifier, onOpenDemo: (
         PairingSheet(setup.pairing)
         SetupSheet(live, setup)
         PlaceManySheet(live, setup)
+        if (setup.restoring) RestoreSheet(live) { setup.restoring = false }
         RoomSheet(live, setup)
     }
 }
@@ -453,6 +458,7 @@ fun LiveScreenDesktop(
         PairingSheet(setup.pairing)
         SetupSheet(live, setup)
         PlaceManySheet(live, setup)
+        if (setup.restoring) RestoreSheet(live) { setup.restoring = false }
         RoomSheet(live, setup)
     }
 }

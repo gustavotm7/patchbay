@@ -30,12 +30,14 @@ import dev.patchbay.ui.screens.AppSettings
 import dev.patchbay.ui.screens.Appearance
 import dev.patchbay.ui.screens.AutomationEditor
 import dev.patchbay.ui.screens.AutomationsScreen
+import dev.patchbay.ui.screens.BackupFiles
 import dev.patchbay.ui.screens.DesignSheet
 import dev.patchbay.ui.screens.DesktopApp
 import dev.patchbay.ui.screens.LanAccess
 import dev.patchbay.ui.screens.LanStatus
 import dev.patchbay.ui.screens.LiveDetail
 import dev.patchbay.ui.screens.LiveDeviceList
+import dev.patchbay.ui.screens.LocalBackupFiles
 import dev.patchbay.ui.screens.LocalLanAccess
 import dev.patchbay.ui.screens.NetworkScreen
 import dev.patchbay.ui.screens.NoticeHost
@@ -103,7 +105,7 @@ class ScreenshotTest {
         // What someone new sees: before the first search, after one that found nothing, and while pairing.
         fun empty(state: ScanState) = object : FakeLiveHome(home, emptyList()) { override val scanState: StateFlow<ScanState> = MutableStateFlow(state) }
         shot("firstrun_phone_dark", phone, PatchbayPalettes.Dark, FormFactor.PHONE) {
-            CompositionLocalProvider(LocalLanAccess provides LanAccess(LanStatus.NEEDS_PERMISSION)) { PhoneApp(empty(ScanState.IDLE), settings, ::DemoLiveHome) }
+            CompositionLocalProvider(LocalLanAccess provides LanAccess(LanStatus.NEEDS_PERMISSION)) { CompositionLocalProvider(LocalBackupFiles provides NoFiles) { PhoneApp(empty(ScanState.IDLE), settings, ::DemoLiveHome) } }
         }
         shot("nothingfound_phone_dark", phone, PatchbayPalettes.Dark, FormFactor.PHONE) { PhoneApp(empty(ScanState.DONE), settings, ::DemoLiveHome) }
         val pairing = PairingDialogState()
@@ -167,6 +169,12 @@ class ScreenshotTest {
     @Composable
     private fun Page(palette: PatchbayColors, content: @Composable () -> Unit) = NoticeHost(Modifier.fillMaxSize().background(palette.background)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) { content() }
+    }
+
+    private object NoFiles : BackupFiles {
+        override fun save(text: String, done: (Boolean) -> Unit) {}
+        override fun open(got: (String?) -> Unit) {}
+        override val restart: () -> Unit = {}
     }
 
     private fun AppSettings.phone() = AppSettings(appearance, onAppearance, onLockNow, "android-keystore", "On this phone", portable = false, version = version, onAddWidget = {}, onAddTile = {}, onShare = {}, allowScreenshots = false, onAllowScreenshots = {})

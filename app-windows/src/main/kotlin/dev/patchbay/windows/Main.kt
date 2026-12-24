@@ -34,6 +34,7 @@ import dev.patchbay.ui.designsystem.PatchbayTheme
 import dev.patchbay.ui.screens.AppSettings
 import dev.patchbay.ui.screens.Appearance
 import dev.patchbay.ui.screens.DesktopApp
+import dev.patchbay.ui.screens.LocalBackupFiles
 import dev.patchbay.ui.screens.LocalCameraPlayer
 import dev.patchbay.ui.screens.LockGate
 import java.awt.event.WindowEvent
@@ -127,7 +128,7 @@ private fun app(live: LiveHome, lock: DesktopLock, store: HomeStore, keyKind: St
             onTrayMode = { trayMode = it; store.putSetting("ui.tray", it.toString()) },
         )
         PatchbayTheme(appearance.palette(isSystemInDarkTheme()), DesktopFonts.typefaces, FormFactor.DESKTOP) {
-            CompositionLocalProvider(LocalCameraPlayer provides remember { DesktopCameraPlayer(video) }) {
+            CompositionLocalProvider(LocalCameraPlayer provides remember { DesktopCameraPlayer(video) }, LocalBackupFiles provides remember(window) { DesktopBackupFiles(window) }) {
                 LockGate(lock) { DesktopApp(live, settings, ::DemoLiveHome) }
             }
         }

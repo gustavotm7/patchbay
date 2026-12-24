@@ -47,6 +47,7 @@ import dev.patchbay.ui.designsystem.Secrets
 import dev.patchbay.ui.screens.AppSettings
 import dev.patchbay.ui.screens.Appearance
 import dev.patchbay.ui.screens.LocalBackHandler
+import dev.patchbay.ui.screens.LocalBackupFiles
 import dev.patchbay.ui.screens.LocalCameraPlayer
 import dev.patchbay.ui.screens.LocalLanAccess
 import dev.patchbay.ui.screens.LockGate
@@ -59,6 +60,7 @@ import dev.patchbay.ui.screens.PhoneApp
 class MainActivity : FragmentActivity() {
 
     private var multicastLock: WifiManager.MulticastLock? = null
+    private val backupFiles = AndroidBackupFiles(this)
     private val homeNetwork = HomeNetwork(this)
 
     private val typefaces by lazy {
@@ -135,6 +137,7 @@ class MainActivity : FragmentActivity() {
                     CompositionLocalProvider(
                         LocalCameraPlayer provides cameraPlayer,
                         LocalSecrets provides secrets,
+                        LocalBackupFiles provides backupFiles,
                         LocalLanAccess provides homeNetwork.access,
                         LocalBackHandler provides { enabled, onBack -> BackHandler(enabled, onBack) },
                     ) {
@@ -149,6 +152,12 @@ class MainActivity : FragmentActivity() {
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         homeNetwork.onPermissionAnswer(requestCode)
+    }
+
+    @Suppress("OVERRIDE_DEPRECATION", "DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        backupFiles.onResult(requestCode, resultCode, data)
     }
 
     /** Android shows its own dialog for both; where the home screen can't take widgets this way, it says how. */

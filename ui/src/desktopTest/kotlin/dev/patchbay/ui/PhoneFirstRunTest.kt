@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.centerLeft
 import androidx.compose.ui.test.hasClickAction
@@ -61,12 +62,15 @@ import dev.patchbay.ui.designsystem.FormFactor
 import dev.patchbay.ui.designsystem.TimeField
 import dev.patchbay.ui.screens.AppSettings
 import dev.patchbay.ui.screens.Appearance
+import dev.patchbay.ui.screens.BackupFiles
 import dev.patchbay.ui.screens.LanAccess
 import dev.patchbay.ui.screens.LanStatus
 import dev.patchbay.ui.screens.LiveDetail
 import dev.patchbay.ui.screens.LocalBackHandler
+import dev.patchbay.ui.screens.LocalBackupFiles
 import dev.patchbay.ui.screens.LocalLanAccess
 import dev.patchbay.ui.screens.PhoneApp
+import dev.patchbay.ui.screens.SettingsScreen
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -406,5 +410,50 @@ class PhoneFirstRunTest {
         waitForIdle()
         assertTrue(live.offTimers.value.isEmpty())
         onNodeWithText("Turn off in").assertExists()
+    }
+
+    private class Files(var content: String?) : BackupFiles {
+        var saved: String? = null
+        var restarts = 0
+        override fun save(text: String, done: (Boolean) -> Unit) { saved = text; done(true) }
+        override fun open(got: (String?) -> Unit) = got(content)
+        override val restart: () -> Unit = { restarts++ }
+    }
+
+    @Test
+    fun aBackupIsRestoredFromTheVeryFirstScreen(): Unit = runComposeUiTest {
+        val live = FakeLiveHome(home, emptyList())
+        val files = Files("THE FILE\n")
+        show(FormFactor.PHONE) { CompositionLocalProvider(LocalBackupFiles provides files) { Column(Modifier.requiredSize(412.dp, 760.dp)) { PhoneApp(live, settings, ::DemoLiveHome) } } }
+        onNodeWithText("Restore a backup").performScrollTo().performClick()
+        waitForIdle()
+        onNodeWithText("Choose the file").assertIsNotEnabled()
+        onNodeWithContentDescription("The backup's passphrase").performTextInput("a passphrase")
+        live.restoreResult = PatchbayResult.Err(PatchbayError.InvalidArgument("That passphrase doesn't open this backup"))
+        onNodeWithText("Choose the file").performClick()
+        waitForIdle()
+        onNodeWithText("That passphrase doesn't open this backup").assertExists()
+        live.restoreResult = PatchbayResult.Ok("Restored 3 devices and 2 pairings.")
+        onNodeWithText("Choose the file").performClick()
+        waitForIdle()
+        assertEquals("restore:THE FILE" to "a passphrase", live.backupRequests.last())
+        onNodeWithText("Restored 3 devices and 2 pairings.").assertExists()
+        onNodeWithText("Start Patchbay again").performClick()
+        assertEquals(1, files.restarts)
+    }
+
+    @Test
+    fun aBackupIsSavedToAFileFromSettings(): Unit = runComposeUiTest {
+        val live = FakeLiveHome(home)
+        val files = Files(null)
+        show(FormFactor.PHONE) { CompositionLocalProvider(LocalBackupFiles provides files) { Column(Modifier.requiredSize(412.dp, 760.dp)) { SettingsScreen(settings, live) } } }
+        onNodeWithText("Backup").performScrollTo().performClick()
+        waitForIdle()
+        onNodeWithText("Save to a file").assertIsNotEnabled()
+        onNodeWithContentDescription("Passphrase (at least 8 characters)").performTextInput("a passphrase")
+        onNodeWithText("Save to a file").performScrollTo().performClick()
+        waitForIdle()
+        assertEquals("PATCHBAY-BACKUP-1:AAAA", files.saved)
+        onNodeWithText("Saved.", substring = true).assertExists()
     }
 }

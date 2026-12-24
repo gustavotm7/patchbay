@@ -428,9 +428,9 @@ This is the first real-camera test of the RTSP video code (H.264 and H.265): tel
 
 | # | Step | Expected |
 |---|---|---|
-| BK1.1 | Pair at least one device that needs pairing. Settings → Backup: type a passphrase of 8 or more characters, press **Copy encrypted backup** | The button is disabled below 8 characters. "Copied" appears. Paste into a text editor: one line starting `PATCHBAY-BACKUP-1:` and nothing readable after it |
+| BK1.1 | Pair at least one device that needs pairing. Settings → Backup: type a passphrase of 8 or more characters, press **Save to a file** (or **Copy**) | The button is disabled below 8 characters. "Copied" appears. Paste into a text editor: one line starting `PATCHBAY-BACKUP-1:` and nothing readable after it |
 | BK1.2 | Close Patchbay and start it again | The paired device comes back by itself, paired (this also checks the start-up fix: a saved paired device used to stop the app from starting) |
-| BK1.3 | Settings → Backup: type a wrong passphrase, put the backup on the clipboard, **Restore**, **Confirm restore** | "That passphrase doesn't open this backup, or the backup is damaged". Nothing changes |
+| BK1.3 | Settings → Backup: type a wrong passphrase, **Restore a backup**, choose the file | "That passphrase doesn't open this backup, or the backup is damaged". Nothing changes |
 | BK1.4 | Same with the right passphrase | "Restored N devices and M pairings. Quit Patchbay completely and start it again (changes are not saved until then)". After restarting, devices, rooms, scenes and automations are back, and paired devices do not ask for their code |
 | BK1.5 | Restore on another computer or phone (a fresh install) | Same result; devices show offline for a minute at most, then come back as the app finds them at their new addresses |
 | BK1.6 | With tray mode on, restore a backup, close the window to the tray (do not quit), change a scene or favourite, then quit completely and start again | The restored data is intact (the changes made before quitting were not saved, as the message says) |
@@ -489,6 +489,10 @@ The first search on a real phone found the printer, the Google speakers and the 
 | FD1.14 | Automation: when someone is in a room, run a scene; walk in after it was empty | The scene runs once, and Activity says why |
 | FD1.15 | During a print with more than one filament loaded, open the printer | The slot marked IN USE and the left and right nozzle temperatures match the printer's own screen; the end time is in your own time |
 | FD1.16 | On a light that is on: **Turn off in** 15 min, leave Patchbay open | It turns off then, and Activity says so |
+| FD1.17 | Uninstall, install a newer build, **Restore a backup** on its first screen, choose the file, **Start Patchbay again** | Everything is back without pairing again |
+| FD1.18 | Play something on a Nest speaker, pause it, let it end | Title and artist stay while paused; the tile never says "No reply" when it ends |
+| FD1.19 | Turn an LG TV off from Patchbay, and on again an hour later | No error either time |
+| FD1.20 | If you have a TP-Link strip, double plug or dimmer: scan | Each outlet is its own tile with the name from the Kasa app; a dimmer dims |
 | FD1.6 | Lepro lights set up in the LampUX, Smart Life or Tuya app: **Scan** | Each appears as "Tuya device" within about 8 seconds; with its local key it becomes a light. Lights from the newer Lepro app don't appear |
 | FD1.8 | With two or more "Tuya device" tiles waiting: copy the key list, **Paste keys** | All of them become lights with their names; the clipboard is empty afterwards |
 | FD1.7 | Settings → Screenshots → allow; take one of Home, one with a pairing sheet open, one of a camera page | Home is visible; the other two are blocked or black |

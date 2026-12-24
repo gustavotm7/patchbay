@@ -34,3 +34,8 @@ again, including the ones that need a code the owner may not have to hand. Andro
 - The strength of the backup is the strength of the passphrase. The panel says so, and says that a forgotten passphrase cannot be recovered.
 - A backup in the clipboard may be kept by a clipboard history. It is encrypted; the passphrase is not on the clipboard.
 - Restored addresses may be stale on a new network; rescans and self-healing (PLAN W1) find the devices again with the pairings intact.
+
+## Added 2026-12-24: files, and the first screen
+
+Every test build has to be installed afresh, so the backup is used far more often than for a lost phone. It can now be saved to and read from a file the person picks in the system's own window (no
+storage permission; the text is encrypted before it leaves the app), restored from the first screen of a new installation, and on Android Patchbay then starts itself again. The clipboard still works.

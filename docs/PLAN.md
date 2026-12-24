@@ -76,6 +76,14 @@ decision, and the key helper (it signs in to Tuya).
 The most useful step wasn't planned: reading what **real devices** said, from recordings other projects publish (`docs/protocols/recordings.md`). It showed that an ecobee with a room sensor would not have
 worked at all, and that an H2D would have shown its nozzles swapped and the wrong filament in use. Do this first for every new system.
 
+### Third round (milestone 1e, done 2026-12-24)
+
+| # | What | Why it matters in this home |
+|---|---|---|
+| J | **What Patchbay sends and expects, compared with the reference clients** for LG TVs, Cast and Google TV | Four faults with TVs and speakers that no simulator showed (`docs/protocols/recordings.md`) |
+| K | **Backup as a file, restore from the first screen** | Every new build means uninstalling the last one, until there is a fixed debug key (`docs/RELEASE.md`, E4) |
+| L | **TP-Link strips and dimmers** | "Smart outlets" often come in twos, threes and sixes |
+
 ## Scope of the MVP
 
 **In:** the Android phone app; Govee lights, TP-Link Kasa plugs, LG TVs, Chromecast and Google TV, Bambu printers, ecobee; rooms, scenes, all off,

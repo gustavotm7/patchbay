@@ -125,6 +125,9 @@ class Setup(private val live: LiveHome, private val scope: CoroutineScope) {
     /** The sheet that puts many devices in rooms at once is open. */
     var placingMany by mutableStateOf(false)
 
+    /** A backup is being put back, straight from the first screen. */
+    var restoring by mutableStateOf(false)
+
     /** The room whose lights are being controlled together. */
     var room by mutableStateOf<String?>(null)
 

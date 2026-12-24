@@ -157,6 +157,7 @@ jobs:
           script: |
             tools/android-smoke.sh "$PATCHBAY_APK" android-smoke-out/debug
             RELEASE=1 tools/android-smoke.sh "$PATCHBAY_RELEASE_APK" android-smoke-out/release
+            tools/android-backup-smoke.sh "$PATCHBAY_APK" android-smoke-out/backup
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

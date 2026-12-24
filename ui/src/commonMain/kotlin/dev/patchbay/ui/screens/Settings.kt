@@ -32,14 +32,12 @@ import dev.patchbay.core.home.RoomLights
 import dev.patchbay.core.home.Shortcut
 import dev.patchbay.core.lock.LockAfter
 import dev.patchbay.core.model.DeviceKind
-import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.ui.designsystem.ButtonKind
 import dev.patchbay.ui.designsystem.ChoiceGrid
 import dev.patchbay.ui.designsystem.HSpace
 import dev.patchbay.ui.designsystem.Hairline
 import dev.patchbay.ui.designsystem.Legend
 import dev.patchbay.ui.designsystem.PButton
-import dev.patchbay.ui.designsystem.PField
 import dev.patchbay.ui.designsystem.PText
 import dev.patchbay.ui.designsystem.PToggle
 import dev.patchbay.ui.designsystem.Panel
@@ -339,62 +337,6 @@ private fun DiagnosticsPanel(s: AppSettings, live: LiveHome) {
             Column(Modifier.fillMaxWidth().heightIn(max = 280.dp).verticalScroll(rememberScrollState())) {
                 PText(text, Patchbay.type.mono, c.textSecondary)
             }
-        }
-    }
-}
-
-/**
- * Losing this phone or laptop should not mean pairing everything again. The backup is one line of text, encrypted with a passphrase typed here
- * (only that opens it), copied to the clipboard when asked and read back from it when asked. Restoring replaces what is saved, so it takes a second tap.
- */
-@Composable
-private fun BackupPanel(live: LiveHome) {
-    val c = Patchbay.colors
-    val clipboard = rememberClipboard()
-    val scope = rememberCoroutineScope()
-    var passphrase by remember { mutableStateOf("") }
-    var confirmingRestore by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
-    var failed by remember { mutableStateOf(false) }
-    fun show(r: PatchbayResult<String>, success: (String) -> String) {
-        failed = r is PatchbayResult.Err
-        message = when (r) { is PatchbayResult.Ok -> success(r.value); is PatchbayResult.Err -> r.error.message }
-    }
-    Panel(Modifier.fillMaxWidth()) {
-        PText(
-            "An encrypted copy of your devices, pairings, scenes and automations, for a new phone or laptop. Copy it, paste it somewhere safe, and copy it again to restore. Without the passphrase nobody can open it, including you.",
-            Patchbay.type.caption, c.textSecondary,
-        )
-        VSpace(Space.s)
-        PField("Passphrase (at least 8 characters)", passphrase, { passphrase = it.filter { ch -> !ch.isISOControl() }.take(128); confirmingRestore = false }, secret = true)
-        VSpace(Space.s)
-        Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-            PButton("Copy backup", {
-                scope.launch {
-                    val r = live.createBackup(passphrase)
-                    if (r is PatchbayResult.Ok) clipboard.write(r.value)
-                    show(r) { "Copied. Paste it into a note or a file and keep it somewhere safe." }
-                }
-            }, enabled = passphrase.length >= 8)
-            if (!confirmingRestore) {
-                PButton("Restore", { confirmingRestore = true; message = null }, enabled = passphrase.isNotEmpty())
-            }
-        }
-        if (confirmingRestore) {
-            VSpace(Space.s)
-            PText("This replaces your saved devices, pairings, scenes and automations with the ones in the backup on the clipboard.", Patchbay.type.caption, c.attention)
-            VSpace(Space.xs)
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                PButton("Confirm restore", {
-                    confirmingRestore = false
-                    scope.launch { show(live.restoreBackup(clipboard.read(), passphrase)) { it } }
-                }, kind = ButtonKind.DESTRUCTIVE)
-                PButton("Cancel", { confirmingRestore = false })
-            }
-        }
-        message?.let {
-            VSpace(Space.s)
-            PText(it, Patchbay.type.caption, if (failed) c.alarm else c.textSecondary)
         }
     }
 }
