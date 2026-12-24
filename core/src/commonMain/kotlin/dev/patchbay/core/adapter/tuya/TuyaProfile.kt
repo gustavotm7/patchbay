@@ -26,7 +26,8 @@ public interface TuyaProfile {
      */
     public val requestDps: List<String>? get() = null
 
-    public fun toDps(command: Command): PatchbayResult<Map<String, JsonPrimitive>>
+    /** What to write for [command]. [now] is the last known reading, for what depends on it (a coloured light keeps its brightness in its colour). */
+    public fun toDps(command: Command, now: Map<String, JsonPrimitive> = emptyMap()): PatchbayResult<Map<String, JsonPrimitive>>
     public fun states(dps: Map<String, JsonPrimitive>): List<CapabilityState>
 }
 
@@ -45,7 +46,7 @@ public object TuyaLearnProfile : TuyaProfile {
 
     override fun recognises(dps: Map<String, JsonPrimitive>): Boolean = dps.isNotEmpty()
 
-    override fun toDps(command: Command): PatchbayResult<Map<String, JsonPrimitive>> =
+    override fun toDps(command: Command, now: Map<String, JsonPrimitive>): PatchbayResult<Map<String, JsonPrimitive>> =
         PatchbayResult.Err(PatchbayError.Unsupported("This device is in read-only mode: Patchbay shows its data points but sends it nothing."))
 
     override fun states(dps: Map<String, JsonPrimitive>): List<CapabilityState> {

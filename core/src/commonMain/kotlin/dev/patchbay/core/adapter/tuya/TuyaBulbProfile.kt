@@ -49,18 +49,21 @@ public class TuyaBulbProfile private constructor(
     )
 
     /** Translates a command into the data points to write. Returns Unsupported for anything outside the allowlist. */
-    override fun toDps(command: Command): PatchbayResult<Map<String, JsonPrimitive>> = when (command) {
+    override fun toDps(command: Command, now: Map<String, JsonPrimitive>): PatchbayResult<Map<String, JsonPrimitive>> = when (command) {
         is Command.SetPower -> ok(power to JsonPrimitive(command.on))
         is Command.SetBrightness -> {
             val p = command.level.value.roundToInt().coerceIn(1, 100)
-            ok(bright to JsonPrimitive(brightRange.first + ((p - 1) / 99.0 * (brightRange.last - brightRange.first)).roundToInt()))
+            // In colour mode the white brightness does nothing: the brightness is part of the colour.
+            val shown = colourNow(now)
+            if (shown != null) ok(colour to JsonPrimitive(colourString(shown.first, shown.second, p / 100.0)))
+            else ok(bright to JsonPrimitive(brightRange.first + ((p - 1) / 99.0 * (brightRange.last - brightRange.first)).roundToInt()))
         }
         is Command.SetColourTemperature -> {
             val k = command.kelvin.value.coerceIn(warmest, coolest)
             val t = ((k - warmest).toDouble() / (coolest - warmest) * tempMax).roundToInt()
             ok(mode to JsonPrimitive("white"), temp to JsonPrimitive(t))
         }
-        is Command.SetColour -> ok(mode to JsonPrimitive("colour"), colour to JsonPrimitive(colourString(command.colour)))
+        is Command.SetColour -> ok(mode to JsonPrimitive("colour"), colour to JsonPrimitive(colourString(command.colour, now)))
         else -> PatchbayResult.Err(PatchbayError.Unsupported("Tuya bulbs don't support ${command::class.simpleName}"))
     }
 
@@ -68,10 +71,7 @@ public class TuyaBulbProfile private constructor(
     override fun states(dps: Map<String, JsonPrimitive>): List<CapabilityState> {
         val out = ArrayList<CapabilityState>()
         dps[power]?.booleanOrNull?.let { out += CapabilityState.PowerState(it) }
-        dps[bright]?.intOrNull?.takeIf { it in brightRange }?.let {
-            val p = 1 + ((it - brightRange.first).toDouble() / (brightRange.last - brightRange.first) * 99).roundToInt()
-            out += CapabilityState.BrightnessState(Percent(min(100, max(1, p)).toDouble()))
-        }
+        levelNow(dps)?.let { out += CapabilityState.BrightnessState(Percent(it.toDouble())) }
         when (dps[mode]?.takeIf { it.isString }?.content) {
             "white" -> dps[temp]?.intOrNull?.takeIf { it in 0..tempMax }?.let {
                 out += CapabilityState.ColourTemperatureState(Kelvin(warmest + (it.toDouble() / tempMax * (coolest - warmest)).roundToInt()))
@@ -84,10 +84,29 @@ public class TuyaBulbProfile private constructor(
     private fun ok(vararg pairs: Pair<String, JsonPrimitive>): PatchbayResult<Map<String, JsonPrimitive>> = PatchbayResult.Ok(linkedMapOf(*pairs))
 
     // v2: HHHHSSSSVVVV (hue 0..360, saturation and value 0..1000). v1: RRGGBB then HHHH SS VV (saturation and value 0..255).
-    private fun colourString(rgb: Rgb): String {
+    // A pure colour (one channel full, as a colour picker gives) says nothing about brightness, so the light stays as bright as it is.
+    private fun colourString(rgb: Rgb, now: Map<String, JsonPrimitive>): String {
         val (h, s, v) = hsv(rgb)
-        return if (colourIsV2) hex(h.roundToInt(), 4) + hex((s * 1000).roundToInt(), 4) + hex((v * 1000).roundToInt(), 4)
-        else hex(rgb.r, 2) + hex(rgb.g, 2) + hex(rgb.b, 2) + hex(h.roundToInt(), 4) + hex((s * 255).roundToInt(), 2) + hex((v * 255).roundToInt(), 2)
+        return colourString(h, s, if (v == 1.0) (levelNow(now) ?: 100) / 100.0 else v)
+    }
+
+    private fun colourString(h: Double, s: Double, v: Double): String {
+        if (colourIsV2) return hex(h.roundToInt(), 4) + hex((s * 1000).roundToInt(), 4) + hex((v * 1000).roundToInt(), 4)
+        val rgb = fromHsv(h, s, v)
+        return hex(rgb.r, 2) + hex(rgb.g, 2) + hex(rgb.b, 2) + hex(h.roundToInt(), 4) + hex((s * 255).roundToInt(), 2) + hex((v * 255).roundToInt(), 2)
+    }
+
+    /** Hue (0 to 360), saturation and value (0 to 1) while the light shows a colour, or null. */
+    private fun colourNow(dps: Map<String, JsonPrimitive>): Triple<Double, Double, Double>? {
+        if (dps[mode]?.takeIf { it.isString }?.content != "colour") return null
+        return dps[colour]?.takeIf { it.isString }?.let { parseColour(it.content) }?.let(::hsv)
+    }
+
+    /** Brightness, 1 to 100, of what the light shows: from the colour in colour mode, else from its own data point. */
+    private fun levelNow(dps: Map<String, JsonPrimitive>): Int? {
+        colourNow(dps)?.let { return (it.third * 100).roundToInt().coerceIn(1, 100) }
+        val b = dps[bright]?.intOrNull?.takeIf { it in brightRange } ?: return null
+        return (1 + ((b - brightRange.first).toDouble() / (brightRange.last - brightRange.first) * 99).roundToInt()).coerceIn(1, 100)
     }
 
     private fun parseColour(s: String): Rgb? {

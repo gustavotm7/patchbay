@@ -113,6 +113,22 @@ class TuyaProtocolTest {
     }
 
     @Test
+    fun aColouredLightKeepsItsBrightnessInItsColour() {
+        for ((p, red, dim) in listOf(Triple(TuyaBulbProfile.V2, "000003e803e8", "000003e80190"), Triple(TuyaBulbProfile.V1, "ff00000000ffff", "6600000000ff66"))) {
+            val (mode, bright, colour) = if (p === TuyaBulbProfile.V2) Triple("21", "22", "24") else Triple("2", "3", "5")
+            val full = mapOf(mode to JsonPrimitive("colour"), colour to JsonPrimitive(red), bright to JsonPrimitive(50))
+            fun write(c: Command, now: Map<String, JsonPrimitive>) = (p.toDps(c, now) as PatchbayResult.Ok).value
+            // Dimming changes the colour's own brightness, not the white one, and is read back as such.
+            assertEquals(mapOf(colour to JsonPrimitive(dim)), write(Command.SetBrightness(Percent(40.0)), full))
+            val dimmed = full + write(Command.SetBrightness(Percent(40.0)), full)
+            assertEquals(40.0, p.states(dimmed).filterIsInstance<CapabilityState.BrightnessState>().single().level.value)
+            // A new pure colour keeps that brightness; a scene's exact colour is used as it is.
+            assertEquals(40.0, p.states(dimmed + write(Command.SetColour(Rgb(0, 0, 255)), dimmed)).filterIsInstance<CapabilityState.BrightnessState>().single().level.value)
+            assertEquals(Rgb(51, 0, 0), p.states(dimmed + write(Command.SetColour(Rgb(51, 0, 0)), dimmed)).filterIsInstance<CapabilityState.RgbState>().single().colour)
+        }
+    }
+
+    @Test
     fun statesRoundTripAndIgnoreUnknownPoints() {
         val p = TuyaBulbProfile.V2
         val white = p.states(mapOf("20" to JsonPrimitive(true), "21" to JsonPrimitive("white"), "22" to JsonPrimitive(1000), "23" to JsonPrimitive(500), "99" to JsonPrimitive("junk")))
