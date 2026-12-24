@@ -151,9 +151,11 @@ public class CastSimulator(
     /** The app ends: it closes its own channel, then the device says that nothing runs. */
     public fun endApp() {
         appRunning = false
-        broadcast("web-5", "urn:x-cast:com.google.cast.tp.connection", """{"type":"CLOSE"}""")
+        goodbyeFrom("web-5")
         pushStatus()
     }
+
+    public fun goodbyeFrom(app: String): Unit = broadcast(app, "urn:x-cast:com.google.cast.tp.connection", """{"type":"CLOSE"}""")
 
     /** Pushes the current receiver status to every client, like the device does when something changes. */
     public fun pushStatus() {

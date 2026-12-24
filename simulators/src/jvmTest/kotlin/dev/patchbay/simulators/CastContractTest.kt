@@ -147,6 +147,11 @@ class CastContractTest {
         assertEquals(null, snaps.latest()!!.state<CapabilityState.MediaState>()!!.title)
         cast.appRunning = true; cast.playerState = "PLAYING"; cast.pushStatus()
         withTimeout(5_000) { while (snaps.latest()?.state<CapabilityState.MediaState>()?.title != "Song") delay(20) }
+        // The app before this one says goodbye late: it changes nothing.
+        cast.goodbyeFrom("web-4")
+        cast.pushPartialMedia("PAUSED")
+        withTimeout(5_000) { while (snaps.latest()?.state<CapabilityState.MediaState>()?.status != PlaybackStatus.PAUSED) delay(20) }
+        assertEquals("Song", snaps.latest()!!.state<CapabilityState.MediaState>()!!.title)
         assertTrue(snaps.none { it.reachability != Reachability.ONLINE }, "never looked gone")
         assertEquals(connections, cast.received.count { it.second == "receiver-0" && "\"CONNECT\"" in it.third }, "the same connection all along")
     }

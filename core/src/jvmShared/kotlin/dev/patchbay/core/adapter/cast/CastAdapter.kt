@@ -104,9 +104,6 @@ public class CastAdapter(
         @Volatile var muted: Boolean? = null
         @Volatile var appName: String? = null
         @Volatile var media: CastProtocol.MediaStatus? = null
-
-        /** The app that said goodbye last: its goodbye is not the device's. */
-        @Volatile var closedApp: String? = null
         fun send(m: CastProtocol.Message) {
             synchronized(this) { out.write(CastProtocol.frame(m)); out.flush() }
         }
@@ -299,7 +296,7 @@ public class CastAdapter(
                         lastEmit = clock()
                         emit(DeviceSnapshot(device, Reachability.ONLINE, states, EpochMillis(clock())))
                     }
-                    if (CastProtocol.messageType(m.payload) == "CLOSE" && m.namespace == CastProtocol.NS_CONNECTION && m.source != session.closedApp) break
+                    if (CastProtocol.messageType(m.payload) == "CLOSE" && m.namespace == CastProtocol.NS_CONNECTION && m.source == CastProtocol.RECEIVER) break
                 }
             } catch (e: IOException) {
                 // fall through: the session ended; reconnect with back-off
@@ -331,9 +328,8 @@ public class CastAdapter(
     private fun handle(s: Session, m: CastProtocol.Message): Boolean {
         when (m.namespace) {
             CastProtocol.NS_CONNECTION -> {
-                // An app says goodbye when it ends (a song is over, the next app starts). The device itself is still there.
+                // An app says goodbye when it ends (a song is over, the next app starts). The device itself is still there, and so is an app that has already taken over.
                 if (CastProtocol.messageType(m.payload) != "CLOSE" || m.source != s.transportId) return false
-                s.closedApp = m.source
                 s.transportId = null; s.media = null; s.mediaSessionId = null; s.appName = null
                 return true
             }
