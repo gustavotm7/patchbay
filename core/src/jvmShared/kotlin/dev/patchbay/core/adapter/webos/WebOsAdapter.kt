@@ -28,6 +28,7 @@ import dev.patchbay.core.net.GuardedUdp
 import dev.patchbay.core.net.LanAddress
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.net.WakeOnLan
+import dev.patchbay.core.net.orClose
 import dev.patchbay.core.net.tls.PinnedTls
 import dev.patchbay.core.net.ws.WebSocketClient
 import dev.patchbay.core.result.PatchbayError
@@ -94,10 +95,13 @@ public class WebOsAdapter(
     private class Session(val ws: WebSocketClient, val device: DeviceId) {
         var nextId = 1
         val lock = Mutex()
-        var inputs: List<Pair<String, String>> = emptyList()
+        var inputsRead = false
     }
 
     private val known = ConcurrentHashMap<DeviceId, Known>()
+
+    /** Each TV's inputs, as last listed. Kept when the connection drops, so an input can be chosen right after it is back. */
+    private val inputs = ConcurrentHashMap<DeviceId, List<Pair<String, String>>>()
     private val sessions = ConcurrentHashMap<DeviceId, Session>()
     private val lastContact = ConcurrentHashMap<DeviceId, Long>()
     private val trustBroken = ConcurrentHashMap.newKeySet<DeviceId>()
@@ -125,7 +129,7 @@ public class WebOsAdapter(
     override fun diagnostics(device: DeviceId): List<String> = buildList {
         val k = known[device]
         add("client key stored: ${k?.clientKey != null}; pinned key present: ${k?.pin != null}; connected now: ${sessions.containsKey(device)}; sessions opened by this adapter: ${sessionsOpened.get()}")
-        add("Wake-on-LAN address learned: ${macs.containsKey(device)}; inputs listed by the TV: ${sessions[device]?.inputs?.size ?: "unknown"}")
+        add("Wake-on-LAN address learned: ${macs.containsKey(device)}; inputs listed by the TV: ${inputs[device]?.size ?: "unknown"}")
         uriOutcomes[device]?.entries?.sortedBy { it.key }?.forEach { (uri, outcome) -> add("request ${spoken(uri)}: $outcome") }
     }
 
@@ -224,7 +228,7 @@ public class WebOsAdapter(
     override fun capabilities(device: DeviceId): List<Capability> = listOf(
         Capability.Power,
         Capability.Volume(maximum = 100, supportsMute = true),
-        Capability.InputSource(sessions[device]?.inputs?.map { it.second } ?: emptyList()),
+        Capability.InputSource(inputs[device]?.map { it.second } ?: emptyList()),
         Capability.MediaTransport(setOf(MediaAction.PLAY, MediaAction.PAUSE, MediaAction.STOP)),
     )
 
@@ -253,15 +257,15 @@ public class WebOsAdapter(
             is PatchbayResult.Err -> return r
         }
         // 1. The user confirms the TV's key before we send anything that matters.
-        if (!prompt.confirmFingerprint(device.model ?: "LG TV", PinnedTls.display(tls.spkiSha256))) {
+        if (!tls.orClose { prompt.confirmFingerprint(device.model ?: "LG TV", PinnedTls.display(tls.spkiSha256)) }) {
             tls.close()
             return PatchbayResult.Err(PatchbayError.Cancelled("pairing cancelled"))
         }
-        val ws = when (val r = withContext(Dispatchers.IO) { WebSocketClient.handshake(tls.socket, "${addr.literal}:${config.wssPort}") }) {
+        val ws = when (val r = tls.orClose { withContext(Dispatchers.IO) { WebSocketClient.handshake(tls.socket, "${addr.literal}:${config.wssPort}") } }) {
             is PatchbayResult.Ok -> r.value
             is PatchbayResult.Err -> { tls.close(); return r }
         }
-        return withContext(Dispatchers.IO) {
+        return ws.orClose { withContext(Dispatchers.IO) {
             try {
                 ws.sendText(Ssap.hello())
                 expect<Ssap.Incoming.Hello>(ws) ?: return@withContext err("TV didn't say hello")
@@ -283,26 +287,31 @@ public class WebOsAdapter(
             } finally {
                 ws.close()
             }
-        }
+        } }
     }
 
     override fun observe(device: DeviceId): Flow<DeviceSnapshot> = flow {
         var failures = 0
         var backoff = config.pollIntervalMs
-        while (currentCoroutineContext().isActive) {
-            val states = poll(device)
-            if (states is PatchbayResult.Ok) {
-                failures = 0; backoff = config.pollIntervalMs
-                lastContact[device] = clock()
-                emit(DeviceSnapshot(device, Reachability.ONLINE, states.value, EpochMillis(clock())))
-            } else {
-                failures++
-                sessions.remove(device)?.ws?.close()
-                // A TV in standby often drops the socket: report OFFLINE after a few misses, never hammer it.
-                emit(DeviceSnapshot(device, if (failures >= 3) Reachability.OFFLINE else Reachability.DEGRADED, emptyList(), EpochMillis(clock())))
-                backoff = min(backoff * 2, config.maxBackoffMs)
+        try {
+            while (currentCoroutineContext().isActive) {
+                val states = poll(device)
+                if (states is PatchbayResult.Ok) {
+                    failures = 0; backoff = config.pollIntervalMs
+                    lastContact[device] = clock()
+                    emit(DeviceSnapshot(device, Reachability.ONLINE, states.value, EpochMillis(clock())))
+                } else {
+                    failures++
+                    sessions.remove(device)?.ws?.close()
+                    // A TV in standby often drops the socket: report OFFLINE after a few misses, never hammer it.
+                    emit(DeviceSnapshot(device, if (failures >= 3) Reachability.OFFLINE else Reachability.DEGRADED, emptyList(), EpochMillis(clock())))
+                    backoff = min(backoff * 2, config.maxBackoffMs)
+                }
+                pace.pause(if (failures == 0) pace.poll(config.pollIntervalMs) else backoff)
             }
-            pace.pause(if (failures == 0) pace.poll(config.pollIntervalMs) else backoff)
+        } finally {
+            // Removed, restarted, or the phone left the network: what is kept for the next question goes too.
+            sessions.remove(device)?.ws?.close()
         }
     }
 
@@ -313,7 +322,7 @@ public class WebOsAdapter(
         }
         val power = request(s, "com.webos.service.tvpower/power/getPowerState")
         val volume = request(s, "audio/getVolume")
-        if (s.inputs.isEmpty()) (request(s, "tv/getExternalInputList") as? PatchbayResult.Ok)?.let { s.inputs = Ssap.inputs(it.value) }
+        if (!s.inputsRead) (request(s, "tv/getExternalInputList") as? PatchbayResult.Ok)?.let { r -> s.inputsRead = true; Ssap.inputs(r.value).takeIf { it.isNotEmpty() }?.let { inputs[device] = it } }
         val states = buildList {
             // Older firmware lacks getPowerState; if we can talk to it, it's on.
             add(CapabilityState.PowerState((power as? PatchbayResult.Ok)?.value?.let(Ssap::powerOn) ?: true))
@@ -336,7 +345,7 @@ public class WebOsAdapter(
             is Command.SetMute -> "audio/setMute" to buildJsonObject { put("mute", command.muted) }
             is Command.SetPower -> if (command.on) return wake(device) else "system/turnOff" to empty
             is Command.SelectInput -> {
-                val inputId = s.inputs.firstOrNull { it.second == command.source || it.first == command.source }?.first
+                val inputId = inputs[device].orEmpty().firstOrNull { it.second == command.source || it.first == command.source }?.first
                     ?: return PatchbayResult.Err(PatchbayError.InvalidArgument("unknown input"))
                 "tv/switchInput" to buildJsonObject { put("inputId", inputId) }
             }
@@ -375,7 +384,7 @@ public class WebOsAdapter(
                 return r
             }
         }
-        return withContext(Dispatchers.IO) {
+        return tls.orClose { withContext(Dispatchers.IO) {
             val ws = when (val r = WebSocketClient.handshake(tls.socket, "${k.address.literal}:${config.wssPort}")) {
                 is PatchbayResult.Ok -> r.value
                 is PatchbayResult.Err -> { tls.close(); return@withContext r }
@@ -389,12 +398,11 @@ public class WebOsAdapter(
             }
             val s = Session(ws, device)
             sessionsOpened.incrementAndGet()
-            sessions[device] = s
             // Learn the MAC for Wake-on-LAN while we're authenticated.
             (request(s, "com.webos.service.connectionmanager/getinfo") as? PatchbayResult.Ok)?.value
                 ?.let(Ssap::macAddress)?.let(WakeOnLan::parseMac)?.let { macs[device] = it }
             PatchbayResult.Ok(s)
-        }
+        }.also { r -> if (r is PatchbayResult.Ok) sessions[device] = r.value } }
     }
 
     private suspend fun request(s: Session, uri: String, payload: JsonObject = JsonObject(emptyMap())): PatchbayResult<JsonObject> =

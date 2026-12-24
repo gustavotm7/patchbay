@@ -25,6 +25,7 @@ import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.net.LanAddress
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.net.TlsConnection
+import dev.patchbay.core.net.orClose
 import dev.patchbay.core.net.tls.PinnedTls
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
@@ -203,7 +204,7 @@ public class CastAdapter(
             is PatchbayResult.Ok -> r.value
             is PatchbayResult.Err -> return r
         }
-        val deviceKey = when (val r = withContext(Dispatchers.IO) { authenticate(tls, pinned = null) }) {
+        val deviceKey = when (val r = tls.orClose { withContext(Dispatchers.IO) { authenticate(tls, pinned = null) } }) {
             is PatchbayResult.Ok -> r.value
             is PatchbayResult.Err -> { problems.add("device authentication at pairing: ${r.error.message}"); null }
         }
@@ -419,7 +420,7 @@ public class CastAdapter(
             is PatchbayResult.Ok -> r.value
             is PatchbayResult.Err -> return r
         }
-        return when (val r = withContext(Dispatchers.IO) { authenticate(tls, pinned = deviceKey) }) {
+        return when (val r = tls.orClose { withContext(Dispatchers.IO) { authenticate(tls, pinned = deviceKey) } }) {
             is PatchbayResult.Ok -> {
                 known[device] = Known(k.address, k.pairedPin, tls.spkiSha256, k.name, deviceKey)
                 renewals.merge(device, 1, Int::plus)

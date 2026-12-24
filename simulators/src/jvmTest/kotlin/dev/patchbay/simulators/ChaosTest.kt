@@ -78,7 +78,7 @@ class ChaosTest {
             allWell(15_000)
             assertEquals(6, home.devices.value.size)
 
-            val r = Random(20261224)
+            val r = Random(System.getenv("PATCHBAY_CHAOS_SEED")?.toIntOrNull() ?: 20261224)
             val until = System.nanoTime() + 15_000_000_000
             var connected = true
             var steps = 0

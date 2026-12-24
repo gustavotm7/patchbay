@@ -25,6 +25,7 @@ import dev.patchbay.core.net.GuardedUdp
 import dev.patchbay.core.net.LanAddress
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.net.mqtt.MqttClient
+import dev.patchbay.core.net.orClose
 import dev.patchbay.core.net.tls.PinnedTls
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
@@ -224,19 +225,21 @@ public class BambuAdapter(
             is PatchbayResult.Ok -> r.value
             is PatchbayResult.Err -> return r
         }
-        if (!prompt.confirmFingerprint(name, PinnedTls.display(tls.spkiSha256))) {
-            tls.close()
-            return PatchbayResult.Err(PatchbayError.Cancelled("pairing cancelled"))
-        }
-        val code = prompt.askForCode("Access code (printer screen → Settings → LAN Only Mode)", 8..8)
-        if (code == null) {
-            tls.close()
-            return PatchbayResult.Err(PatchbayError.Cancelled("pairing cancelled"))
-        }
-        return withContext(Dispatchers.IO) {
-            when (val m = MqttClient.connect(tls.socket, clientId(), BambuReport.USERNAME, code)) {
-                is PatchbayResult.Ok -> { m.value.close(); PatchbayResult.Ok(Pairing(id, code.encodeToByteArray(), tls.spkiSha256)) }
-                is PatchbayResult.Err -> { tls.close(); m }
+        tls.orClose {
+            if (!prompt.confirmFingerprint(name, PinnedTls.display(tls.spkiSha256))) {
+                tls.close()
+                return PatchbayResult.Err(PatchbayError.Cancelled("pairing cancelled"))
+            }
+            val code = prompt.askForCode("Access code (printer screen → Settings → LAN Only Mode)", 8..8)
+            if (code == null) {
+                tls.close()
+                return PatchbayResult.Err(PatchbayError.Cancelled("pairing cancelled"))
+            }
+            return withContext(Dispatchers.IO) {
+                when (val m = MqttClient.connect(tls.socket, clientId(), BambuReport.USERNAME, code)) {
+                    is PatchbayResult.Ok -> { m.value.close(); PatchbayResult.Ok(Pairing(id, code.encodeToByteArray(), tls.spkiSha256)) }
+                    is PatchbayResult.Err -> { tls.close(); m }
+                }
             }
         }
     }
@@ -308,17 +311,19 @@ public class BambuAdapter(
                 return r
             }
         }
-        tls.socket.soTimeout = config.idleMs
-        val m = when (val r = MqttClient.connect(tls.socket, clientId(), BambuReport.USERNAME, code)) {
-            is PatchbayResult.Ok -> r.value
-            is PatchbayResult.Err -> { tls.close(); return r }
+        tls.orClose {
+            tls.socket.soTimeout = config.idleMs
+            val m = when (val r = MqttClient.connect(tls.socket, clientId(), BambuReport.USERNAME, code)) {
+                is PatchbayResult.Ok -> r.value
+                is PatchbayResult.Err -> { tls.close(); return r }
+            }
+            if (m.subscribe(BambuReport.reportTopic(k.serial)) is PatchbayResult.Err || m.publish(BambuReport.requestTopic(k.serial), BambuReport.pushAll) is PatchbayResult.Err) {
+                m.close()
+                return PatchbayResult.Err(PatchbayError.Unreachable("printer closed the connection"))
+            }
+            sessions[device] = m
+            return PatchbayResult.Ok(m)
         }
-        if (m.subscribe(BambuReport.reportTopic(k.serial)) is PatchbayResult.Err || m.publish(BambuReport.requestTopic(k.serial), BambuReport.pushAll) is PatchbayResult.Err) {
-            m.close()
-            return PatchbayResult.Err(PatchbayError.Unreachable("printer closed the connection"))
-        }
-        sessions[device] = m
-        return PatchbayResult.Ok(m)
     }
 
     override suspend fun command(device: DeviceId, command: Command): PatchbayResult<Unit> {

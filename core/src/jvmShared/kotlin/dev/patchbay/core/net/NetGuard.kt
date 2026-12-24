@@ -13,8 +13,10 @@ import java.net.NetworkInterface
 import java.net.Proxy
 import java.net.Socket
 import java.net.SocketTimeoutException
+import java.util.concurrent.atomic.AtomicReference
 import javax.net.ssl.KeyManager
 import javax.net.ssl.SSLSocket
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -67,20 +69,36 @@ public class NetGuard {
     /** Opens a TCP connection. Never uses a configured SOCKS/HTTP proxy. */
     public suspend fun connectTcp(to: LanAddress, port: Int, timeoutMs: Int = 3_000): PatchbayResult<Socket> {
         if (port !in 1..65_535) return PatchbayResult.Err(PatchbayError.InvalidArgument("port out of range"))
-        return withContext(Dispatchers.IO) {
-            val socket = Socket(Proxy.NO_PROXY)
-            try {
-                socket.connect(InetSocketAddress(to.inet, port), timeoutMs)
-                socket.soTimeout = timeoutMs
-                allow()
-                PatchbayResult.Ok(socket)
-            } catch (e: SocketTimeoutException) {
-                socket.close()
-                PatchbayResult.Err(PatchbayError.Timeout("connect to ${to.literal}:$port timed out"))
-            } catch (e: IOException) {
-                socket.close()
-                PatchbayResult.Err(PatchbayError.Unreachable("connect to ${to.literal}:$port failed: ${e.javaClass.simpleName}"))
-            }
+        return opening { connectNow(to, port, timeoutMs) }
+    }
+
+    private fun connectNow(to: LanAddress, port: Int, timeoutMs: Int): PatchbayResult<Socket> {
+        val socket = Socket(Proxy.NO_PROXY)
+        return try {
+            socket.connect(InetSocketAddress(to.inet, port), timeoutMs)
+            socket.soTimeout = timeoutMs
+            allow()
+            PatchbayResult.Ok(socket)
+        } catch (e: SocketTimeoutException) {
+            socket.close()
+            PatchbayResult.Err(PatchbayError.Timeout("connect to ${to.literal}:$port timed out"))
+        } catch (e: IOException) {
+            socket.close()
+            PatchbayResult.Err(PatchbayError.Unreachable("connect to ${to.literal}:$port failed: ${e.javaClass.simpleName}"))
+        }
+    }
+
+    /**
+     * Opens something on the IO threads. When the caller is cancelled while it opens, `withContext` throws and drops the result, so the connection
+     * would stay open with nobody knowing of it: here it is closed instead.
+     */
+    private suspend fun <T : AutoCloseable> opening(open: () -> PatchbayResult<T>): PatchbayResult<T> {
+        val made = AtomicReference<AutoCloseable?>()
+        return try {
+            withContext(Dispatchers.IO) { open().also { r -> if (r is PatchbayResult.Ok) made.set(r.value) } }
+        } catch (e: CancellationException) {
+            made.get()?.close()
+            throw e
         }
     }
 
@@ -99,11 +117,12 @@ public class NetGuard {
         /** Our own client certificate, for devices that identify the client by one (Android TV Remote). */
         clientKeys: Array<KeyManager>? = null,
     ): PatchbayResult<TlsConnection> {
-        val tcp = when (val r = connectTcp(to, port, timeoutMs)) {
-            is PatchbayResult.Ok -> r.value
-            is PatchbayResult.Err -> return r
-        }
-        return withContext(Dispatchers.IO) {
+        if (port !in 1..65_535) return PatchbayResult.Err(PatchbayError.InvalidArgument("port out of range"))
+        return opening {
+            val tcp = when (val r = connectNow(to, port, timeoutMs)) {
+                is PatchbayResult.Ok -> r.value
+                is PatchbayResult.Err -> return@opening r
+            }
             val observed = PinnedTls.ObservedKey()
             try {
                 val ctx = PinnedTls.context(pinnedSha256, observed, clientKeys)
@@ -203,6 +222,13 @@ public class TlsConnection(public val socket: SSLSocket, public val spkiSha256: 
         socket.close()
     }
 }
+
+/**
+ * Does [block] with a connection that it hands on, or closes itself, when all goes well. Anything thrown on the way closes it, being cancelled included:
+ * between a connection being made and someone keeping it, nobody else would.
+ */
+internal inline fun <R> AutoCloseable.orClose(block: () -> R): R =
+    try { block() } catch (e: Throwable) { close(); throw e }
 
 /** A received datagram from an approved LAN source. [payload] is untrusted. */
 public class Datagram(public val from: LanAddress, public val fromPort: Int, public val payload: ByteArray)

@@ -23,6 +23,7 @@ import dev.patchbay.core.model.HvacMode
 import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.net.LanAddress
 import dev.patchbay.core.net.NetGuard
+import dev.patchbay.core.net.orClose
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import java.io.IOException
@@ -285,7 +286,7 @@ public class HomeKitAdapter(
             try {
                 val link = links[device] ?: when (val c = connectKnown(device, k)) {
                     is PatchbayResult.Err -> return@withLock c
-                    is PatchbayResult.Ok -> withContext(Dispatchers.IO) {
+                    is PatchbayResult.Ok -> c.value.orClose { withContext(Dispatchers.IO) {
                         try {
                             HapPairing.verify(c.value, keys)
                             val resp = c.value.request("GET", "/accessories", accept = HapConnection.JSON)
@@ -298,7 +299,7 @@ public class HomeKitAdapter(
                         } catch (e: Exception) {
                             c.value.close(); throw e
                         }
-                    }.also { links[device] = it; layouts[device] = it.layout; shapes[device] = it.shape }
+                    } }.also { links[device] = it; layouts[device] = it.layout; shapes[device] = it.shape }
                 }
                 PatchbayResult.Ok(withContext(Dispatchers.IO) { block(link) })
             } catch (e: HapException) {
@@ -339,32 +340,37 @@ public class HomeKitAdapter(
         var failures = 0
         var backoff = config.pollIntervalMs
         val wake = wakes.getOrPut(device) { Channel(Channel.CONFLATED) }
-        while (currentCoroutineContext().isActive) {
-            if (device in trustBroken) {
-                emit(DeviceSnapshot(device, Reachability.DEGRADED, emptyList(), EpochMillis(clock())))
-                withTimeoutOrNull(config.maxBackoffMs) { wake.receive() }
-                continue
-            }
-            when (val r = withLink(device) { read(it) }) {
-                is PatchbayResult.Ok -> {
-                    val states = r.value
-                    if (states == null) {
+        try {
+            while (currentCoroutineContext().isActive) {
+                if (device in trustBroken) {
+                    emit(DeviceSnapshot(device, Reachability.DEGRADED, emptyList(), EpochMillis(clock())))
+                    withTimeoutOrNull(config.maxBackoffMs) { wake.receive() }
+                    continue
+                }
+                when (val r = withLink(device) { read(it) }) {
+                    is PatchbayResult.Ok -> {
+                        val states = r.value
+                        if (states == null) {
+                            failures++
+                            emit(DeviceSnapshot(device, Reachability.DEGRADED, emptyList(), EpochMillis(clock())))
+                        } else {
+                            failures = 0; backoff = config.pollIntervalMs
+                            lastContact[device] = clock()
+                            states.filterIsInstance<CapabilityState.ThermostatState>().firstOrNull()?.let { lastMode[device] = it.mode }
+                            emit(DeviceSnapshot(device, Reachability.ONLINE, states, EpochMillis(clock())))
+                        }
+                    }
+                    is PatchbayResult.Err -> {
                         failures++
-                        emit(DeviceSnapshot(device, Reachability.DEGRADED, emptyList(), EpochMillis(clock())))
-                    } else {
-                        failures = 0; backoff = config.pollIntervalMs
-                        lastContact[device] = clock()
-                        states.filterIsInstance<CapabilityState.ThermostatState>().firstOrNull()?.let { lastMode[device] = it.mode }
-                        emit(DeviceSnapshot(device, Reachability.ONLINE, states, EpochMillis(clock())))
+                        emit(DeviceSnapshot(device, if (failures >= 3) Reachability.OFFLINE else Reachability.DEGRADED, emptyList(), EpochMillis(clock())))
+                        backoff = min(backoff * 2, config.maxBackoffMs)
                     }
                 }
-                is PatchbayResult.Err -> {
-                    failures++
-                    emit(DeviceSnapshot(device, if (failures >= 3) Reachability.OFFLINE else Reachability.DEGRADED, emptyList(), EpochMillis(clock())))
-                    backoff = min(backoff * 2, config.maxBackoffMs)
-                }
+                pace.pause(if (failures == 0) pace.poll(config.pollIntervalMs) else backoff, wake)
             }
-            pace.pause(if (failures == 0) pace.poll(config.pollIntervalMs) else backoff, wake)
+        } finally {
+            // Removed, restarted, or the phone left the network: what is kept for the next question goes too.
+            drop(device)
         }
     }
 
