@@ -15,6 +15,7 @@ import java.security.SecureRandom
 import java.security.cert.X509Certificate
 import java.security.interfaces.RSAPublicKey
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocket
@@ -36,6 +37,9 @@ public class AndroidTvSimulator(
     private val pingMs: Long = 150,
 ) : AutoCloseable {
     init { require(address.startsWith("127.")) { "simulators bind loopback only" } }
+
+    /** Connections the app has open right now. */
+    public val openConnections: AtomicInteger = AtomicInteger()
 
     @Volatile public var offline: Boolean = false
     @Volatile public var badLength: Boolean = false
@@ -68,7 +72,7 @@ public class AndroidTvSimulator(
         while (!s.isClosed) {
             val c = runCatching { s.accept() as SSLSocket }.getOrNull() ?: break
             sockets += c
-            thread(isDaemon = true) { runCatching { if (!offline) handler(c) }; runCatching { c.close() } }
+            thread(isDaemon = true) { openConnections.incrementAndGet(); runCatching { if (!offline) handler(c) }; runCatching { c.close() }; openConnections.decrementAndGet() }
         }
     }
 
@@ -165,6 +169,9 @@ public class AndroidTvSimulator(
             }
         }
     }
+
+    /** Cuts every open connection. */
+    public fun dropConnections() { sockets.forEach { runCatching { it.close() } }; sockets.clear() }
 
     /** The TV forgets every paired client, like removing the remote in its settings. */
     public fun forgetClients() { pairedClients.clear() }

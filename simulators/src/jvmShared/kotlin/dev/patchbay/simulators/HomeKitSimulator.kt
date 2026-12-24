@@ -19,6 +19,7 @@ import java.security.Signature
 import java.security.spec.X509EncodedKeySpec
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Cipher
 import javax.crypto.KeyAgreement
 import javax.crypto.Mac
@@ -53,6 +54,9 @@ public class HomeKitSimulator(
     @Volatile public var currentTemp: Double = 19.5
     @Volatile public var humidity: Double = 41.0
     @Volatile public var bedroomOccupied: Boolean = false
+    /** Connections the app has open right now. */
+    public val openConnections: AtomicInteger = AtomicInteger()
+
     @Volatile public var offline: Boolean = false
     @Volatile public var setupCodeAttemptsAllowed: Int = 5
 
@@ -86,7 +90,7 @@ public class HomeKitSimulator(
             val s = try { server.accept() } catch (e: IOException) { return }
             if (offline) { s.close(); continue }
             sockets += s
-            thread(isDaemon = true) { try { serve(s) } catch (_: Exception) {} finally { try { s.close() } catch (_: Exception) {} } }
+            thread(isDaemon = true) { openConnections.incrementAndGet(); try { serve(s) } catch (_: Exception) {} finally { try { s.close() } catch (_: Exception) {}; openConnections.decrementAndGet() } }
         }
     }
 

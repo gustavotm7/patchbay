@@ -10,6 +10,7 @@ import java.net.SocketException
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.concurrent.thread
 
 /**
@@ -31,6 +32,9 @@ public class RtspSimulator(
     init {
         require(address.startsWith("127.")) { "simulators bind loopback only" }
     }
+
+    /** Connections the app has open right now. */
+    public val openConnections: AtomicInteger = AtomicInteger()
 
     @Volatile public var offline: Boolean = false
     @Volatile public var garbage: Boolean = false
@@ -60,7 +64,7 @@ public class RtspSimulator(
         thread(isDaemon = true, name = "rtsp-sim-$address") {
             while (!server.isClosed) {
                 val c = try { server.accept() } catch (e: SocketException) { return@thread }
-                thread(isDaemon = true) { serve(c) }
+                thread(isDaemon = true) { openConnections.incrementAndGet(); try { serve(c) } finally { openConnections.decrementAndGet() } }
             }
         }
     }

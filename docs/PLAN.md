@@ -64,6 +64,15 @@ a restarted Chromecast connection could be closed by the one before it, and drop
 Left alone on purpose: peer sync, ESPHome and newer TP-Link plugs (large, and nothing here needs them yet), anything that needs a new permission, a dependency or a privacy
 decision, and the key helper (it signs in to Tuya).
 
+### Second round (milestone 1d, started 2026-12-24)
+
+| # | What | Why it matters in this home | Proven by |
+|---|---|---|---|
+| F | **The other half of the chaos test:** LG TV, ecobee, Google TV remote, cameras, Govee | The first half found real bugs in the systems it covered | The same rules: everything recovers, nothing leaks |
+| G | **Automations from the thermostat and its room sensors:** someone or nobody in a room, warmer or colder than | The ecobee and its sensor could only be read, not used | Simulator and behaviour tests |
+| H | **Turn off in 15, 30 or 60 minutes** for a light, plug, TV or room | The most common thing a phone is reached for at night | Clock-driven tests |
+| I | Records, CI, one build | | CI |
+
 ## Scope of the MVP
 
 **In:** the Android phone app; Govee lights, TP-Link Kasa plugs, LG TVs, Chromecast and Google TV, Bambu printers, ecobee; rooms, scenes, all off,

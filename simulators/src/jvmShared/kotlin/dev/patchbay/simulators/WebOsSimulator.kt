@@ -12,6 +12,7 @@ import java.security.KeyStore
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLServerSocket
@@ -36,6 +37,17 @@ public class WebOsSimulator(
     init {
         require(address.startsWith("127.")) { "simulators bind loopback only" }
     }
+
+    /** Hangs up on everyone who connects, as a TV does while it restarts. */
+    @Volatile public var offline: Boolean = false
+
+    /** Connections the app has open right now. */
+    public val openConnections: AtomicInteger = AtomicInteger()
+
+    private val sockets = CopyOnWriteArrayList<Socket>()
+
+    /** Cuts every open connection. */
+    public fun dropConnections() { sockets.forEach { runCatching { it.close() } } }
 
     @Volatile public var userAccepts: Boolean = true
     @Volatile public var on: Boolean = true
@@ -69,7 +81,7 @@ public class WebOsSimulator(
         thread(isDaemon = true, name = "webos-sim-accept") {
             while (!server.isClosed) {
                 val c = runCatching { server.accept() }.getOrNull() ?: break
-                thread(isDaemon = true, name = "webos-sim-conn") { runCatching { serve(c) }; runCatching { c.close() } }
+                thread(isDaemon = true, name = "webos-sim-conn") { sockets += c; openConnections.incrementAndGet(); runCatching { if (!offline) serve(c) }; runCatching { c.close() }; sockets -= c; openConnections.decrementAndGet() }
             }
         }
         thread(isDaemon = true, name = "webos-sim-wol") {
