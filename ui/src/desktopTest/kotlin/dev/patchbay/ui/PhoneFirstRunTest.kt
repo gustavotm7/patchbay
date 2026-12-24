@@ -30,6 +30,8 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasProgressBarRangeInfo
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -43,8 +45,11 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.patchbay.core.home.KeysUsed
+import dev.patchbay.core.home.RoomLights
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceId
+import dev.patchbay.core.model.DeviceKind
+import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.simulators.DemoHome
@@ -62,6 +67,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 
 /** The phone as someone new meets it: finding devices, the permission, pairing from far down the list, and Android's Back. */
 class PhoneFirstRunTest {
@@ -326,5 +332,60 @@ class PhoneFirstRunTest {
         onNodeWithText("Done").performScrollTo().performClick()
         waitForIdle()
         onNodeWithText("Desk lamp is ready.").assertDoesNotExist()
+    }
+
+    @Test
+    fun manyDevicesGoIntoRoomsTogetherAndARoomIsControlledAsOne(): Unit = runComposeUiTest {
+        val live = DemoLiveHome()
+        val lights = live.devices.value.filter { it.device.kind == DeviceKind.LIGHT }
+        runBlocking {
+            live.devices.value.forEach { live.assignRoom(it.device.id, null) }
+            lights.forEachIndexed { i, d -> live.rename(d.device.id, if (i < 2) "Kitchen lamp $i" else "Lamp $i") }
+        }
+        show(FormFactor.PHONE) { Column(Modifier.requiredSize(412.dp, 760.dp)) { PhoneApp(live, settings, ::DemoLiveHome) } }
+        onNodeWithText("Choose rooms").performScrollTo().performClick()
+        waitForIdle()
+        onNodeWithText("Kitchen: ", substring = true).assertExists()
+        onNodeWithText("Use these").performClick()
+        waitForIdle()
+        assertEquals(lights.take(2).map { it.device.id }.toSet(), RoomLights(live.devices.value, "Kitchen").all.map { it.device.id }.toSet())
+
+        // The rest by hand: choose a room, tick what is in it.
+        onNodeWithText("Office").performScrollTo().performClick()
+        waitForIdle()
+        onAllNodesWithText("Lamp 2").onLast().performScrollTo().performClick()
+        onNodeWithText("Put 1 in room").performScrollTo().performClick()
+        waitForIdle()
+        assertEquals("Office", live.devices.value.first { it.device.name == "Lamp 2" }.device.roomId?.value)
+        onNodeWithText("Close").performScrollTo().performClick()
+        waitForIdle()
+
+        onNode(hasText("Kitchen") and hasClickAction()).performScrollTo().performClick()
+        waitForIdle()
+        onNodeWithText("All lights").assertExists()
+        fun kitchen() = RoomLights(live.devices.value, "Kitchen")
+        val wasOn = kitchen().lit.isNotEmpty()
+        onNodeWithText("All lights").performClick()
+        waitForIdle()
+        assertEquals(if (wasOn) 0 else 2, kitchen().lit.size)
+        onNodeWithText("Warm").performClick()
+        waitForIdle()
+        assertEquals(2, kitchen().lit.size, "choosing a white switches a dark room on")
+        onNodeWithText("Done").performClick()
+        waitForIdle()
+        onNodeWithText("All lights").assertDoesNotExist()
+    }
+
+    @Test
+    fun awayFromHomeSilentDevicesAreNotAProblem(): Unit = runComposeUiTest {
+        val live = FakeLiveHome(home)
+        live.deviceFlow.value = live.deviceFlow.value.map { d -> d.copy(trustChanged = false, snapshot = d.snapshot?.copy(reachability = Reachability.OFFLINE)) }
+        var status by mutableStateOf(LanStatus.NO_NETWORK)
+        phone(live) { LanAccess(status) }
+        onNodeWithText("You're not on Wi-Fi").assertExists()
+        onNodeWithText("Needs attention").assertDoesNotExist()
+        status = LanStatus.READY
+        waitForIdle()
+        onNodeWithText("Needs attention").assertExists()
     }
 }

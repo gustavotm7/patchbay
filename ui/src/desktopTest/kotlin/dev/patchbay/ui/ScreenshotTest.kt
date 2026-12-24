@@ -38,9 +38,12 @@ import dev.patchbay.ui.screens.NoticeHost
 import dev.patchbay.ui.screens.PairingDialogState
 import dev.patchbay.ui.screens.PairingSheet
 import dev.patchbay.ui.screens.PhoneApp
+import dev.patchbay.ui.screens.PlaceManySheet
+import dev.patchbay.ui.screens.RoomSheet
 import dev.patchbay.ui.screens.SceneEditor
 import dev.patchbay.ui.screens.Section
 import dev.patchbay.ui.screens.SettingsScreen
+import dev.patchbay.ui.screens.Setup
 import dev.patchbay.ui.screens.SetupSheet
 import dev.patchbay.ui.screens.rememberSetup
 import java.io.File
@@ -52,6 +55,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.jetbrains.skia.EncodedImageFormat
 import org.jetbrains.skia.Image
 
@@ -110,6 +114,18 @@ class ScreenshotTest {
                 SetupSheet(live, setup)
             }
         }
+        fun sheet(name: String, palette: PatchbayColors, open: (Setup) -> Unit) = shot(name, phoneTall, palette, FormFactor.PHONE) {
+            NoticeHost {
+                val live = remember { DemoLiveHome() }
+                if (name.startsWith("place")) runBlocking { live.devices.value.drop(2).forEach { live.assignRoom(it.device.id, null) } }
+                val setup = rememberSetup(live).also(open)
+                Page(palette) { LiveDeviceList(live, null, {}, setup = setup) }
+                PlaceManySheet(live, setup); RoomSheet(live, setup)
+            }
+        }
+        sheet("room_phone_dark", dark) { it.room = "Living room" }
+        sheet("room_phone_light", PatchbayPalettes.Light) { it.room = "Living room" }
+        sheet("place_phone_dark", dark) { it.placingMany = true }
         shot("tv_phone_dark", phoneTall, dark, FormFactor.PHONE) { Page(dark) { LiveDetail(DemoLiveHome(), DemoHome.Ids.TV) } }
         shot("network_phone_dark", phoneTall, dark, FormFactor.PHONE) { Page(dark) { NetworkScreen(FakeLiveHome(home)) } }
         shot("settings_phone_dark", phone, dark, FormFactor.PHONE) { Box(Modifier.background(dark.background)) { SettingsScreen(settings.phone(), FakeLiveHome(home), onOpenDemo = {}) } }

@@ -48,6 +48,7 @@ import dev.patchbay.core.home.KeysUsed
 import dev.patchbay.core.home.LiveDevice
 import dev.patchbay.core.home.LiveHome
 import dev.patchbay.core.home.Names
+import dev.patchbay.core.home.RoomLights
 import dev.patchbay.core.home.ScanState
 import dev.patchbay.core.model.Capability
 import dev.patchbay.core.model.CapabilityState
@@ -220,16 +221,22 @@ fun LiveDeviceList(
         } else {
             KeysPanel(live, devices)
             FreshDevices(devices, setup)
-            NeedsAttention(devices, onSelect)
+            // Away from home every device is silent, and that is not a problem with the devices.
+            NeedsAttention(if (LocalLanAccess.current.status == LanStatus.READY) devices else devices.filter { it.trustChanged }, onSelect)
             SceneStrip(live)
             val favs by live.favourites.collectAsState()
             val sections = buildList {
                 add("Favourites" to devices.filter { it.device.id in favs })
                 rooms.forEach { room -> add(room to devices.filter { it.device.roomId?.value == room }) }
-                add((if (rooms.isEmpty() && favs.isEmpty()) null else "Other devices") to devices.filter { it.device.roomId == null })
+                val unplaced = devices.filter { it.device.roomId == null }
+                add((if (rooms.isNotEmpty() || favs.isNotEmpty()) "Other devices" else if (unplaced.size >= MANY) "Devices" else null) to unplaced)
             }.filter { it.second.isNotEmpty() }
             for ((title, inSection) in sections) {
-                if (title != null) SectionHeader(title, inSection.count(::isLit).takeIf { title in rooms } ?: 0) { notices.allOff(live, title) }
+                if (title != null) SectionHeader(
+                    title, inSection.count(::isLit).takeIf { title in rooms } ?: 0,
+                    onOpen = if (title in rooms && RoomLights(devices, title).all.isNotEmpty()) ({ setup.room = title }) else null,
+                    onPlace = if (title !in rooms && inSection.size >= MANY && inSection.all { it.device.roomId == null }) ({ setup.placingMany = true }) else null,
+                ) { notices.allOff(live, title) }
                 TileGrid(inSection) { d, m -> LiveTile(live, d, d.device.id == selected, onSelect, setup, m) }
                 VSpace(Space.l)
             }
@@ -243,12 +250,26 @@ fun LiveDeviceList(
 private fun isLit(d: LiveDevice): Boolean =
     (d.device.kind == DeviceKind.LIGHT || d.device.kind == DeviceKind.PLUG) && d.snapshot?.reachability == Reachability.ONLINE && d.snapshot?.state<CapabilityState.PowerState>()?.on == true
 
-/** A room's name, with a way to switch it off while something in it is on. */
+/** From this many devices on, they are named and placed together instead of one by one. */
+private const val MANY = 3
+
+/** A room's name (a tap opens all its lights as one), with a way to switch it off while something in it is on, or to choose rooms for what has none. */
 @Composable
-private fun SectionHeader(title: String, lit: Int, onOff: () -> Unit) {
+private fun SectionHeader(title: String, lit: Int, onOpen: (() -> Unit)?, onPlace: (() -> Unit)?, onOff: () -> Unit) {
     val c = Patchbay.colors
     Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = Space.touchTarget), verticalAlignment = Alignment.CenterVertically) {
-        PText(title, Patchbay.type.title, modifier = Modifier.weight(1f).semantics { heading() })
+        Row(
+            Modifier.weight(1f).then(if (onOpen == null) Modifier else Modifier.clip(Shapes.control).clickable(role = Role.Button, onClickLabel = "Control all lights in $title", onClick = onOpen))
+                .defaultMinSize(minHeight = Space.touchTarget).semantics(mergeDescendants = true) { heading() },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PText(title, Patchbay.type.title)
+            if (onOpen != null) { HSpace(Space.s); PText("›", Patchbay.type.title, c.textSecondary) }
+        }
+        if (onPlace != null) Box(
+            Modifier.clip(Shapes.pill).clickable(role = Role.Button, onClick = onPlace).defaultMinSize(minHeight = Space.touchTarget).padding(horizontal = Space.m),
+            contentAlignment = Alignment.Center,
+        ) { PText("Choose rooms", Patchbay.type.bodyStrong, c.textSecondary) }
         if (lit > 0) Box(
             Modifier.clip(Shapes.pill).clickable(role = Role.Button, onClickLabel = "Switch off everything in $title", onClick = onOff)
                 .defaultMinSize(minHeight = Space.touchTarget).padding(horizontal = Space.m),
@@ -268,7 +289,7 @@ private fun FreshDevices(devices: List<LiveDevice>, setup: Setup) {
         VSpace(Space.m)
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             PButton("Not now", { setup.fresh = emptyList() }, Modifier.weight(1f))
-            PButton("Set up", { setup.placing = fresh.map { it.device.id }; setup.fresh = emptyList() }, Modifier.weight(1f), ButtonKind.PRIMARY)
+            PButton("Set up", { if (fresh.size >= MANY) setup.placingMany = true else setup.placing = fresh.map { it.device.id }; setup.fresh = emptyList() }, Modifier.weight(1f), ButtonKind.PRIMARY)
         }
     }
     VSpace(Space.l)
@@ -403,6 +424,8 @@ fun LiveScreenPhone(live: LiveHome, modifier: Modifier = Modifier, onOpenDemo: (
         }
         PairingSheet(setup.pairing)
         SetupSheet(live, setup)
+        PlaceManySheet(live, setup)
+        RoomSheet(live, setup)
     }
 }
 
@@ -429,6 +452,8 @@ fun LiveScreenDesktop(
         }
         PairingSheet(setup.pairing)
         SetupSheet(live, setup)
+        PlaceManySheet(live, setup)
+        RoomSheet(live, setup)
     }
 }
 

@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import dev.patchbay.core.home.LiveHome
 import dev.patchbay.core.home.QuietHours
+import dev.patchbay.core.home.RoomLights
 import dev.patchbay.core.home.Shortcut
 import dev.patchbay.core.lock.LockAfter
 import dev.patchbay.core.model.DeviceKind
@@ -241,7 +242,9 @@ private fun ShortcutsPanel(s: AppSettings, live: LiveHome) = Panel(Modifier.fill
     val devices by live.devices.collectAsState()
     val scope = rememberCoroutineScope()
     val keys = chosen.map { it.key }
+    val rooms by live.rooms.collectAsState()
     val offered = scenes.map { Shortcut.RunScene(it.id, it.name) } + Shortcut.AllOff +
+        rooms.filter { RoomLights(devices, it).all.isNotEmpty() }.map { Shortcut.Room(it, null) } +
         devices.filter { !it.trustChanged && (it.device.kind == DeviceKind.LIGHT || it.device.kind == DeviceKind.PLUG) }.map { Shortcut.Switch(it.device.id, it.device.name, null) }
     PText("Pick up to ${Shortcut.MAX}. The first one is also what the Quick Settings tile does.", Patchbay.type.body, c.textSecondary)
     VSpace(Space.s)
@@ -290,7 +293,20 @@ private fun AboutPanels(s: AppSettings) {
     Panel(Modifier.fillMaxWidth()) {
         Legend("Thanks to")
         VSpace(Space.xs)
-        PText("Town list: GeoNames, geonames.org, under CC BY 4.0. Typeface: IBM Plex, © IBM Corp., under the SIL Open Font License 1.1.", Patchbay.type.caption, c.textSecondary)
+        PText("Town list: GeoNames, geonames.org, under CC BY 4.0. Patchbay is built with the open-source work below; tap a licence to read it.", Patchbay.type.caption, c.textSecondary)
+        for (licence in Licence.entries) {
+            var open by rememberSaveable(licence) { mutableStateOf(false) }
+            VSpace(Space.m)
+            Hairline()
+            VSpace(Space.m)
+            for (p in PARTS.filter { it.licence == licence }) {
+                PText(p.name, Patchbay.type.bodyStrong)
+                PText(p.by + (p.where?.let { " · only in the $it app" } ?: ""), Patchbay.type.caption, c.textSecondary)
+                VSpace(Space.s)
+            }
+            PButton(if (open) "Hide" else licence.label, { open = !open })
+            if (open) { VSpace(Space.s); PText(licence.text, Patchbay.type.caption, c.textSecondary) }
+        }
     }
 }
 

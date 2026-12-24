@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import dev.patchbay.core.home.LiveHome
 import dev.patchbay.core.home.Names
+import dev.patchbay.core.home.RoomGuess
 import dev.patchbay.ui.designsystem.ButtonKind
 import dev.patchbay.ui.designsystem.ChoiceGrid
 import dev.patchbay.ui.designsystem.PButton
@@ -22,11 +23,9 @@ import dev.patchbay.ui.designsystem.Space
 import dev.patchbay.ui.designsystem.VSpace
 import kotlinx.coroutines.launch
 
-private val COMMON_ROOMS = listOf("Living room", "Bedroom", "Kitchen", "Office", "Hallway", "Bathroom")
-
 /** The owner's rooms first, then common ones, so the first device doesn't start from an empty list. */
 internal fun suggestedRooms(existing: List<String>): List<String> =
-    (existing + COMMON_ROOMS.filter { r -> existing.none { it.equals(r, ignoreCase = true) } }).take(maxOf(6, existing.size))
+    (existing + RoomGuess.COMMON.filter { r -> existing.none { it.equals(r, ignoreCase = true) } }).take(maxOf(6, existing.size))
 
 /** Straight after a device is paired or found: what do you call it, and where is it? One device at a time; skipping is always fine. */
 @Composable
@@ -37,7 +36,7 @@ internal fun SetupSheet(live: LiveHome, setup: Setup) {
     val d = queue.firstNotNullOfOrNull { id -> devices.firstOrNull { it.device.id == id } } ?: return
     val scope = rememberCoroutineScope()
     var name by remember(d.device.id) { mutableStateOf(d.device.name) }
-    var room by remember(d.device.id) { mutableStateOf(d.device.roomId?.value) }
+    var room by remember(d.device.id) { mutableStateOf(d.device.roomId?.value ?: RoomGuess.of(d.device.name, rooms)) }
     var other by remember(d.device.id) { mutableStateOf("") }
     val last = queue.size <= 1
     val next = { setup.placing = queue - d.device.id }

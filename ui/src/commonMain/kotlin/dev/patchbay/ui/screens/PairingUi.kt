@@ -122,6 +122,12 @@ class Setup(private val live: LiveHome, private val scope: CoroutineScope) {
     /** Found by the last search and not looked at yet. */
     var fresh by mutableStateOf<List<DeviceId>>(emptyList())
 
+    /** The sheet that puts many devices in rooms at once is open. */
+    var placingMany by mutableStateOf(false)
+
+    /** The room whose lights are being controlled together. */
+    var room by mutableStateOf<String?>(null)
+
     fun pair(device: DeviceId) = pairing.start(scope, live, device) { placing = listOf(device) }
 
     /** Searches, and remembers what is new. */

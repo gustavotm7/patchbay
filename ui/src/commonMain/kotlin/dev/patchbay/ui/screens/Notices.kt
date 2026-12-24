@@ -37,8 +37,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import dev.patchbay.core.home.LiveDevice
 import dev.patchbay.core.home.LiveHome
+import dev.patchbay.core.home.RoomLights
 import dev.patchbay.core.home.Scene
 import dev.patchbay.core.model.Command
+import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.result.errorOrNull
 import dev.patchbay.ui.designsystem.HSpace
 import dev.patchbay.ui.designsystem.PText
@@ -71,6 +73,15 @@ class Notices(val scope: CoroutineScope) {
         }
     }
 
+    /** Something for every light of [room] at once, worked out from how they are at that moment. */
+    fun room(live: LiveHome, room: String, commands: (RoomLights) -> Map<DeviceId, List<Command>>) {
+        scope.launch {
+            val lights = RoomLights(live.devices.value, room)
+            val failed = if (lights.answering.isEmpty()) lights.all.size else live.sendEach(commands(lights)).size
+            if (failed > 0) show(if (lights.all.size == 1) "The light in $room didn't respond" else "$failed of ${lights.all.size} lights in $room didn't respond", "Try again") { room(live, room, commands) }
+        }
+    }
+
     fun runScene(live: LiveHome, scene: Scene) {
         scope.launch {
             val problem = live.runScene(scene.id).errorOrNull()?.message
@@ -87,7 +98,7 @@ class Notices(val scope: CoroutineScope) {
                 r.failed.isEmpty() -> "Switched off ${r.off.size}"
                 else -> "Switched off ${r.off.size}, ${r.failed.size} didn't respond"
             }
-            if (r.off.isEmpty()) show(said) else show(said, "Undo") { scope.launch { r.off.forEach { live.send(it, Command.SetPower(true)) } } }
+            if (r.off.isEmpty()) show(said) else show(said, "Undo") { scope.launch { live.sendEach(r.off.associateWith { listOf(Command.SetPower(true)) }) } }
         }
     }
 
