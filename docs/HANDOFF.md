@@ -16,6 +16,7 @@ Read this, then `docs/PLAN.md` (what we are doing and why) and `docs/STATUS.md` 
 - Shared UI pieces live in `ui/.../designsystem/Inputs.kt` and `ui/.../screens/Common.kt`: use them instead of a new text field, copy button, header or pairing flow.
   Every message goes through `LocalNotices` (`Notices.kt`): never a text next to a button. `Setup` holds pairing, naming and placing for a screen.
   Screens are tested through `show { }`, which provides the message bar; `DemoLiveHome` is a working pretend home for renders and the demo.
+  Adapters wait with `Pace.pause`, never `delay`, between two questions to a device (ADR 0023). A shell tells the home `setConnected` and `setInFront`.
   What the Android shell provides to the shared UI: `LocalBackHandler`, `LocalLanAccess`, `LocalCameraPlayer`.
 
 ## Paste this to start a new session

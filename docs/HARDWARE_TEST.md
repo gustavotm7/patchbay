@@ -481,6 +481,10 @@ The first search on a real phone found the printer, the Google speakers and the 
 | FD1.2 | Turn on LAN Control for a Govee light, then **Scan** | The light appears |
 | FD1.3 | **Missing a device?** | Names each kind that wasn't found |
 | FD1.4 | Add a Govee light or an LG TV by its IP address | It appears as a tile; a later scan doesn't add it twice |
+| FD1.9 | Leave home with background watching on, come back an hour later and open the app | No "stopped answering" alerts while away; within about two seconds of opening, tiles show their real state |
+| FD1.10 | Put your lights in rooms with **Choose rooms**, then tap a room's name | All its lights switch, dim and change white together; a light switched off at the wall doesn't hold the others up |
+| FD1.11 | Set a Lepro light to a colour, then dim it | The colour gets darker, and picking another colour keeps the brightness |
+| FD1.12 | Add a room to the widget (Settings → Widget and quick tile); tap it the next morning | It switches the right way, whatever happened overnight |
 | FD1.6 | Lepro lights set up in the LampUX, Smart Life or Tuya app: **Scan** | Each appears as "Tuya device" within about 8 seconds; with its local key it becomes a light. Lights from the newer Lepro app don't appear |
 | FD1.8 | With two or more "Tuya device" tiles waiting: copy the key list, **Paste keys** | All of them become lights with their names; the clipboard is empty afterwards |
 | FD1.7 | Settings → Screenshots → allow; take one of Home, one with a pairing sheet open, one of a camera page | Home is visible; the other two are blocked or black |

@@ -45,6 +45,25 @@ If that holds for most testers, the MVP works. Everything in this plan either ma
 - **Less clutter:** three tabs instead of five, settings as short pages that say how they are set, a volume slider, buttons that repeat while held.
 - **Finish:** landscape, tablet and double-size text; screen reader labels and actions; the demo is the real app.
 
+### While the owner is away (milestone 1c, done 2026-12-24; ADR 0023)
+
+The owner can't test for a while and asked for as much improvement as possible, in line with the original goal: one app that controls this home directly, instantly and
+privately. So this list has only what can be proven without the real devices, ordered by how often it would be felt.
+
+| # | What | Why it matters in this home | Proven by |
+|---|---|---|---|
+| A | **Right the moment you open it.** Ask every device again at once when the app comes to the front, Wi-Fi returns, or the phone or laptop slept | A device that stopped answering was retried after up to 60 seconds, so the app said "Offline" when you had just walked in | Simulator tests with real waiting times |
+| B | **Quiet when it should be.** Off Wi-Fi: no alerts, no searching, no wall of warnings. Devices that drop together are one message. Slower polling in the background | One alert for each device whenever you left home; every device polled every 5 seconds all day | Simulator tests, alert counts |
+| C | **Whole rooms of lights.** A room page (on, off, brightness, white for every light), many devices placed at once, scenes that switch every light at the same time | Many Lepro lights; rooms could only be switched off, and scenes went light by light | Behaviour tests, renders, timing test |
+| D | **Hard to break.** Every simulator at once, dropping, moving and lying; plus a critical re-read of this week's changes | Nothing here has had real wear yet | A chaos test in CI |
+| E | **Finish.** Open-source licences in About, records brought up to date, one build to install | One install instead of five | CI |
+
+Found and fixed on the way: a coloured Tuya light could not be dimmed and jumped to full brightness when its colour changed; a widget tap after a night asleep could switch a light the wrong way;
+a restarted Chromecast connection could be closed by the one before it, and dropped ones were left open; a forged broadcast could move a working light to a wrong address.
+
+Left alone on purpose: peer sync, ESPHome and newer TP-Link plugs (large, and nothing here needs them yet), anything that needs a new permission, a dependency or a privacy
+decision, and the key helper (it signs in to Tuya).
+
 ## Scope of the MVP
 
 **In:** the Android phone app; Govee lights, TP-Link Kasa plugs, LG TVs, Chromecast and Google TV, Bambu printers, ecobee; rooms, scenes, all off,
@@ -75,7 +94,7 @@ Milestones 2, 5 and 6 need people and calendar time; they set the pace, not the 
 - [x] A demo that is the real app with pretend devices.
 - [ ] KLAP for newer TP-Link plugs, **if** milestone 2 or 5 meets one. It needs the TP-Link account's credentials typed once and used only on the LAN, so it needs an ADR and your approval.
 - [ ] A welcome list "Which of these do you own?" that sets expectations before the first search.
-- [ ] Licences page: the typeface and the town list are credited in About; the open-source libraries still need theirs.
+- [x] Licences: everything shipped is credited in About with its licence text, and a test keeps the list in step with `DEPENDENCIES.md`.
 - [ ] Privacy policy page, support address, store text and screenshots. The privacy form should be short: nothing is collected.
 - [ ] Your signing key and an upload build (`docs/RELEASE.md`); CI already produces the bundle.
 - [ ] Decide whether background watching ships in the first store build (Google reviews that service type case by case).
