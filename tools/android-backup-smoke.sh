@@ -14,19 +14,33 @@ WORDS=smoke-test-passphrase
 mkdir -p "$OUT"; OUT="$(cd "$OUT" && pwd)"
 sh_() { "$ADB" shell "$@" 2>/dev/null | tr -d '\r'; }
 pass() { echo "PASS: $*"; }
-die() { echo "FAIL: $*"; "$ADB" exec-out screencap -p > "$OUT/failed.png" 2>/dev/null; "$ADB" logcat -d > "$OUT/logcat.txt" 2>/dev/null; "$ADB" uninstall "$PKG" > /dev/null 2>&1; echo "android backup smoke test: failed"; exit 1; }
+die() {
+  echo "FAIL: $*"; echo "NOTE on screen: $(tr '>' '\n' < "$OUT/screen.xml" 2>/dev/null | grep -oE '(text|content-desc)="[^"]+"' | cut -d'"' -f2 | sort -u | head -40 | paste -sd'|')"
+  "$ADB" exec-out screencap -p > "$OUT/failed.png" 2>/dev/null; "$ADB" logcat -d > "$OUT/logcat.txt" 2>/dev/null
+  "$ADB" uninstall "$PKG" > /dev/null 2>&1; echo "android backup smoke test: failed"; exit 1
+}
 
-# The middle of the first element whose text or description begins with $1 (upper or lower case), or nothing.
+# The middle of the first element whose text or description is $1 (upper or lower case), or begins with it when it ends in "*"; or nothing.
 where() {
+  local t="${1%\*}" end='"'; [ "$t" != "$1" ] && end=""
   sh_ uiautomator dump /sdcard/pb-smoke.xml > /dev/null; sh_ cat /sdcard/pb-smoke.xml > "$OUT/screen.xml"
-  tr '>' '\n' < "$OUT/screen.xml" | grep -iF -e "text=\"$1" -e "content-desc=\"$1" | head -1 \
+  tr '>' '\n' < "$OUT/screen.xml" | sed "s/&apos;/'/g; s/&#39;/'/g" | grep -iF -e " text=\"$t$end" -e " content-desc=\"$t$end" | head -1 \
     | sed -nE 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/p' | awk '{print int(($1+$3)/2), int(($2+$4)/2)}'
 }
 see() { for _ in $(seq 1 "${2:-20}"); do at="$(where "$1")"; [ -n "$at" ] && return 0; sleep 1; done; return 1; }
-tap() { see "$1" "${2:-20}" || die "never saw \"$1\" (screen.xml)"; # shellcheck disable=SC2086
+press() { # shellcheck disable=SC2086
   "$ADB" shell input tap $at; sleep 2; }
+tap() { see "$1" "${2:-20}" || die "never saw \"$1\""; press; }
+# For Patchbay's own pages: what is scrolled out of sight isn't in the dump.
+scroll_tap() {
+  for _ in $(seq 1 10); do
+    see "$1" 1 && { press; return; }
+    "$ADB" shell input swipe $((W / 2)) $((H * 65 / 100)) $((W / 2)) $((H * 35 / 100)) 400; sleep 1
+  done
+  die "never saw \"$1\", scrolling down"
+}
 type_into() { # the field described as $1
-  tap "$1"; "$ADB" shell input text "$2"; sleep 1
+  scroll_tap "$1"; "$ADB" shell input text "$2"; sleep 1
   if sh_ dumpsys input_method | grep -q "mInputShown=true"; then "$ADB" shell input keyevent KEYCODE_BACK; sleep 1; fi
 }
 start() { sh_ am start -W -n "$PKG/.android.MainActivity" > "$OUT/start.txt"; see "Find my devices" 60 || die "the first screen never came"; }
@@ -34,25 +48,30 @@ start() { sh_ am start -W -n "$PKG/.android.MainActivity" > "$OUT/start.txt"; se
 "$ADB" wait-for-device
 if sh_ pm list packages "$PKG" | grep -qx "package:$PKG"; then echo "android-backup-smoke: $PKG is already installed; refusing to touch someone's data"; exit 2; fi
 
+read -r W H < <(sh_ wm size | tail -1 | sed -nE 's/.*: ([0-9]+)x([0-9]+).*/\1 \2/p')
+[ -n "${H:-}" ] || { W=320; H=640; }
+
 "$ADB" install "$APK" > "$OUT/install.txt" 2>&1 || die "install: $(tail -1 "$OUT/install.txt")"
 start
-tap "Settings"; tap "Backup"
-type_into "Passphrase" "$WORDS"
-tap "Save to a file"
+tap "Settings"; scroll_tap "Backup"
+type_into "Passphrase*" "$WORDS"
+scroll_tap "Save to a file"
 tap "Save" 30 # Android's file window, with the name already filled in
-see "Saved." 30 || die "the backup was not saved"
+see "Saved.*" 30 || die "the backup was not saved"
 pass "a backup is saved to a file"
 
 "$ADB" uninstall "$PKG" > /dev/null 2>&1; "$ADB" install "$APK" > "$OUT/install.txt" 2>&1 || die "second install: $(tail -1 "$OUT/install.txt")"
 start
-tap "Restore a backup"
+scroll_tap "Restore a backup"
 type_into "The backup's passphrase" "$WORDS"
-tap "Choose the file"
-tap "patchbay_backup_" 30
-see "Restored 0 devices" 60 || die "the backup was not restored"
+scroll_tap "Choose the file"
+# The window may open on another folder than the one the file was saved to.
+see "patchbay_backup_*" 10 || { tap "Show roots"; tap "Downloads"; }
+tap "patchbay_backup_*" 30
+see "Restored 0 devices*" 60 || die "the backup was not restored"
 pass "it is restored from the first screen of a new installation"
 before="$(sh_ pidof "$PKG")"
-tap "Start Patchbay again"
+scroll_tap "Start Patchbay again"
 after=""; for _ in $(seq 1 30); do sleep 1; after="$(sh_ pidof "$PKG")"; [ -n "$after" ] && [ "$after" != "$before" ] && break; done
 if [ -z "$after" ] || [ "$after" = "$before" ]; then die "Patchbay did not start again (before: '$before', after: '$after')"; fi
 see "Find my devices" 60 || die "after starting again the first screen never came"

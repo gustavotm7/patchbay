@@ -1,6 +1,7 @@
 package dev.patchbay.android
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import dev.patchbay.ui.screens.BackupFiles
@@ -18,19 +19,23 @@ class AndroidBackupFiles(private val activity: Activity) : BackupFiles {
     private var saving: Pair<String, (Boolean) -> Unit>? = null
     private var opening: ((String?) -> Unit)? = null
 
-    @Suppress("DEPRECATION")
     override fun save(text: String, done: (Boolean) -> Unit) {
         saving = text to done
         val name = "patchbay_backup_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + ".txt"
-        activity.startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain").putExtra(Intent.EXTRA_TITLE, name), SAVE)
+        if (!ask(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain").putExtra(Intent.EXTRA_TITLE, name), SAVE)) { saving = null; done(false) }
     }
 
-    @Suppress("DEPRECATION")
     override fun open(got: (String?) -> Unit) {
         opening = got
         // Any type: file managers don't agree on what a downloaded .txt is.
-        activity.startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), OPEN)
+        if (!ask(Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), OPEN)) { opening = null; got(null) }
     }
+
+    /** False on a phone that has no file window; copying and pasting the backup still works there. */
+    @Suppress("DEPRECATION")
+    private fun ask(intent: Intent, code: Int): Boolean = try {
+        activity.startActivityForResult(intent, code); true
+    } catch (e: ActivityNotFoundException) { false }
 
     /** The activity passes Android's answer on. */
     fun onResult(requestCode: Int, resultCode: Int, data: Intent?) {
