@@ -485,6 +485,10 @@ The first search on a real phone found the printer, the Google speakers and the 
 | FD1.10 | Put your lights in rooms with **Choose rooms**, then tap a room's name | All its lights switch, dim and change white together; a light switched off at the wall doesn't hold the others up |
 | FD1.11 | Set a Lepro light to a colour, then dim it | The colour gets darker, and picking another colour keeps the brightness |
 | FD1.12 | Add a room to the widget (Settings → Widget and quick tile); tap it the next morning | It switches the right way, whatever happened overnight |
+| FD1.13 | Pair the ecobee (it must be out of Apple Home), with its room sensor | Its page lists each room with its temperature and whether someone is there |
+| FD1.14 | Automation: when someone is in a room, run a scene; walk in after it was empty | The scene runs once, and Activity says why |
+| FD1.15 | During a print with more than one filament loaded, open the printer | The slot marked IN USE and the left and right nozzle temperatures match the printer's own screen; the end time is in your own time |
+| FD1.16 | On a light that is on: **Turn off in** 15 min, leave Patchbay open | It turns off then, and Activity says so |
 | FD1.6 | Lepro lights set up in the LampUX, Smart Life or Tuya app: **Scan** | Each appears as "Tuya device" within about 8 seconds; with its local key it becomes a light. Lights from the newer Lepro app don't appear |
 | FD1.8 | With two or more "Tuya device" tiles waiting: copy the key list, **Paste keys** | All of them become lights with their names; the clipboard is empty afterwards |
 | FD1.7 | Settings → Screenshots → allow; take one of Home, one with a pairing sheet open, one of a camera page | Home is visible; the other two are blocked or black |

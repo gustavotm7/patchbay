@@ -19,6 +19,8 @@ Read this, then `docs/PLAN.md` (what we are doing and why) and `docs/STATUS.md` 
   Adapters wait with `Pace.pause`, never `delay`, between two questions to a device (ADR 0023). A shell tells the home `setConnected` and `setInFront`.
   What the Android shell provides to the shared UI: `LocalBackHandler`, `LocalLanAccess`, `LocalCameraPlayer`.
 
+- Before building or changing a reader for a device, look for recordings of real ones (`docs/protocols/recordings.md`). Two serious bugs hid behind simulators that shared our assumptions.
+
 ## Paste this to start a new session
 
 > Continue the Patchbay project in https://github.com/gustavotm7/patchbay. Work on the branch

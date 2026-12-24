@@ -40,3 +40,5 @@ the events start more scenes.
   ("don't react to what the house just did to itself").
 - Conditions (only after sunset, only when away): a worthwhile later addition. Left out so the first version has one thing to test on real devices.
 - Letting a trigger run any command, not only a scene: would bypass the scene allowlist.
+
+*Extended by ADR 0024: room sensors and temperatures, which the 30-second rule does not apply to.*

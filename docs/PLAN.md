@@ -64,7 +64,7 @@ a restarted Chromecast connection could be closed by the one before it, and drop
 Left alone on purpose: peer sync, ESPHome and newer TP-Link plugs (large, and nothing here needs them yet), anything that needs a new permission, a dependency or a privacy
 decision, and the key helper (it signs in to Tuya).
 
-### Second round (milestone 1d, started 2026-12-24)
+### Second round (milestone 1d, done 2026-12-24; ADR 0024)
 
 | # | What | Why it matters in this home | Proven by |
 |---|---|---|---|
@@ -72,6 +72,9 @@ decision, and the key helper (it signs in to Tuya).
 | G | **Automations from the thermostat and its room sensors:** someone or nobody in a room, warmer or colder than | The ecobee and its sensor could only be read, not used | Simulator and behaviour tests |
 | H | **Turn off in 15, 30 or 60 minutes** for a light, plug, TV or room | The most common thing a phone is reached for at night | Clock-driven tests |
 | I | Records, CI, one build | | CI |
+
+The most useful step wasn't planned: reading what **real devices** said, from recordings other projects publish (`docs/protocols/recordings.md`). It showed that an ecobee with a room sensor would not have
+worked at all, and that an H2D would have shown its nozzles swapped and the wrong filament in use. Do this first for every new system.
 
 ## Scope of the MVP
 

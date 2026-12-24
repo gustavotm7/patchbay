@@ -37,6 +37,7 @@ Write `docs/protocols/<system>.md`. It covers:
 - Use **only** `NetGuard` for sockets: `connectTcp`, `connectTls` (TOFU pinning), `openUdp`,
   `openMulticast`. `tools/check-policy.sh` enforces this.
 - Trust the network source address, never addresses inside payloads.
+- Look for recordings of real devices in other projects first and read them with yours (`docs/protocols/recordings.md`).
 - Pace commands, poll politely, back off exponentially when a device is unreachable. Wait with `Pace.pause` (and `Pace.poll` for the normal interval), never `delay`, so opening the app can end every wait (ADR 0023).
 - Secrets go in `Pairing.secret` (stored encrypted), never in logs.
 
