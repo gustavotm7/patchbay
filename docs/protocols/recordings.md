@@ -9,6 +9,7 @@ downloaded by the build, and what they taught is in ordinary tests with made-up 
 | 14 Bambu printers, the H2D included | ha-bambulab, `pybambu/mock_data` | **Found:** left and right nozzle swapped; the wrong AMS slot shown as in use with more than one AMS or an external spool; AMS HT misnamed; reports exactly as deep as our limit. All 14 are read as that project reads them |
 | 90 Kasa devices | python-kasa, `tests/fixtures/iot` | All 51 single plugs and switches are read; strips and bulbs are refused as intended |
 | Lepro LampUX ceiling light, Lampux bedside lamp | make-all/tuya-local, `devices/rgbcw_lightbulb*.yaml` (descriptions, not recordings) | Tuya devices, with the two layouts and ranges Patchbay has |
+| 1,820 Tuya device types | make-all/tuya-local, `devices/*.yaml` | **Found:** a fireplace, two alarms and an energy meter would have been taken for lights and written to. With the stricter rule none is; a device that isn't clearly a light stays read-only |
 | LG webOS | aiowebostv, its tests | Both volume formats are read |
 
 To run them again, give the folders to `RecordingsTest` and `HapCodecTest`:

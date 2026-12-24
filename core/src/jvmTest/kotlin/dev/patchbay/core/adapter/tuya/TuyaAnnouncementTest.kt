@@ -66,5 +66,14 @@ class TuyaAnnouncementTest {
         assertSame(TuyaLearnProfile, of("1" to true, "2" to true, "3" to "smart", "5" to "cleaning")) // a vacuum
         assertSame(TuyaLearnProfile, of("1" to true, "2" to "white")) // not enough to be sure
         assertSame(TuyaLearnProfile, of())
+        // Lights that lack something: colour only, white only, and one playing to music.
+        assertSame(TuyaBulbProfile.V2, of("20" to true, "21" to "colour", "24" to "00b403e803e8"))
+        assertSame(TuyaBulbProfile.V2, of("20" to false, "22" to 1000, "23" to 0))
+        assertSame(TuyaBulbProfile.V2, of("20" to true, "21" to "music", "22" to 10))
+        // Things that share a light's numbers and must never be written to: an electric fireplace, two alarms, an energy meter.
+        assertSame(TuyaLearnProfile, of("20" to true, "22" to 3))
+        assertSame(TuyaLearnProfile, of("20" to true, "21" to false, "22" to 2, "23" to "ready"))
+        assertSame(TuyaLearnProfile, of("20" to false, "21" to true, "22" to 30))
+        assertSame(TuyaLearnProfile, of("20" to false, "21" to 231, "22" to 4, "23" to 900, "24" to 5))
     }
 }

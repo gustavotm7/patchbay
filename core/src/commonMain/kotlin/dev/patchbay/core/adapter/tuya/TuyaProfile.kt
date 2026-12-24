@@ -62,19 +62,25 @@ public object TuyaProfiles {
     public val ALL: List<TuyaProfile> = TuyaBulbProfile.ALL + TuyaLearnProfile
     public fun byId(id: String): TuyaProfile? = ALL.firstOrNull { it.id == id }
     /**
-     * The device type for a device that announced itself, from its first reading. Only a clear match becomes a light: data point 1 is also the switch of a
-     * plug or the start button of a vacuum, so an unclear device stays read-only and nothing is ever written to it.
+     * The device type for a device that announced itself, from its first reading. Only a clear match becomes a light, and an unclear device stays read-only, because
+     * other things use the same numbers: a plug or vacuum has its switch at 1, and a fireplace, an alarm and an energy meter have a yes-or-no at 20 and a number at 22.
+     * Measured on 2026-12-24 against the 1,820 device descriptions of make-all/tuya-local: nothing that isn't a light is taken for one.
      */
     public fun recognise(dps: Map<String, JsonPrimitive>): TuyaProfile {
         fun switch(dp: String) = dps[dp]?.let { !it.isString && it.booleanOrNull != null } == true
-        fun number(dp: String) = dps[dp]?.let { !it.isString && it.intOrNull != null } == true
-        fun lightMode(dp: String) = dps[dp]?.let { it.isString && (it.content == "white" || it.content == "colour" || it.content.startsWith("scene")) } == true
+        fun number(dp: String, range: IntRange) = dps[dp]?.let { !it.isString && it.intOrNull in range } == true
+        fun lightMode(dp: String) = dps[dp]?.let { it.isString && (it.content in LIGHT_MODES || it.content.startsWith("scene")) } == true
+        fun colour(dp: String, length: Int) = dps[dp]?.let { it.isString && it.content.length == length && it.content.all { c -> c.isDigit() || c.lowercaseChar() in 'a'..'f' } } == true
         return when {
-            switch("20") && (lightMode("21") || number("22")) -> TuyaBulbProfile.V2
-            switch("1") && lightMode("2") && number("3") -> TuyaBulbProfile.V1
+            switch("20") && lightMode("21") && (number("22", 0..1000) || colour("24", 12)) -> TuyaBulbProfile.V2
+            // White lights without a mode still have both a brightness and a colour temperature.
+            switch("20") && "21" !in dps && number("22", 0..1000) && number("23", 0..1000) -> TuyaBulbProfile.V2
+            switch("1") && lightMode("2") && (number("3", 0..255) || colour("5", 14)) -> TuyaBulbProfile.V1
             else -> TuyaLearnProfile
         }
     }
+
+    private val LIGHT_MODES = setOf("white", "colour", "music")
 
     public fun byLabel(label: String?): TuyaProfile? = ALL.firstOrNull { it.label == label }
 }
