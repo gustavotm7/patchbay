@@ -71,8 +71,8 @@ class ChaosTest {
             listOf(
                 KasaAdapter(guard, scope, KasaAdapter.Config(scanTargets = plugs.map { it.address }, port = plugs[0].port, scanWindowMs = 400, includeLocalBroadcasts = false, ioTimeoutMs = 300, pollIntervalMs = 100, maxBackoffMs = 500), pace = pace),
                 TuyaLocalAdapter(guard, TuyaLocalAdapter.Config(port = bulbs[0].port, ioTimeoutMs = 600, pollIntervalMs = 100, maxBackoffMs = 500, scanWindowMs = 300, listenPorts = listOf(0), askTargets = emptyList(), bindLoopbackOnly = true), pace = pace),
-                CastAdapter(guard, { found }, CastAdapter.Config(port = cast.port, connectTimeoutMs = 800, heartbeatMs = 300, minEmitGapMs = 0, maxBackoffMs = 500), pace = pace),
-                BambuAdapter(guard, BambuAdapter.Config(ssdpTargets = listOf("127.0.0.205"), ssdpPorts = listOf(printer.ssdpPort), mqttPort = printer.mqttPort, scanWindowMs = 400, connectTimeoutMs = 800, idleMs = 500, minEmitGapMs = 0, bindLoopbackOnly = true, notifyPort = 0), pace = pace),
+                CastAdapter(guard, { found }, CastAdapter.Config(port = cast.port, connectTimeoutMs = 800, heartbeatMs = 300, maxBackoffMs = 500), pace = pace),
+                BambuAdapter(guard, BambuAdapter.Config(ssdpTargets = listOf("127.0.0.205"), ssdpPorts = listOf(printer.ssdpPort), mqttPort = printer.mqttPort, scanWindowMs = 400, connectTimeoutMs = 800, idleMs = 500, bindLoopbackOnly = true, notifyPort = 0), pace = pace),
             ),
             scope, null, InMemoryHomeStore(), pace = pace, offlineSettleMs = 200,
         )

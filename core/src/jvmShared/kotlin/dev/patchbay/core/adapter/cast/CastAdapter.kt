@@ -40,7 +40,6 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -105,6 +104,9 @@ public class CastAdapter(
         @Volatile var muted: Boolean? = null
         @Volatile var appName: String? = null
         @Volatile var media: CastProtocol.MediaStatus? = null
+
+        /** The app that said goodbye last: its goodbye is not the device's. */
+        @Volatile var closedApp: String? = null
         fun send(m: CastProtocol.Message) {
             synchronized(this) { out.write(CastProtocol.frame(m)); out.flush() }
         }
@@ -275,7 +277,7 @@ public class CastAdapter(
             val input = DataInputStream(session.tls.socket.getInputStream())
             var silent = 0
             var lastEmit = 0L
-            var gotStatus = false
+            var said: List<CapabilityState>? = null
             try {
                 while (currentCoroutineContext().isActive) {
                     val message = try {
@@ -290,12 +292,14 @@ public class CastAdapter(
                     lastContact[device] = clock()
                     noteNamespace(device, m.namespace)
                     val changed = handle(session, m)
-                    if (changed && (!gotStatus || clock() - lastEmit >= config.minEmitGapMs)) {
-                        gotStatus = true
+                    // The gap only thins out repetitions: "connected" and "now playing" arrive together, and the second one must not be lost.
+                    val states = statesOf(session)
+                    if (changed && (states != said || clock() - lastEmit >= config.minEmitGapMs)) {
+                        said = states
                         lastEmit = clock()
-                        emit(DeviceSnapshot(device, Reachability.ONLINE, statesOf(session), EpochMillis(clock())))
+                        emit(DeviceSnapshot(device, Reachability.ONLINE, states, EpochMillis(clock())))
                     }
-                    if (CastProtocol.messageType(m.payload) == "CLOSE" && m.namespace == CastProtocol.NS_CONNECTION) break
+                    if (CastProtocol.messageType(m.payload) == "CLOSE" && m.namespace == CastProtocol.NS_CONNECTION && m.source != session.closedApp) break
                 }
             } catch (e: IOException) {
                 // fall through: the session ended; reconnect with back-off
@@ -326,6 +330,13 @@ public class CastAdapter(
     /** Applies one message to the session. Returns true when something worth showing changed. */
     private fun handle(s: Session, m: CastProtocol.Message): Boolean {
         when (m.namespace) {
+            CastProtocol.NS_CONNECTION -> {
+                // An app says goodbye when it ends (a song is over, the next app starts). The device itself is still there.
+                if (CastProtocol.messageType(m.payload) != "CLOSE" || m.source != s.transportId) return false
+                s.closedApp = m.source
+                s.transportId = null; s.media = null; s.mediaSessionId = null; s.appName = null
+                return true
+            }
             CastProtocol.NS_HEARTBEAT -> {
                 if (CastProtocol.messageType(m.payload) == "PING") s.send(CastProtocol.message(CastProtocol.RECEIVER, CastProtocol.NS_HEARTBEAT, CastProtocol.PONG))
                 return false
@@ -351,7 +362,7 @@ public class CastAdapter(
             }
             CastProtocol.NS_MEDIA -> {
                 if (m.source != s.transportId) return false // only the app we connected to
-                return when (val r = CastProtocol.parseMediaStatus(m.payload)) {
+                return when (val r = CastProtocol.parseMediaStatus(m.payload, s.media)) {
                     is PatchbayResult.Ok -> { s.media = r.value; s.mediaSessionId = r.value?.mediaSessionId; true }
                     is PatchbayResult.Err -> { if (CastProtocol.messageType(m.payload) == "MEDIA_STATUS") rejected("MEDIA_STATUS did not have the expected shape"); false }
                 }

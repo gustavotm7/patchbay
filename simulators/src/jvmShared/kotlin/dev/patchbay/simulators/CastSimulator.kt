@@ -142,6 +142,19 @@ public class CastSimulator(
         }
     }
 
+    /** What a device really sends when somebody pauses it: only what changed. */
+    public fun pushPartialMedia(state: String) {
+        playerState = state
+        broadcast("web-5", "urn:x-cast:com.google.cast.media", """{"type":"MEDIA_STATUS","requestId":0,"status":[{"mediaSessionId":3,"playerState":"$state"}]}""")
+    }
+
+    /** The app ends: it closes its own channel, then the device says that nothing runs. */
+    public fun endApp() {
+        appRunning = false
+        broadcast("web-5", "urn:x-cast:com.google.cast.tp.connection", """{"type":"CLOSE"}""")
+        pushStatus()
+    }
+
     /** Pushes the current receiver status to every client, like the device does when something changes. */
     public fun pushStatus() {
         broadcast("receiver-0", "urn:x-cast:com.google.cast.receiver", receiverStatus())

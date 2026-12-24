@@ -54,8 +54,8 @@ class BackupRoundTripTest {
             assertTrue(newHome.restoreBackup(text, "not the passphrase!") is PatchbayResult.Err)
             assertEquals(emptyList(), newStore.devices())
             val message = (newHome.restoreBackup(text, "a long enough passphrase") as PatchbayResult.Ok).value
-            assertTrue("Quit Patchbay" in message)
-            assertTrue(newHome.problem.value!!.contains("Quit Patchbay"))
+            assertTrue(message.startsWith("Restored 1 device"), message)
+            assertTrue(newHome.problem.value!!.contains("has to start again"))
 
             // Until the real restart, the running session must not write its old state over what was just restored.
             val before = newStore.setting("favourites")

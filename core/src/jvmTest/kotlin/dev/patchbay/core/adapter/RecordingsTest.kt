@@ -40,9 +40,12 @@ class RecordingsTest {
             val root = json(f)
             val info = (root["system"] as JsonObject)["get_sysinfo"] as JsonObject
             val r = KasaProtocol.parseSysinfo(JsonObject(mapOf("system" to JsonObject(mapOf("get_sysinfo" to info)))).toString().encodeToByteArray())
-            val plain = "SMARTPLUGSWITCH" in (info["type"] ?: info["mic_type"]).toString() && info["children"] !is JsonArray
-            if (plain) assertTrue(r is PatchbayResult.Ok, "${f.name}: $r") else assertTrue((r as? PatchbayResult.Err)?.error is PatchbayError.Unsupported, "${f.name}: $r")
-            println("${f.name}: ${(r as? PatchbayResult.Ok)?.value?.model ?: "not a plug this reads"}")
+            val outlets = (info["children"] as? JsonArray)?.size ?: 0
+            if ("SMARTPLUGSWITCH" in (info["type"] ?: info["mic_type"]).toString()) {
+                val read = (r as? PatchbayResult.Ok)?.value ?: throw AssertionError("${f.name}: $r")
+                assertTrue(read.outlets.size == outlets && (read.brightness != null) == ("brightness" in info), "${f.name}: $read")
+            } else assertTrue((r as? PatchbayResult.Err)?.error is PatchbayError.Unsupported, "${f.name}: $r")
+            println("${f.name}: ${(r as? PatchbayResult.Ok)?.value?.let { "${it.model}, outlets ${it.outlets.size}, brightness ${it.brightness}" } ?: "not a plug this reads"}")
         }
     }
 }

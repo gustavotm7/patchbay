@@ -3,6 +3,7 @@ package dev.patchbay.core.adapter.kasa
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -69,7 +70,18 @@ public object KasaProtocol {
 
     public const val GET_SYSINFO: String = """{"system":{"get_sysinfo":{}}}"""
 
-    public fun setRelay(on: Boolean): String = """{"system":{"set_relay_state":{"state":${if (on) 1 else 0}}}}"""
+    /** Switches the plug, or one [outlet] of a strip. */
+    public fun setRelay(on: Boolean, outlet: String? = null): String {
+        require(outlet == null || OUTLET_ID.matches(outlet)) { "invalid outlet id" }
+        val which = if (outlet == null) "" else """"context":{"child_ids":["$outlet"]},"""
+        return """{$which"system":{"set_relay_state":{"state":${if (on) 1 else 0}}}}"""
+    }
+
+    /** A dimmer's level, 1 to 100. It doesn't switch it on. */
+    public fun setBrightness(percent: Int): String = """{"smartlife.iot.dimmer":{"set_brightness":{"brightness":${percent.coerceIn(1, 100)}}}}"""
+
+    private const val MAX_OUTLETS = 8
+    private val OUTLET_ID = Regex("^[A-Za-z0-9_]{1,64}$")
 
     /** UDP discovery datagrams carry the scrambled JSON with no length prefix. */
     public val discoveryDatagram: ByteArray = scramble(GET_SYSINFO.encodeToByteArray())
@@ -82,31 +94,49 @@ public object KasaProtocol {
         val model: String,
         val firmware: String?,
         val relayOn: Boolean,
+        /** The outlets of a strip or double plug, in its own order; empty for anything with one switch. */
+        val outlets: List<Outlet> = emptyList(),
+        /** 1 to 100 for a dimmer, also while it is off; null for anything that only switches. */
+        val brightness: Int? = null,
     )
 
-    /** Parses a get_sysinfo reply that has already been unscrambled. Accepts single-outlet plugs and switches only. */
+    /** One switched outlet of a strip. [id] is what the strip wants to be told which one is meant. */
+    public data class Outlet(val id: String, val alias: String, val on: Boolean)
+
+    /** Parses a get_sysinfo reply that has already been unscrambled: plugs, switches, dimmers and strips (docs/protocols/recordings.md). */
     public fun parseSysinfo(plain: ByteArray): PatchbayResult<Sysinfo> {
         if (plain.size > MAX_MESSAGE_BYTES) return violation("too large")
         val root = parseObject(plain) ?: return violation("not a JSON object")
         val info = (root["system"] as? JsonObject)?.get("get_sysinfo") as? JsonObject ?: return violation("no get_sysinfo")
         if (info["err_code"].int() ?: 0 != 0) return violation("device reported an error")
-        if (info.containsKey("children")) return PatchbayResult.Err(PatchbayError.Unsupported("multi-outlet Kasa strips aren't supported yet"))
         val type = info["type"].text() ?: info["mic_type"].text() ?: return violation("no type")
         if (type != "IOT.SMARTPLUGSWITCH") return PatchbayResult.Err(PatchbayError.Unsupported("not a Kasa plug or switch ($type)"))
-        val relay = info["relay_state"].int() ?: return violation("relay_state missing")
+        val children = (info["children"] as? JsonArray)?.takeIf { it.isNotEmpty() }
+        if (children != null && children.size > MAX_OUTLETS) return violation("too many outlets")
+        val outlets = children.orEmpty().map { c ->
+            val o = c as? JsonObject ?: return violation("outlet is not an object")
+            val state = o["state"].int()?.takeIf { it == 0 || it == 1 } ?: return violation("outlet without a state")
+            Outlet(o["id"].text()?.takeIf(OUTLET_ID::matches) ?: return violation("outlet without a usable id"), o["alias"].text() ?: "", state == 1)
+        }
+        // A strip has no switch of its own; it counts as on while any outlet is.
+        val relay = if (outlets.isNotEmpty()) (if (outlets.any { it.on }) 1 else 0) else info["relay_state"].int() ?: return violation("relay_state missing")
         if (relay != 0 && relay != 1) return violation("relay_state out of range")
         val id = info["deviceId"].text()?.takeIf { it.length == 40 && it.all(::isHex) }
             ?: info["mac"].text()?.filter { it != ':' && it != '-' }?.takeIf { it.length == 12 && it.all(::isHex) }
             ?: return violation("no usable device id")
         val model = info["model"].text() ?: return violation("model missing")
         val alias = info["alias"].text() ?: ""
-        return PatchbayResult.Ok(Sysinfo(id.lowercase(), alias, model, info["sw_ver"].text(), relay == 1))
+        return PatchbayResult.Ok(Sysinfo(id.lowercase(), alias, model, info["sw_ver"].text(), relay == 1, outlets, info["brightness"].int()?.takeIf { it in 0..100 && outlets.isEmpty() }?.coerceAtLeast(1)))
     }
 
     /** Parses a set_relay_state reply. Ok only when err_code is 0. */
-    public fun parseSetRelay(plain: ByteArray): PatchbayResult<Unit> {
+    public fun parseSetRelay(plain: ByteArray): PatchbayResult<Unit> = parseAnswer(plain, "system", "set_relay_state")
+
+    public fun parseSetBrightness(plain: ByteArray): PatchbayResult<Unit> = parseAnswer(plain, "smartlife.iot.dimmer", "set_brightness")
+
+    private fun parseAnswer(plain: ByteArray, service: String, call: String): PatchbayResult<Unit> {
         val root = parseObject(plain) ?: return violation("not a JSON object")
-        val r = (root["system"] as? JsonObject)?.get("set_relay_state") as? JsonObject ?: return violation("no set_relay_state")
+        val r = (root[service] as? JsonObject)?.get(call) as? JsonObject ?: return violation("no $call")
         val code = r["err_code"].int() ?: return violation("err_code missing")
         return if (code == 0) PatchbayResult.Ok(Unit) else PatchbayResult.Err(PatchbayError.Unreachable("plug refused the command (err_code $code)"))
     }

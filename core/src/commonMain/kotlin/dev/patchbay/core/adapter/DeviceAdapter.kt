@@ -42,6 +42,9 @@ public interface DeviceAdapter {
      */
     public suspend fun resolveManual(found: DiscoveredDevice): PatchbayResult<DiscoveredDevice> = PatchbayResult.Ok(found)
 
+    /** What else is behind the address of a device that was just added by hand (the other outlets of a strip). Opens no connection. */
+    public fun alsoThere(found: DiscoveredDevice): List<DiscoveredDevice> = emptyList()
+
     /** Non-null when a device can be added by typing its address, for networks where discovery fails. */
     public val manualAdd: ManualAdd? get() = null
 

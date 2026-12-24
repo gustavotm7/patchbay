@@ -25,7 +25,10 @@ public class KasaSimulator(
     port: Int = 0,
     /** Real "type" field; set to something else to simulate a bulb or strip answering the scan. */
     public val type: String = "IOT.SMARTPLUGSWITCH",
-    public val withChildren: Boolean = false,
+    /** A strip with this many outlets; 0 for a plug with one switch. */
+    public val outlets: Int = 0,
+    /** A dimmer, with this brightness to begin with. */
+    dimmedTo: Int? = null,
 ) : AutoCloseable {
 
     init {
@@ -33,6 +36,9 @@ public class KasaSimulator(
     }
 
     @Volatile public var on: Boolean = false
+    public val outletOn: MutableList<Boolean> = CopyOnWriteArrayList(List(outlets) { false })
+    @Volatile public var brightness: Int? = dimmedTo
+    private fun outletId(i: Int) = deviceId + "%02d".format(i)
     @Volatile public var offline: Boolean = false
     @Volatile public var malformedReplies: Boolean = false
     @Volatile public var oversizeFrame: Boolean = false
@@ -55,9 +61,11 @@ public class KasaSimulator(
     }
 
     private fun sysinfo(): String {
-        val children = if (withChildren) ""","children":[{"id":"00","state":1}]""" else ""
+        // As recorded: a strip has no relay_state of its own; a dimmer has a brightness.
+        val children = if (outlets > 0) ""","child_num":$outlets,"children":[${outletOn.indices.joinToString(",") { """{"alias":"$alias ${it + 1}","id":"${outletId(it)}","next_action":{"type":-1},"on_time":0,"state":${if (outletOn[it]) 1 else 0}}""" }}]""" else ""","relay_state":${if (on) 1 else 0}"""
+        val dim = brightness?.let { ""","brightness":$it,"dev_name":"Wi-Fi Smart Dimmer"""" } ?: ""
         return """{"system":{"get_sysinfo":{"err_code":$errCode,"sw_ver":"1.1.0","model":"$model","type":"$type",""" +
-            """"alias":"$alias","relay_state":${if (on) 1 else 0},"deviceId":"$deviceId"$children}}}"""
+            """"alias":"$alias","deviceId":"$deviceId"$children$dim}}}"""
     }
 
     /** Returns the plaintext reply, or null for no reply. */
@@ -67,8 +75,14 @@ public class KasaSimulator(
         return when {
             "get_sysinfo" in request -> sysinfo()
             "set_relay_state" in request -> {
-                if (errCode == 0) on = """"state":1""" in request
+                val which = Regex(""""child_ids":\["([^"]+)"\]""").find(request)?.groupValues?.get(1)
+                val to = """"state":1""" in request
+                if (errCode == 0) { if (outlets == 0) on = to else outletOn.indices.filter { which == null || outletId(it) == which }.forEach { outletOn[it] = to } }
                 """{"system":{"set_relay_state":{"err_code":$errCode}}}"""
+            }
+            "set_brightness" in request && brightness != null -> {
+                brightness = Regex(""""brightness":(\d+)""").find(request)!!.groupValues[1].toInt()
+                """{"smartlife.iot.dimmer":{"set_brightness":{"err_code":0}}}"""
             }
             else -> null
         }

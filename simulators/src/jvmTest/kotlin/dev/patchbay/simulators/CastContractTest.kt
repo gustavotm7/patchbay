@@ -49,7 +49,7 @@ class CastContractTest {
     private val finding = Finding("127.0.0.80", setOf("living-room-tv.local"), setOf("_googlecast._tcp"), setOf(cast.port), "Living room TV", "Chromecast with Google TV", null)
     private val adapter = CastAdapter(
         NetGuard(), { listOf(finding, Finding("127.0.0.81", emptySet(), setOf("_hap._tcp"), emptySet(), "Not a cast device", null, null)) },
-        CastAdapter.Config(port = cast.port, connectTimeoutMs = 2_000, heartbeatMs = 300, minEmitGapMs = 0, maxBackoffMs = 300),
+        CastAdapter.Config(port = cast.port, connectTimeoutMs = 2_000, heartbeatMs = 300, maxBackoffMs = 300),
     )
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -128,6 +128,27 @@ class CastContractTest {
         assertTrue(adapter.command(id, Command.Media(MediaAction.PLAY)) is PatchbayResult.Ok)
         withTimeout(5_000) { while (snaps.latest()?.state<CapabilityState.MediaState>()?.status != PlaybackStatus.PLAYING) delay(20) }
         assertTrue(cast.received.any { it.second == "web-5" && "\"PAUSE\"" in it.third && "mediaSessionId" in it.third })
+    }
+
+    @Test
+    fun aPauseKeepsTheTitleAndAnEndingAppKeepsTheConnection(): Unit = runBlocking {
+        val id = paired()
+        val snaps = CopyOnWriteArrayList<DeviceSnapshot>()
+        scope.launch { adapter.observe(id).collect { snaps += it } }
+        withTimeout(5_000) { while (snaps.latest()?.state<CapabilityState.MediaState>()?.title != "Song") delay(20) }
+        cast.pushPartialMedia("PAUSED")
+        withTimeout(5_000) { while (snaps.latest()?.state<CapabilityState.MediaState>()?.status != PlaybackStatus.PAUSED) delay(20) }
+        val paused = snaps.latest()!!.state<CapabilityState.MediaState>()!!
+        assertEquals(listOf("Song", "Band", 240_000L), listOf(paused.title, paused.subtitle, paused.durationMs))
+
+        val connections = cast.received.count { it.second == "receiver-0" && "\"CONNECT\"" in it.third }
+        cast.endApp()
+        withTimeout(5_000) { while (snaps.latest()?.state<CapabilityState.MediaState>()?.status != PlaybackStatus.IDLE) delay(20) }
+        assertEquals(null, snaps.latest()!!.state<CapabilityState.MediaState>()!!.title)
+        cast.appRunning = true; cast.playerState = "PLAYING"; cast.pushStatus()
+        withTimeout(5_000) { while (snaps.latest()?.state<CapabilityState.MediaState>()?.title != "Song") delay(20) }
+        assertTrue(snaps.none { it.reachability != Reachability.ONLINE }, "never looked gone")
+        assertEquals(connections, cast.received.count { it.second == "receiver-0" && "\"CONNECT\"" in it.third }, "the same connection all along")
     }
 
     @Test

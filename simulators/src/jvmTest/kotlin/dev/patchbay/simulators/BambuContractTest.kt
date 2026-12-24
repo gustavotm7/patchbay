@@ -45,7 +45,7 @@ class BambuContractTest {
         NetGuard(),
         BambuAdapter.Config(
             ssdpTargets = listOf("127.0.0.20"), ssdpPorts = listOf(printer.ssdpPort), mqttPort = printer.mqttPort,
-            scanWindowMs = 500, connectTimeoutMs = 2_000, idleMs = 1_000, minEmitGapMs = 0, bindLoopbackOnly = true, notifyPort = 0,
+            scanWindowMs = 500, connectTimeoutMs = 2_000, idleMs = 1_000, bindLoopbackOnly = true, notifyPort = 0,
         ),
     )
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)

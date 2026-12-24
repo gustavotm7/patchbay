@@ -68,8 +68,8 @@ public object Ssap {
         public data class Hello(override val id: String?) : Incoming
         /** The TV is showing the pairing prompt (`pairingType: PROMPT`). */
         public data class PromptShown(override val id: String?) : Incoming
-        /** Pairing accepted. [clientKey] is a secret. */
-        public class Registered(override val id: String?, public val clientKey: String) : Incoming {
+        /** Pairing accepted. [clientKey] is a secret; null when the TV accepts the key it was shown without repeating it. */
+        public class Registered(override val id: String?, public val clientKey: String?) : Incoming {
             override fun toString(): String = "Registered(id=$id, clientKey=<redacted>)"
         }
         public data class Response(override val id: String?, val payload: JsonObject) : Incoming
@@ -93,8 +93,8 @@ public object Ssap {
         return when (type) {
             "hello" -> PatchbayResult.Ok(Incoming.Hello(id))
             "registered" -> {
-                val key = payload.str("client-key") ?: return bad("registered without client-key")
-                if (!key.matches(Regex("^[0-9A-Za-z+/=_-]{8,128}$"))) return bad("malformed client-key")
+                val key = payload.str("client-key")
+                if (key != null && !key.matches(Regex("^[0-9A-Za-z+/=_-]{8,128}$"))) return bad("malformed client-key")
                 PatchbayResult.Ok(Incoming.Registered(id, key))
             }
             "response" -> {

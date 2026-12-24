@@ -49,6 +49,12 @@ public class WebOsSimulator(
     /** Cuts every open connection. */
     public fun dropConnections() { sockets.forEach { runCatching { it.close() } } }
 
+    /** False for sets that accept a known key without sending it back. */
+    @Volatile public var repeatsKey: Boolean = true
+
+    /** Many sets drop the connection on the way to standby instead of answering. */
+    @Volatile public var hangsUpOnTurnOff: Boolean = false
+
     @Volatile public var userAccepts: Boolean = true
     @Volatile public var on: Boolean = true
     @Volatile public var volume: Int = 14
@@ -140,7 +146,7 @@ public class WebOsSimulator(
                     val presented = (payload["client-key"] as? JsonPrimitive)?.content
                     if (presented != null && presented in issuedKeys) {
                         registered = true
-                        send(out, """{"type":"registered","id":$id,"payload":{"client-key":"$presented"}}""")
+                        send(out, """{"type":"registered","id":$id,"payload":{${if (repeatsKey) "\"client-key\":\"$presented\"" else ""}}}""")
                     } else {
                         send(out, """{"type":"response","id":$id,"payload":{"pairingType":"PROMPT","returnValue":true}}""")
                         Thread.sleep(50) // the user picks up the remote
@@ -167,7 +173,7 @@ public class WebOsSimulator(
                         "audio/setVolume" -> { (payload["volume"] as? JsonPrimitive)?.intOrNull?.let { volume = it }; """{"returnValue":true}""" }
                         "audio/setMute" -> { (payload["mute"] as? JsonPrimitive)?.booleanOrNull?.let { muted = it }; """{"returnValue":true}""" }
                         "com.webos.service.tvpower/power/getPowerState" -> """{"returnValue":true,"state":"${if (on) "Active" else "Active Standby"}"}"""
-                        "system/turnOff" -> { on = false; """{"returnValue":true}""" }
+                        "system/turnOff" -> { on = false; if (hangsUpOnTurnOff) return; """{"returnValue":true}""" }
                         "com.webos.service.connectionmanager/getinfo" -> """{"returnValue":true,"wiredInfo":{"macAddress":"$mac"},"wifiInfo":{"macAddress":"a8:23:fe:00:00:01"}}"""
                         "tv/getExternalInputList" -> """{"returnValue":true,"devices":[${inputs.joinToString(",") { (i, l) -> """{"id":"$i","label":"$l"}""" }}]}"""
                         "tv/switchInput" -> { (payload["inputId"] as? JsonPrimitive)?.content?.let { input = it }; """{"returnValue":true}""" }

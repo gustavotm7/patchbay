@@ -74,11 +74,17 @@ class KasaProtocolTest {
     }
 
     @Test
-    fun nonPlugsAndStripsAreUnsupportedNotViolations() {
+    fun bulbsAreUnsupportedAndStripsAndDimmersAreRead() {
         val bulb = KasaProtocol.parseSysinfo(sysinfo(type = "IOT.SMARTBULB"))
         assertIs<PatchbayError.Unsupported>((bulb as PatchbayResult.Err).error)
-        val strip = KasaProtocol.parseSysinfo(sysinfo(extra = ""","children":[{"id":"00","state":1}]"""))
-        assertIs<PatchbayError.Unsupported>((strip as PatchbayResult.Err).error)
+        fun read(extra: String) = KasaProtocol.parseSysinfo(sysinfo(extra = extra))
+        val strip = (read(""","children":[{"id":"8006AA00","alias":"Left","state":0},{"id":"8006AA01","alias":"Right","state":1}]""") as PatchbayResult.Ok).value
+        assertEquals(listOf(KasaProtocol.Outlet("8006AA00", "Left", false), KasaProtocol.Outlet("8006AA01", "Right", true)), strip.outlets)
+        assertEquals(true, strip.relayOn)
+        for (bad in listOf("""{"id":"00"}""", """{"id":"0\"0","state":1}""", """{"state":1}""", "7", List(9) { """{"id":"$it","state":1}""" }.joinToString(","))) assertIs<PatchbayResult.Err>(read(""","children":[$bad]"""), bad)
+        assertEquals(42, (read(""","brightness":42""") as PatchbayResult.Ok).value.brightness)
+        assertEquals(null, (read(""","brightness":"lots"""") as PatchbayResult.Ok).value.brightness)
+        assertEquals("""{"context":{"child_ids":["8006AA01"]},"system":{"set_relay_state":{"state":1}}}""", KasaProtocol.setRelay(true, "8006AA01"))
     }
 
     @Test

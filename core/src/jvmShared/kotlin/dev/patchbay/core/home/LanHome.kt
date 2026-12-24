@@ -220,8 +220,8 @@ public class LanHome(
             is PatchbayResult.Ok -> {
                 live?.freeze()
                 log?.info("home", "restored a backup: ${r.value.devices} devices, ${r.value.pairings} pairings")
-                report("Backup restored. Quit Patchbay completely and start it again to use it. Until then, changes are not saved.")
-                PatchbayResult.Ok("Restored ${r.value.devices} devices and ${r.value.pairings} pairings. Quit Patchbay completely (tray menu, Quit; on Android also stop background watching) and start it again to use them. Until then, changes are not saved.")
+                report("Backup restored. Patchbay has to start again to use it. Until then, changes are not saved.")
+                PatchbayResult.Ok("Restored ${r.value.devices} devices and ${r.value.pairings} pairings.")
             }
         }
     }
@@ -493,7 +493,7 @@ public class LanHome(
             is PatchbayResult.Ok -> r.value
             is PatchbayResult.Err -> { log?.warn("home", "add by address failed: ${r.error.message}"); return r }
         }
-        synchronized(this) { add(a, found) }
+        synchronized(this) { add(a, found); a.alsoThere(found).forEach { add(a, it) } }
         log?.info("home", "added ${found.vendor ?: "device"} by address ${found.address}")
         return PatchbayResult.Ok(a.deviceId(found))
     }

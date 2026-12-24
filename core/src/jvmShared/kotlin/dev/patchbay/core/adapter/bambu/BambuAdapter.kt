@@ -13,6 +13,7 @@ import dev.patchbay.core.discovery.Asking
 import dev.patchbay.core.discovery.Ssdp
 import dev.patchbay.core.model.AdapterId
 import dev.patchbay.core.model.Capability
+import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.ControlPath
 import dev.patchbay.core.model.DeviceId
@@ -37,7 +38,6 @@ import kotlin.math.min
 import kotlin.random.Random
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flow
@@ -263,6 +263,7 @@ public class BambuAdapter(
             sessionsOpened.incrementAndGet()
             val k = known[device]!!
             var lastEmit = 0L
+            var said: List<CapabilityState>? = null
             var idleStrikes = 0
             try {
                 while (currentCoroutineContext().isActive) {
@@ -278,9 +279,12 @@ public class BambuAdapter(
                                 val state = BambuReport.merge(latest[device] ?: JsonObject(emptyMap()), upd)
                                 latest[device] = state
                                 lastContact[device] = clock()
-                                if (clock() - lastEmit >= config.minEmitGapMs) {
+                                // The gap only thins out repetitions: "finished" may come right after another report, with nothing after it.
+                                val states = BambuReport.toStates(state)
+                                if (states != said || clock() - lastEmit >= config.minEmitGapMs) {
+                                    said = states
                                     lastEmit = clock()
-                                    emit(DeviceSnapshot(device, Reachability.ONLINE, BambuReport.toStates(state), EpochMillis(clock())))
+                                    emit(DeviceSnapshot(device, Reachability.ONLINE, states, EpochMillis(clock())))
                                 }
                             }
                         }

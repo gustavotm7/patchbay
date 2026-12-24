@@ -1,5 +1,6 @@
 package dev.patchbay.core.adapter
 
+import kotlin.concurrent.Volatile
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -19,7 +20,7 @@ public class Pace {
     private val nudges = MutableStateFlow(0)
 
     /** True while nobody is looking and nothing depends on quick answers. */
-    @kotlin.concurrent.Volatile public var slow: Boolean = false
+    @Volatile public var slow: Boolean = false
 
     /** The time between two questions to a device that answers: [normalMs], or longer while [slow]. */
     public fun poll(normalMs: Long): Long = if (slow) maxOf(normalMs, SLOW_MS) else normalMs

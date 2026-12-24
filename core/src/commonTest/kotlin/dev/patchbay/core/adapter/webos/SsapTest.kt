@@ -2,6 +2,7 @@ package dev.patchbay.core.adapter.webos
 
 import dev.patchbay.core.adapter.webos.Ssap.Incoming
 import dev.patchbay.core.result.PatchbayError
+import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.result.errorOrNull
 import dev.patchbay.core.result.getOrNull
 import kotlin.random.Random
@@ -47,9 +48,11 @@ class SsapTest {
 
     @Test
     fun rejectsMalformed() {
-        listOf("", "[]", "{}", """{"type":1}""", """{"type":"registered","payload":{}}""",
+        listOf("", "[]", "{}", """{"type":1}""",
             """{"type":"registered","payload":{"client-key":"bad key with spaces"}}""", """{"type":"response","payload":[]}""", """{"type":"weird"}""")
             .forEach { assertIs<PatchbayError.ProtocolViolation>(Ssap.parse(it).errorOrNull(), it) }
+        // Some sets accept a known key without repeating it.
+        assertEquals(null, ((Ssap.parse("""{"type":"registered","payload":{}}""") as PatchbayResult.Ok).value as Ssap.Incoming.Registered).clientKey)
     }
 
     @Test

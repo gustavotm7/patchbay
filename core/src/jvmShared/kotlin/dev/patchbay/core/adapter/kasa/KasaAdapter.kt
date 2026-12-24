@@ -18,6 +18,7 @@ import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.model.DeviceKind
 import dev.patchbay.core.model.DeviceSnapshot
 import dev.patchbay.core.model.EpochMillis
+import dev.patchbay.core.model.Percent
 import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.net.LanAddress
 import dev.patchbay.core.net.NetGuard
@@ -28,10 +29,10 @@ import java.io.InputStream
 import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flow
@@ -86,6 +87,7 @@ public class KasaAdapter(
 
     private val problems = RecentProblems()
     private val lastInfo = ConcurrentHashMap<DeviceId, KasaProtocol.Sysinfo>()
+    private val recent = ConcurrentHashMap<LanAddress, Pair<Long, KasaProtocol.Sysinfo>>()
 
     private fun rejected(why: String) {
         rejectedMessages++
@@ -114,10 +116,10 @@ public class KasaAdapter(
                     val d = (udp.receive(KasaProtocol.MAX_MESSAGE_BYTES, 100) as? PatchbayResult.Ok)?.value ?: continue
                     when (val r = KasaProtocol.parseSysinfo(KasaProtocol.unscramble(d.payload))) {
                         is PatchbayResult.Err -> if (r.error !is PatchbayError.Unsupported) rejected(r.error.message)
-                        is PatchbayResult.Ok -> if (seen.add(r.value.deviceKey)) {
-                            known[deviceIdFor(r.value.deviceKey)] = d.from
-                            lastInfo[deviceIdFor(r.value.deviceKey)] = r.value
-                            send(discovered(r.value, d.from))
+                        is PatchbayResult.Ok -> if (seen.add(r.value.deviceKey)) for (found in discovered(r.value, d.from)) {
+                            known[deviceIdFor(found.key)] = d.from
+                            lastInfo[deviceIdFor(found.key)] = r.value
+                            send(found)
                         }
                     }
                 }
@@ -127,12 +129,27 @@ public class KasaAdapter(
         }
     }
 
-    private fun discovered(info: KasaProtocol.Sysinfo, from: LanAddress) = DiscoveredDevice(
-        adapter = ID, key = info.deviceKey, address = from.literal, port = config.port,
-        kind = DeviceKind.PLUG, vendor = "TP-Link", model = info.model,
-        displayName = info.alias.ifBlank { null },
-        controlPath = ControlPath.LOCAL, seenAt = EpochMillis(clock()),
-    )
+    /** One device, or one for each outlet of a strip: each has its own name and its own switch. A dimmer is a light on the wall. */
+    private fun discovered(info: KasaProtocol.Sysinfo, from: LanAddress): List<DiscoveredDevice> {
+        fun one(key: String, name: String) = DiscoveredDevice(
+            adapter = ID, key = key, address = from.literal, port = config.port,
+            kind = if (info.brightness != null) DeviceKind.LIGHT else DeviceKind.PLUG, vendor = "TP-Link", model = info.model,
+            displayName = name.ifBlank { null },
+            controlPath = ControlPath.LOCAL, seenAt = EpochMillis(clock()),
+        )
+        if (info.outlets.isEmpty()) return listOf(one(info.deviceKey, info.alias))
+        return info.outlets.mapIndexed { i, o -> one("${info.deviceKey}-${i + 1}", o.alias.ifBlank { "${info.alias} ${i + 1}" }) }
+    }
+
+    /** Which outlet of a strip a device is, counted from 0; null for anything with one switch. */
+    private fun outletOf(device: DeviceId): Int? = OUTLET.find(device.value)?.groupValues?.get(1)?.toInt()?.minus(1)
+
+    /** The rest of a strip that was added by its address: the first outlet is the one that was asked for. */
+    override fun alsoThere(found: DiscoveredDevice): List<DiscoveredDevice> {
+        val info = lastInfo[deviceIdFor(found.key)] ?: return emptyList()
+        val at = known[deviceIdFor(found.key)] ?: return emptyList()
+        return discovered(info, at).filter { it.key != found.key }.onEach { known[deviceIdFor(it.key)] = at; lastInfo[deviceIdFor(it.key)] = info }
+    }
 
     /** For Add by address: a placeholder entry; [resolveManual] then asks the plug who it is. */
     override fun manualDevice(address: String, key: String, choice: String?): PatchbayResult<DiscoveredDevice> {
@@ -165,9 +182,10 @@ public class KasaAdapter(
             is PatchbayResult.Ok -> r.value
             is PatchbayResult.Err -> { rejected(r.error.message); return r }
         }
-        known[deviceIdFor(info.deviceKey)] = addr
-        lastInfo[deviceIdFor(info.deviceKey)] = info
-        return PatchbayResult.Ok(discovered(info, addr))
+        val first = discovered(info, addr).first()
+        known[deviceIdFor(first.key)] = addr
+        lastInfo[deviceIdFor(first.key)] = info
+        return PatchbayResult.Ok(first)
     }
 
     private suspend fun unansweredOnLegacyPort(addr: LanAddress, cause: PatchbayError): PatchbayError {
@@ -199,7 +217,7 @@ public class KasaAdapter(
 
     override fun deviceId(found: DiscoveredDevice): DeviceId = deviceIdFor(found.key)
 
-    override fun capabilities(device: DeviceId): List<Capability> = CAPABILITIES
+    override fun capabilities(device: DeviceId): List<Capability> = if (lastInfo[device]?.brightness != null) DIMMER else CAPABILITIES
 
     override fun observe(device: DeviceId): Flow<DeviceSnapshot> = flow {
         var failures = 0
@@ -209,7 +227,7 @@ public class KasaAdapter(
                 is PatchbayResult.Ok -> {
                     failures = 0
                     backoff = config.pollIntervalMs
-                    emit(DeviceSnapshot(device, Reachability.ONLINE, listOf(CapabilityState.PowerState(r.value.relayOn)), EpochMillis(clock())))
+                    emit(DeviceSnapshot(device, Reachability.ONLINE, states(device, r.value), EpochMillis(clock())))
                 }
                 is PatchbayResult.Err -> {
                     failures++
@@ -222,12 +240,34 @@ public class KasaAdapter(
     }
 
     override suspend fun command(device: DeviceId, command: Command): PatchbayResult<Unit> {
-        if (command !is Command.SetPower) return PatchbayResult.Err(PatchbayError.Unsupported("Kasa plugs don't support ${command::class.simpleName}"))
         val addr = known[device] ?: return PatchbayResult.Err(PatchbayError.Unreachable("unknown Kasa device"))
-        return when (val r = exchange(addr, KasaProtocol.setRelay(command.on))) {
-            is PatchbayResult.Ok -> KasaProtocol.parseSetRelay(r.value).also { if (it is PatchbayResult.Err) rejected("set_relay: ${it.error.message}") }
-            is PatchbayResult.Err -> { problems.add("set_relay: ${r.error.message}"); r }
+        val message = when (command) {
+            is Command.SetPower -> {
+                val n = outletOf(device)
+                val outlet = if (n == null) null else {
+                    val info = when (val r = if (lastInfo[device] != null) PatchbayResult.Ok(lastInfo.getValue(device)) else status(device)) { is PatchbayResult.Ok -> r.value; is PatchbayResult.Err -> return r }
+                    info.outlets.getOrNull(n)?.id ?: return PatchbayResult.Err(PatchbayError.Unsupported("this strip no longer has that outlet"))
+                }
+                KasaProtocol.setRelay(command.on, outlet)
+            }
+            is Command.SetBrightness -> {
+                if (lastInfo[device]?.brightness == null) return PatchbayResult.Err(PatchbayError.Unsupported("this plug doesn't dim"))
+                KasaProtocol.setBrightness(command.level.value.roundToInt())
+            }
+            else -> return PatchbayResult.Err(PatchbayError.Unsupported("Kasa plugs don't support ${command::class.simpleName}"))
         }
+        recent.remove(addr)
+        return when (val r = exchange(addr, message)) {
+            is PatchbayResult.Ok -> (if (command is Command.SetPower) KasaProtocol.parseSetRelay(r.value) else KasaProtocol.parseSetBrightness(r.value))
+                .also { if (it is PatchbayResult.Err) rejected("command: ${it.error.message}") }
+            is PatchbayResult.Err -> { problems.add("command: ${r.error.message}"); r }
+        }.also { recent.remove(addr) }
+    }
+
+    private fun states(device: DeviceId, info: KasaProtocol.Sysinfo): List<CapabilityState> = buildList {
+        val n = outletOf(device)
+        (if (n == null) info.relayOn else info.outlets.getOrNull(n)?.on)?.let { add(CapabilityState.PowerState(it)) }
+        info.brightness?.let { add(CapabilityState.BrightnessState(Percent(it.toDouble()))) }
     }
 
     override suspend fun health(device: DeviceId): AdapterHealth {
@@ -238,11 +278,13 @@ public class KasaAdapter(
 
     public suspend fun status(device: DeviceId): PatchbayResult<KasaProtocol.Sysinfo> {
         val addr = known[device] ?: return PatchbayResult.Err(PatchbayError.Unreachable("unknown Kasa device"))
+        // The outlets of a strip are asked about one after the other; one answer covers them all.
+        if (outletOf(device) != null) recent[addr]?.let { (at, info) -> if (System.nanoTime() - at < SHARED_NS) return PatchbayResult.Ok(info.also { lastInfo[device] = it; lastContact[device] = clock() }) }
         return when (val r = exchange(addr, KasaProtocol.GET_SYSINFO)) {
             is PatchbayResult.Err -> { problems.add("get_sysinfo: ${r.error.message}"); r }
             is PatchbayResult.Ok -> KasaProtocol.parseSysinfo(r.value).also {
                 when (it) {
-                    is PatchbayResult.Ok -> { lastContact[device] = clock(); lastInfo[device] = it.value }
+                    is PatchbayResult.Ok -> { lastContact[device] = clock(); lastInfo[device] = it.value; recent[addr] = System.nanoTime() to it.value }
                     is PatchbayResult.Err -> rejected(it.error.message)
                 }
             }
@@ -292,5 +334,8 @@ public class KasaAdapter(
         public fun deviceIdFor(key: String): DeviceId = DeviceId("kasa-$key")
 
         public val CAPABILITIES: List<Capability> = listOf(Capability.Power)
+        private val DIMMER: List<Capability> = listOf(Capability.Power, Capability.Brightness())
+        private val OUTLET = Regex("-([1-8])$")
+        private const val SHARED_NS = 1_000_000_000L
     }
 }

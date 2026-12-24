@@ -166,6 +166,18 @@ class WebOsContractTest {
     }
 
     @Test
+    fun aTvThatDoesNotRepeatItsKeyAndHangsUpWhenSwitchedOffWorks(): Unit = runBlocking {
+        val id = pairAndRestore()
+        tv.repeatsKey = false; tv.hangsUpOnTurnOff = true
+        val snap = withTimeout(5_000) { adapter.observe(id).first() }
+        assertEquals(Reachability.ONLINE, snap.reachability)
+        assertTrue(adapter.command(id, Command.SetVolume(9)) is PatchbayResult.Ok)
+        assertEquals(9, tv.volume)
+        assertTrue(adapter.command(id, Command.SetPower(false)) is PatchbayResult.Ok, "it is off, which is what was asked")
+        assertEquals(false, tv.on)
+    }
+
+    @Test
     fun macLearnedAtPairingSurvivesRestartForPowerOn(): Unit = runBlocking {
         val d = discoverOne()
         val p = adapter.pair(d, RecordingPrompt()).getOrNull()!!

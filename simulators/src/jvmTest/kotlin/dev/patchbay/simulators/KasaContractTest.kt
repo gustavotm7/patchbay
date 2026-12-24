@@ -2,10 +2,12 @@ package dev.patchbay.simulators
 
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.kasa.KasaAdapter
+import dev.patchbay.core.model.Capability
 import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.model.DeviceKind
+import dev.patchbay.core.model.Percent
 import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.result.PatchbayError
@@ -55,7 +57,7 @@ class KasaContractTest {
         lamp = KasaSimulator("127.0.0.2", lampKey)
         fan = KasaSimulator("127.0.0.3", fanKey, model = "KP115(US)", alias = "Fan", port = lamp.port)
         bulb = KasaSimulator("127.0.0.4", "80060000000000000000000000000000000000cc", type = "IOT.SMARTBULB", port = lamp.port)
-        strip = KasaSimulator("127.0.0.5", "80060000000000000000000000000000000000dd", model = "HS300(US)", withChildren = true, port = lamp.port)
+        strip = KasaSimulator("127.0.0.5", "80060000000000000000000000000000000000dd", model = "HS300(US)", outlets = 3, alias = "Strip", port = lamp.port)
         adapter = KasaAdapter(
             guard, scope,
             KasaAdapter.Config(
@@ -74,15 +76,15 @@ class KasaContractTest {
     private suspend fun discoverAll() = adapter.discover().toList()
 
     @Test
-    fun discoversPlugsAndSkipsBulbsAndStrips(): Unit = runBlocking {
+    fun discoversPlugsAndEveryOutletOfAStripAndSkipsBulbs(): Unit = runBlocking {
         val found = discoverAll().associateBy { it.key }
-        assertEquals(setOf(lampKey, fanKey), found.keys)
+        assertEquals(setOf(lampKey, fanKey) + (1..3).map { "${strip.deviceId}-$it" }, found.keys)
         val d = found.getValue(lampKey)
         assertEquals("127.0.0.2", d.address)
         assertEquals(DeviceKind.PLUG, d.kind)
         assertEquals("Desk lamp", d.displayName)
         assertEquals("KP115(US)", found.getValue(fanKey).model)
-        // Bulbs and strips answered but are unsupported, not "malformed".
+        // The bulb answered but is unsupported, not "malformed".
         assertEquals(0L, adapter.rejectedMessages)
     }
 
@@ -149,7 +151,7 @@ class KasaContractTest {
     fun aPlugThatMissesTheFirstDatagramIsStillFoundByTheRepeats(): Unit = runBlocking {
         // The simulator ignores the first request it gets, like a plug that missed a broadcast.
         lamp.dropNextUdp = 1
-        assertEquals(setOf(lampKey, fanKey), discoverAll().map { it.key }.toSet())
+        assertEquals(setOf(lampKey, fanKey) + (1..3).map { "${strip.deviceId}-$it" }, discoverAll().map { it.key }.toSet())
     }
 
     @Test
@@ -184,5 +186,45 @@ class KasaContractTest {
         lamp.oversizeFrame = false
         assertTrue(adapter.status(lampId) is PatchbayResult.Ok) // still works afterwards
         assertTrue(adapter.rejectedMessages >= 1)
+    }
+
+    @Test
+    fun everyOutletOfAStripIsItsOwnPlug(): Unit = runBlocking {
+        val found = adapter.discover().toList().filter { it.address == strip.address }
+        assertEquals(listOf("Strip 1", "Strip 2", "Strip 3"), found.map { it.displayName })
+        val ids = found.map { adapter.deviceId(it) }
+        assertEquals(3, ids.toSet().size)
+        assertEquals(PatchbayResult.Ok(Unit), adapter.command(ids[1], Command.SetPower(true)))
+        assertEquals(listOf(false, true, false), strip.outletOn.toList())
+        val states = ids.map { id -> adapter.observe(id).take(1).toList().single().state<CapabilityState.PowerState>()!!.on }
+        assertEquals(listOf(false, true, false), states)
+
+        // After a restart only the address is known: the first command finds out which outlet is which.
+        val again = KasaAdapter(guard, scope, KasaAdapter.Config(port = strip.port, ioTimeoutMs = 1_000))
+        again.restore(ids[2], strip.address, null)
+        assertEquals(PatchbayResult.Ok(Unit), again.command(ids[2], Command.SetPower(true)))
+        assertEquals(listOf(false, true, true), strip.outletOn.toList())
+        // Added by its address: one is what was asked for, the others come along.
+        val first = (again.resolveManual((again.manualDevice(strip.address, "", null) as PatchbayResult.Ok).value) as PatchbayResult.Ok).value
+        assertEquals(listOf("Strip 2", "Strip 3"), again.alsoThere(first).map { it.displayName })
+        // Six devices polling one strip share its answers.
+        val before = strip.received.size
+        ids.forEach { adapter.observe(it).take(1).toList() }
+        assertTrue(strip.received.size - before <= 1, "${strip.received.size - before} questions")
+    }
+
+    @Test
+    fun aDimmerIsALightThatDims(): Unit = runBlocking {
+        val dimmer = KasaSimulator("127.0.0.6", "80060000000000000000000000000000000000ee", model = "HS220(US)", alias = "Hall", dimmedTo = 35, port = lamp.port)
+        try {
+            val d = (adapter.resolveManual((adapter.manualDevice(dimmer.address, "", null) as PatchbayResult.Ok).value) as PatchbayResult.Ok).value
+            assertEquals(DeviceKind.LIGHT, d.kind)
+            val id = adapter.deviceId(d)
+            assertTrue(adapter.capabilities(id).any { it is Capability.Brightness })
+            assertEquals(35.0, adapter.observe(id).take(1).toList().single().state<CapabilityState.BrightnessState>()!!.level.value)
+            assertEquals(PatchbayResult.Ok(Unit), adapter.command(id, Command.SetBrightness(Percent(60.0))))
+            assertEquals(60, dimmer.brightness)
+            assertIs<PatchbayError.Unsupported>(adapter.command(lampId.also { adapter.restore(it, lamp.address, null) }, Command.SetBrightness(Percent(60.0))).errorOrNull())
+        } finally { dimmer.close() }
     }
 }

@@ -196,18 +196,27 @@ public object CastProtocol {
 
     public data class MediaStatus(val playerState: String, val mediaSessionId: Int, val positionSec: Double?, val durationSec: Double?, val title: String?, val artist: String?)
 
-    /** Parses a MEDIA_STATUS payload; null when it carries no session (nothing playing). */
-    public fun parseMediaStatus(payload: String): PatchbayResult<MediaStatus?> {
+    /**
+     * Parses a MEDIA_STATUS payload; null when it carries no session (nothing playing). Devices only send what changed, so what a message about the same
+     * session leaves out is taken from [before]: a pause doesn't say again which song it is.
+     */
+    public fun parseMediaStatus(payload: String, before: MediaStatus? = null): PatchbayResult<MediaStatus?> {
         val root = parseObject(payload) ?: return violation("not a JSON object")
         if (root["type"].text() != "MEDIA_STATUS") return violation("not a media status")
         val first = (root["status"] as? JsonArray)?.firstOrNull() as? JsonObject ?: return PatchbayResult.Ok(null)
-        val state = first["playerState"].text() ?: return violation("no player state")
+        val id = (first["mediaSessionId"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull ?: before?.mediaSessionId ?: return violation("no media session id")
+        val same = before?.takeIf { it.mediaSessionId == id }
+        val state = first["playerState"].text() ?: same?.playerState ?: return violation("no player state")
         if (state !in PLAYER_STATES) return violation("unknown player state")
-        val id = (first["mediaSessionId"] as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull ?: return violation("no media session id")
         fun num(e: JsonElement?): Double? = (e as? JsonPrimitive)?.takeIf { !it.isString }?.doubleOrNull?.takeIf { it >= 0.0 && it < 1e7 }
-        val media = first["media"] as? JsonObject
+        val media = first["media"] as? JsonObject ?: (first["extendedStatus"] as? JsonObject)?.get("media") as? JsonObject
         val meta = media?.get("metadata") as? JsonObject
-        return PatchbayResult.Ok(MediaStatus(state, id, num(first["currentTime"]), num(media?.get("duration")), meta?.get("title").text(), meta?.get("artist").text()))
+        return PatchbayResult.Ok(
+            MediaStatus(
+                state, id, num(first["currentTime"]) ?: same?.positionSec, num(media?.get("duration")) ?: same?.durationSec,
+                if (meta != null) meta["title"].text() else same?.title, if (meta != null) meta["artist"].text() else same?.artist,
+            ),
+        )
     }
 
     private val PLAYER_STATES = setOf("IDLE", "PLAYING", "PAUSED", "BUFFERING")

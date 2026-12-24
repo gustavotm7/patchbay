@@ -38,7 +38,6 @@ import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.min
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.flow
@@ -274,12 +273,12 @@ public class WebOsAdapter(
                 tls.socket.soTimeout = config.pairingTimeoutMs
                 when (val first = next(ws)) {
                     is Ssap.Incoming.PromptShown -> prompt.instruct("Accept the “Patchbay” request on your TV")
-                    is Ssap.Incoming.Registered -> return@withContext PatchbayResult.Ok(Pairing(id, secretFor(ws, first.clientKey), tls.spkiSha256))
+                    is Ssap.Incoming.Registered -> return@withContext PatchbayResult.Ok(Pairing(id, secretFor(ws, first.clientKey ?: return@withContext err("the TV gave no key")), tls.spkiSha256))
                     is Ssap.Incoming.Error -> return@withContext PatchbayResult.Err(PatchbayError.Unauthorized("TV refused pairing: ${first.message}"))
                     else -> return@withContext err("unexpected pairing reply")
                 }
                 when (val second = next(ws)) {
-                    is Ssap.Incoming.Registered -> PatchbayResult.Ok(Pairing(id, secretFor(ws, second.clientKey), tls.spkiSha256))
+                    is Ssap.Incoming.Registered -> PatchbayResult.Ok(Pairing(id, secretFor(ws, second.clientKey ?: return@withContext err("the TV gave no key")), tls.spkiSha256))
                     is Ssap.Incoming.Error -> PatchbayResult.Err(PatchbayError.Unauthorized("pairing was declined on the TV"))
                     null -> PatchbayResult.Err(PatchbayError.Timeout("no answer on the TV"))
                     else -> err("unexpected pairing reply")
@@ -359,7 +358,8 @@ public class WebOsAdapter(
         }
         return when (val r = request(s, uri, payload)) {
             is PatchbayResult.Ok -> PatchbayResult.Ok(Unit)
-            is PatchbayResult.Err -> r
+            // Going to standby, a TV may hang up instead of answering. The next reading shows whether it did.
+            is PatchbayResult.Err -> if (command is Command.SetPower && (r.error is PatchbayError.Unreachable || r.error is PatchbayError.Timeout)) PatchbayResult.Ok(Unit) else r
         }
     }
 

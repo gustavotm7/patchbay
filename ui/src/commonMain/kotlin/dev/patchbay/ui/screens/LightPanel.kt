@@ -82,7 +82,7 @@ fun LightPanel(live: LiveDevice, onCommand: (Command) -> Unit, modifier: Modifie
                 Legend("Brightness")
                 Readout(Fmt.percent(level), "%", Patchbay.type.valueL, spokenUnit = "percent", label = "Brightness")
             }
-            Column(Modifier.weight(1f)) {
+            if (cct != null || d.capability<Capability.RgbColour>() != null) Column(Modifier.weight(1f)) {
                 Legend(if (kelvin != null || rgb == null) "Colour temperature" else "Colour")
                 if (kelvin != null || rgb == null) {
                     Readout(kelvin?.toString() ?: "—", "K", Patchbay.type.valueL, spokenUnit = "kelvin", label = "Colour temperature")
