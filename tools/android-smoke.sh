@@ -85,6 +85,18 @@ if sh_ dumpsys appwidget | grep -q "$PKG/.*ShortcutWidget"; then pass "the home 
 TILE="$PKG/dev.patchbay.android.ShortcutTile"
 sh_ cmd statusbar add-tile "$TILE" > /dev/null; sleep 2; sh_ cmd statusbar click-tile "$TILE" > /dev/null; sleep 2; sh_ cmd statusbar collapse > /dev/null
 sleep 8
+# Leaving and joining Wi-Fi: Patchbay notices both (its log says so; the release build's log can't be read from here).
+if [ "$RELEASE" != 1 ]; then
+  heard() { # waits up to $2 seconds until the log's last word on the network is $1
+    for _ in $(seq 1 "$2"); do
+      read_log; grep -h " home *: .*on a local network" "$OUT/session.log" 2>/dev/null | tail -1 | grep -q "$1" && return 0; sleep 1
+    done; return 1
+  }
+  sh_ svc wifi disable > /dev/null
+  if heard "not on a local network" 20; then pass "it notices that Wi-Fi is gone"; else fail "it did not notice that Wi-Fi was switched off"; fi
+  sh_ svc wifi enable > /dev/null
+  if heard "back on a local network" 60; then pass "it notices that Wi-Fi is back"; else fail "it did not notice that Wi-Fi came back"; fi
+fi
 pid_after="$(sh_ pidof "$PKG")"
 if [ -n "$pid" ] && [ "$pid" = "$pid_after" ]; then pass "still running afterwards (same process)"
 else fail "the process did not stay up (before: '${pid:-none}', after: '${pid_after:-none}')"; fi
