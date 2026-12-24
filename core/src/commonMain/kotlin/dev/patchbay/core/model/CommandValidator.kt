@@ -63,13 +63,17 @@ public object CommandValidator {
                 val cap = device.capability<Capability.InputSource>() ?: return missing(device, "input source")
                 if (command.source !in cap.sources) invalid("unknown input source") else ok()
             }
+            is Command.OpenApp -> {
+                val cap = device.capability<Capability.Apps>() ?: return missing(device, "apps")
+                if (command.name !in cap.names) invalid("unknown app") else ok()
+            }
             is Command.ControlPrint -> {
                 val cap = device.capability<Capability.PrintControl>() ?: return missing(device, "print control")
                 if (command.action !in cap.actions) unsupported("${command.action} not supported") else ok()
             }
             is Command.PressKey -> {
-                device.capability<Capability.RemoteKeys>() ?: return missing(device, "remote keys")
-                ok()
+                val cap = device.capability<Capability.RemoteKeys>() ?: return missing(device, "remote keys")
+                if (command.key !in cap.keys) unsupported("${device.name} has no ${command.key} key") else ok()
             }
             is Command.SetAuxLight -> {
                 val known = device.capabilities.filterIsInstance<Capability.AuxLight>().any { it.lightName == command.lightName }

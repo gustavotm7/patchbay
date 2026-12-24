@@ -1,5 +1,6 @@
 package dev.patchbay.core.adapter.webos
 
+import dev.patchbay.core.model.RemoteKey
 import dev.patchbay.core.net.WakeOnLan
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
@@ -26,8 +27,11 @@ public object Ssap {
     public val PERMISSIONS: List<String> = listOf(
         "CONTROL_AUDIO", "CONTROL_POWER", "CONTROL_INPUT_MEDIA_PLAYBACK", "CONTROL_INPUT_TV", "READ_POWER_STATE",
         "READ_INPUT_DEVICE_LIST", "READ_RUNNING_APPS", "READ_APP_STATUS", "READ_TV_CURRENT_TIME", "LAUNCH",
-        "WRITE_NOTIFICATION_TOAST", "READ_NETWORK_STATE",
+        "WRITE_NOTIFICATION_TOAST", "READ_NETWORK_STATE", "READ_INSTALLED_APPS", "CONTROL_MOUSE_AND_KEYBOARD",
     )
+
+    /** A TV describes every app at length; the list alone can pass the usual 256 KiB. */
+    public const val MAX_MESSAGE: Int = 2 * 1024 * 1024
 
     private val json = Json { isLenient = false }
 
@@ -77,7 +81,7 @@ public object Ssap {
     }
 
     public fun parse(text: String): PatchbayResult<Incoming> {
-        if (text.length > 256 * 1024) return bad("message too large")
+        if (text.length > MAX_MESSAGE) return bad("message too large")
         val root = try {
             json.parseToJsonElement(text) as? JsonObject
         } catch (e: IllegalArgumentException) {
@@ -131,13 +135,62 @@ public object Ssap {
             ((p[k] as? JsonObject)?.str("macAddress"))?.takeIf { WakeOnLan.parseMac(it) != null }
         }
 
-    /** External inputs from `tv/getExternalInputList`: (id, label) pairs. */
-    public fun inputs(p: JsonObject): List<Pair<String, String>> =
+    /** An external input. [appId] is what the TV says is in front while it shows. */
+    public data class Input(val id: String, val label: String, val appId: String?)
+
+    /** External inputs from `tv/getExternalInputList`. */
+    public fun inputs(p: JsonObject): List<Input> =
         (p["devices"] as? JsonArray).orEmpty().take(32).mapNotNull { e ->
             val o = e as? JsonObject ?: return@mapNotNull null
             val id = o.str("id") ?: return@mapNotNull null
-            id to (o.str("label") ?: id)
+            Input(id, o.str("label") ?: id, o.str("appId"))
         }
+
+    public data class App(val id: String, val name: String)
+
+    /** The apps on the TV's home screen, in its order, from `listLaunchPoints`. Two with one name could not be told apart, so the first wins. */
+    public fun apps(p: JsonObject): List<App> =
+        (p["launchPoints"] as? JsonArray).orEmpty().take(MAX_APPS).mapNotNull { e ->
+            val o = e as? JsonObject ?: return@mapNotNull null
+            val id = o.str("id")?.takeIf(APP_ID::matches) ?: return@mapNotNull null
+            val name = o.str("title")?.filter { !it.isISOControl() }?.trim()?.take(40)?.takeIf { it.isNotEmpty() } ?: return@mapNotNull null
+            App(id, name)
+        }.distinctBy { it.name }
+
+    /** The app in front, from `getForegroundAppInfo`; null when the TV says there is none. */
+    public fun foreground(p: JsonObject): String? = p.str("appId")?.takeIf { it.isNotEmpty() }
+
+    /**
+     * Where to send remote keys, from `getPointerInputSocket`: only the path of the address the TV gives. The connection always goes to the TV that was
+     * paired, over TLS with its pinned key, whatever host and scheme the reply names.
+     */
+    public fun keySocketPath(p: JsonObject): String? {
+        val url = p.str("socketPath") ?: return null
+        val rest = url.substringAfter("://", "").takeIf { url.startsWith("wss://") || url.startsWith("ws://") } ?: return null
+        return ("/" + rest.substringAfter('/', "")).takeIf(KEY_PATH::matches)
+    }
+
+    /** One press on the TV's own remote; null for a key LG's remote doesn't have as one key. */
+    public fun buttonFor(key: RemoteKey): String? = when (key) {
+        RemoteKey.UP -> "UP"
+        RemoteKey.DOWN -> "DOWN"
+        RemoteKey.LEFT -> "LEFT"
+        RemoteKey.RIGHT -> "RIGHT"
+        RemoteKey.SELECT -> "ENTER"
+        RemoteKey.HOME -> "HOME"
+        RemoteKey.BACK -> "BACK"
+        RemoteKey.VOLUME_UP -> "VOLUMEUP"
+        RemoteKey.VOLUME_DOWN -> "VOLUMEDOWN"
+        RemoteKey.MUTE -> "MUTE"
+        // Playback and power have commands of their own that say what they want instead of toggling.
+        RemoteKey.PLAY_PAUSE, RemoteKey.POWER -> null
+    }
+
+    public fun press(button: String): String = "type:button\nname:$button\n\n"
+
+    private const val MAX_APPS = 200
+    private val APP_ID = Regex("^[A-Za-z0-9._-]{1,128}$")
+    private val KEY_PATH = Regex("^/[A-Za-z0-9._/-]{1,200}$")
 
     private fun JsonObject.str(key: String): String? =
         (this[key] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.length <= 256 }

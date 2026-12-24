@@ -5,10 +5,13 @@ import dev.patchbay.core.adapter.HealthState
 import dev.patchbay.core.adapter.Pairing
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.webos.WebOsAdapter
+import dev.patchbay.core.model.Capability
 import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceId
+import dev.patchbay.core.model.DeviceSnapshot
 import dev.patchbay.core.model.Reachability
+import dev.patchbay.core.model.RemoteKey
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.net.tls.PinnedTls
 import dev.patchbay.core.result.PatchbayError
@@ -67,6 +70,47 @@ class WebOsContractTest {
         val p = adapter.pair(d, RecordingPrompt()).getOrNull()!!
         adapter.restore(p.deviceId, d.address, p)
         return p.deviceId
+    }
+
+    private suspend fun seen(id: DeviceId, what: (DeviceSnapshot) -> Boolean): DeviceSnapshot = withTimeout(5_000) { adapter.observe(id).first { what(it) } }
+
+    @Test
+    fun opensAppsAndSaysWhatIsInFront(): Unit = runBlocking {
+        tv.appPadding = 100_000 // four apps, 400 KB: more than the usual limit for one message
+        val id = pairAndRestore()
+        val first = seen(id) { it.state<CapabilityState.InputState>() != null }
+        assertEquals("HDMI 2", first.state<CapabilityState.InputState>()!!.current)
+        assertEquals(listOf("Netflix", "YouTube", "Live TV", "Web Browser"), adapter.capabilities(id).filterIsInstance<Capability.Apps>().single().names)
+        assertEquals(PatchbayResult.Ok(Unit), adapter.command(id, Command.OpenApp("YouTube")))
+        assertEquals("youtube.leanback.v4", tv.front)
+        assertEquals("YouTube", seen(id) { it.state<CapabilityState.AppState>() != null }.state<CapabilityState.AppState>()!!.current)
+        assertIs<PatchbayError.InvalidArgument>(adapter.command(id, Command.OpenApp("Nope")).errorOrNull())
+        assertEquals(PatchbayResult.Ok(Unit), adapter.command(id, Command.SelectInput("PS5")))
+        assertEquals("PS5", seen(id) { it.state<CapabilityState.InputState>() != null }.state<CapabilityState.InputState>()!!.current)
+    }
+
+    @Test
+    fun pressesKeysOverOneConnection(): Unit = runBlocking {
+        val id = pairAndRestore()
+        seen(id) { adapter.capabilities(id).any { it is Capability.RemoteKeys } }
+        for (k in listOf(RemoteKey.HOME, RemoteKey.RIGHT, RemoteKey.SELECT)) assertEquals(PatchbayResult.Ok(Unit), adapter.command(id, Command.PressKey(k)))
+        withTimeout(3_000) { while (tv.pressed.size < 3) delay(10) }
+        assertEquals(listOf("HOME", "RIGHT", "ENTER"), tv.pressed.toList())
+        assertEquals(2, tv.openConnections.get(), "one for questions, one for keys")
+        assertIs<PatchbayError.Unsupported>(adapter.command(id, Command.PressKey(RemoteKey.POWER)).errorOrNull())
+        // The TV cuts the key connection: later presses arrive again.
+        tv.dropKeyConnections()
+        withTimeout(5_000) { while ("BACK" !in tv.pressed) { adapter.command(id, Command.PressKey(RemoteKey.BACK)); delay(50) } }
+    }
+
+    @Test
+    fun aTvThatRefusesKeysOffersNone(): Unit = runBlocking {
+        tv.allowsKeys = false
+        val id = pairAndRestore()
+        seen(id) { it.state<CapabilityState.InputState>() != null }
+        assertTrue(adapter.capabilities(id).none { it is Capability.RemoteKeys })
+        assertTrue(adapter.command(id, Command.PressKey(RemoteKey.UP)) is PatchbayResult.Err)
+        assertEquals(PatchbayResult.Ok(Unit), adapter.command(id, Command.SetVolume(9)))
     }
 
     @Test

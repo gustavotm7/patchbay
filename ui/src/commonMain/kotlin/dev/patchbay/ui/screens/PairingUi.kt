@@ -251,6 +251,10 @@ fun TvPanel(live: LiveDevice, onCommand: (Command) -> Unit, modifier: Modifier =
             }
         }
         PToggle("Mute", vol?.muted ?: false, { onCommand(Command.SetMute(it)) })
+        if (live.device.capability<Capability.RemoteKeys>() != null && on) {
+            VSpace(Space.m)
+            NavigationKeys({ k -> { onCommand(Command.PressKey(k)) } })
+        }
         if (hasTransport) {
             VSpace(Space.m)
             Legend("Playback")
@@ -266,7 +270,21 @@ fun TvPanel(live: LiveDevice, onCommand: (Command) -> Unit, modifier: Modifier =
             VSpace(Space.m)
             Legend("Input")
             VSpace(Space.xs)
-            ChoiceGrid(inputs, null, { it }, { onCommand(Command.SelectInput(it)) }, columns = 3)
+            ChoiceGrid(inputs, s?.state<CapabilityState.InputState>()?.current, { it }, { onCommand(Command.SelectInput(it)) }, columns = 3)
+        }
+        val apps = live.device.capability<Capability.Apps>()?.names.orEmpty()
+        if (apps.isNotEmpty() && on) {
+            VSpace(Space.m)
+            Legend("Apps")
+            VSpace(Space.xs)
+            var all by remember { mutableStateOf(false) }
+            val front = s?.state<CapabilityState.AppState>()?.current
+            // The TV's own order puts what is used most first.
+            ChoiceGrid(if (all || apps.size <= FIRST_APPS + 1) apps else apps.take(FIRST_APPS), front, { it }, { onCommand(Command.OpenApp(it)) }, columns = 3)
+            if (!all && apps.size > FIRST_APPS + 1) {
+                VSpace(Space.xs)
+                PButton("All ${apps.size} apps", { all = true }, Modifier.fillMaxWidth())
+            }
         }
         if (hasPower) {
             VSpace(Space.m)
@@ -281,3 +299,5 @@ fun TvPanel(live: LiveDevice, onCommand: (Command) -> Unit, modifier: Modifier =
         }
     }
 }
+
+private const val FIRST_APPS = 9

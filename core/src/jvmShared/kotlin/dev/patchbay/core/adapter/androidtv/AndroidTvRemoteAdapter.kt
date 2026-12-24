@@ -125,7 +125,7 @@ public class AndroidTvRemoteAdapter(
 
     override fun deviceId(found: DiscoveredDevice): DeviceId = DeviceId("atvremote-${found.key.lowercase()}")
 
-    override fun capabilities(device: DeviceId): List<Capability> = listOf(Capability.RemoteKeys)
+    override fun capabilities(device: DeviceId): List<Capability> = listOf(Capability.RemoteKeys())
 
     override fun restore(device: DeviceId, address: String, pairing: Pairing?): PatchbayResult<Unit> {
         if (pairing?.pinnedFingerprint != known[device]?.pin) trustBroken -= device // a fresh pairing with a different key is a fresh decision to trust

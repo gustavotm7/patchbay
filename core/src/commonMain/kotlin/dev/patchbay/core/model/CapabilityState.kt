@@ -42,6 +42,9 @@ public sealed interface CapabilityState {
 
     public data class InputState(val current: String) : CapabilityState
 
+    /** The app in front, by the name the device gives it. */
+    public data class AppState(val current: String) : CapabilityState
+
     public data class PrintJobState(
         val stage: PrintStage,
         val fileName: String?,

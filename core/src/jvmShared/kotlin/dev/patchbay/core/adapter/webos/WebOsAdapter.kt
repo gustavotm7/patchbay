@@ -24,6 +24,7 @@ import dev.patchbay.core.model.DeviceSnapshot
 import dev.patchbay.core.model.EpochMillis
 import dev.patchbay.core.model.MediaAction
 import dev.patchbay.core.model.Reachability
+import dev.patchbay.core.model.RemoteKey
 import dev.patchbay.core.net.GuardedUdp
 import dev.patchbay.core.net.LanAddress
 import dev.patchbay.core.net.NetGuard
@@ -95,12 +96,25 @@ public class WebOsAdapter(
         var nextId = 1
         val lock = Mutex()
         var inputsRead = false
+
+        /** What this session has already been asked, so that a TV that refuses isn't asked every few seconds. */
+        var appsAsked = false
+        var keysAsked = false
     }
+
+    /** The connection remote keys go over, opened with the first press. */
+    private class KeySocket(val ws: WebSocketClient, @Volatile var usedAt: Long)
 
     private val known = ConcurrentHashMap<DeviceId, Known>()
 
     /** Each TV's inputs, as last listed. Kept when the connection drops, so an input can be chosen right after it is back. */
-    private val inputs = ConcurrentHashMap<DeviceId, List<Pair<String, String>>>()
+    private val inputs = ConcurrentHashMap<DeviceId, List<Ssap.Input>>()
+    private val apps = ConcurrentHashMap<DeviceId, List<Ssap.App>>()
+
+    /** TVs that let this pairing press keys. Older ones may refuse; then the arrows aren't offered. */
+    private val takesKeys = ConcurrentHashMap.newKeySet<DeviceId>()
+    private val keySockets = ConcurrentHashMap<DeviceId, KeySocket>()
+    private val keyLocks = ConcurrentHashMap<DeviceId, Mutex>()
     private val sessions = ConcurrentHashMap<DeviceId, Session>()
     private val lastContact = ConcurrentHashMap<DeviceId, Long>()
     private val trustBroken = ConcurrentHashMap.newKeySet<DeviceId>()
@@ -128,7 +142,7 @@ public class WebOsAdapter(
     override fun diagnostics(device: DeviceId): List<String> = buildList {
         val k = known[device]
         add("client key stored: ${k?.clientKey != null}; pinned key present: ${k?.pin != null}; connected now: ${sessions.containsKey(device)}; sessions opened by this adapter: ${sessionsOpened.get()}")
-        add("Wake-on-LAN address learned: ${macs.containsKey(device)}; inputs listed by the TV: ${inputs[device]?.size ?: "unknown"}")
+        add("Wake-on-LAN address learned: ${macs.containsKey(device)}; inputs listed by the TV: ${inputs[device]?.size ?: "unknown"}; apps: ${apps[device]?.size ?: "unknown"}; takes remote keys: ${device in takesKeys}")
         uriOutcomes[device]?.entries?.sortedBy { it.key }?.forEach { (uri, outcome) -> add("request ${spoken(uri)}: $outcome") }
     }
 
@@ -224,12 +238,14 @@ public class WebOsAdapter(
 
     override fun deviceId(found: DiscoveredDevice): DeviceId = DeviceId("lg-webos-${found.key}")
 
-    override fun capabilities(device: DeviceId): List<Capability> = listOf(
-        Capability.Power,
-        Capability.Volume(maximum = 100, supportsMute = true),
-        Capability.InputSource(inputs[device]?.map { it.second } ?: emptyList()),
-        Capability.MediaTransport(setOf(MediaAction.PLAY, MediaAction.PAUSE, MediaAction.STOP)),
-    )
+    override fun capabilities(device: DeviceId): List<Capability> = buildList {
+        add(Capability.Power)
+        add(Capability.Volume(maximum = 100, supportsMute = true))
+        add(Capability.InputSource(inputs[device]?.map { it.label } ?: emptyList()))
+        add(Capability.MediaTransport(setOf(MediaAction.PLAY, MediaAction.PAUSE, MediaAction.STOP)))
+        apps[device]?.takeIf { it.isNotEmpty() }?.let { list -> add(Capability.Apps(list.map { it.name })) }
+        if (device in takesKeys) add(Capability.RemoteKeys(KEYS))
+    }
 
     override fun restore(device: DeviceId, address: String, pairing: Pairing?): PatchbayResult<Unit> {
         if (pairing?.pinnedFingerprint != known[device]?.pin) trustBroken -= device // a fresh pairing with a different key is a fresh decision to trust
@@ -241,7 +257,7 @@ public class WebOsAdapter(
         val parts = pairing?.secret?.decodeToString()?.split('\n')
         parts?.getOrNull(1)?.let(WakeOnLan::parseMac)?.let { macs[device] = it }
         known[device] = Known(a, parts?.firstOrNull(), pairing?.pinnedFingerprint, "LG TV")
-        sessions.remove(device)?.ws?.close()
+        hangUp(device)
         return PatchbayResult.Ok(Unit)
     }
 
@@ -301,7 +317,7 @@ public class WebOsAdapter(
                     emit(DeviceSnapshot(device, Reachability.ONLINE, states.value, EpochMillis(clock())))
                 } else {
                     failures++
-                    sessions.remove(device)?.ws?.close()
+                    hangUp(device)
                     // A TV in standby often drops the socket: report OFFLINE after a few misses, never hammer it.
                     emit(DeviceSnapshot(device, if (failures >= 3) Reachability.OFFLINE else Reachability.DEGRADED, emptyList(), EpochMillis(clock())))
                     backoff = min(backoff * 2, config.maxBackoffMs)
@@ -310,8 +326,13 @@ public class WebOsAdapter(
             }
         } finally {
             // Removed, restarted, or the phone left the network: what is kept for the next question goes too.
-            sessions.remove(device)?.ws?.close()
+            hangUp(device)
         }
+    }
+
+    private fun hangUp(device: DeviceId) {
+        sessions.remove(device)?.ws?.close()
+        keySockets.remove(device)?.ws?.close()
     }
 
     private suspend fun poll(device: DeviceId): PatchbayResult<List<CapabilityState>> {
@@ -322,10 +343,21 @@ public class WebOsAdapter(
         val power = request(s, "com.webos.service.tvpower/power/getPowerState")
         val volume = request(s, "audio/getVolume")
         if (!s.inputsRead) (request(s, "tv/getExternalInputList") as? PatchbayResult.Ok)?.let { r -> s.inputsRead = true; Ssap.inputs(r.value).takeIf { it.isNotEmpty() }?.let { inputs[device] = it } }
+        val on = (power as? PatchbayResult.Ok)?.value?.let(Ssap::powerOn) ?: true
+        // What it can do beyond the basics is asked once for each connection, while it is on.
+        if (on && !s.appsAsked) { s.appsAsked = true; (request(s, "com.webos.applicationManager/listLaunchPoints") as? PatchbayResult.Ok)?.let { r -> Ssap.apps(r.value).takeIf { it.isNotEmpty() }?.let { apps[device] = it } } }
+        if (on && !s.keysAsked) { s.keysAsked = true; if (keyPath(s) is PatchbayResult.Ok) takesKeys += device else takesKeys -= device }
+        val front = if (on) (request(s, "com.webos.applicationManager/getForegroundAppInfo") as? PatchbayResult.Ok)?.value?.let(Ssap::foreground) else null
+        keySockets[device]?.let { k -> if (clock() - k.usedAt > KEYS_IDLE_MS && keySockets.remove(device, k)) k.ws.close() }
         val states = buildList {
             // Older firmware lacks getPowerState; if we can talk to it, it's on.
-            add(CapabilityState.PowerState((power as? PatchbayResult.Ok)?.value?.let(Ssap::powerOn) ?: true))
+            add(CapabilityState.PowerState(on))
             (volume as? PatchbayResult.Ok)?.value?.let(Ssap::volume)?.let { add(CapabilityState.VolumeState(it.level, it.muted)) }
+            if (front != null) {
+                val input = inputs[device]?.firstOrNull { it.appId == front }
+                if (input != null) add(CapabilityState.InputState(input.label))
+                else apps[device]?.firstOrNull { it.id == front }?.let { add(CapabilityState.AppState(it.name)) }
+            }
         }
         return if (volume is PatchbayResult.Err && power is PatchbayResult.Err) volume else PatchbayResult.Ok(states)
     }
@@ -333,6 +365,7 @@ public class WebOsAdapter(
     override suspend fun command(device: DeviceId, command: Command): PatchbayResult<Unit> {
         // A TV in standby has no session to talk to: waking it is a broadcast, not an SSAP call.
         if (command is Command.SetPower && command.on) return wake(device)
+        if (command is Command.PressKey) return press(device, command.key)
         val s = when (val r = session(device)) {
             is PatchbayResult.Ok -> r.value
             is PatchbayResult.Err -> return r
@@ -344,9 +377,13 @@ public class WebOsAdapter(
             is Command.SetMute -> "audio/setMute" to buildJsonObject { put("mute", command.muted) }
             is Command.SetPower -> if (command.on) return wake(device) else "system/turnOff" to empty
             is Command.SelectInput -> {
-                val inputId = inputs[device].orEmpty().firstOrNull { it.second == command.source || it.first == command.source }?.first
+                val inputId = inputs[device].orEmpty().firstOrNull { it.label == command.source || it.id == command.source }?.id
                     ?: return PatchbayResult.Err(PatchbayError.InvalidArgument("unknown input"))
                 "tv/switchInput" to buildJsonObject { put("inputId", inputId) }
+            }
+            is Command.OpenApp -> {
+                val app = apps[device].orEmpty().firstOrNull { it.name == command.name }?.id ?: return PatchbayResult.Err(PatchbayError.InvalidArgument("unknown app"))
+                "system.launcher/launch" to buildJsonObject { put("id", app) }
             }
             is Command.Media -> when (command.action) {
                 MediaAction.PLAY -> "media.controls/play" to empty
@@ -360,6 +397,44 @@ public class WebOsAdapter(
             is PatchbayResult.Ok -> PatchbayResult.Ok(Unit)
             // Going to standby, a TV may hang up instead of answering. The next reading shows whether it did.
             is PatchbayResult.Err -> if (command is Command.SetPower && (r.error is PatchbayError.Unreachable || r.error is PatchbayError.Timeout)) PatchbayResult.Ok(Unit) else r
+        }
+    }
+
+    private suspend fun keyPath(s: Session): PatchbayResult<String> = when (val r = request(s, "com.webos.service.networkinput/getPointerInputSocket")) {
+        is PatchbayResult.Err -> r
+        is PatchbayResult.Ok -> Ssap.keySocketPath(r.value)?.let { PatchbayResult.Ok(it) } ?: err("no usable address for remote keys")
+    }
+
+    /** Presses a key. A connection that was cut in the meantime is opened once more, so the press isn't lost. */
+    private suspend fun press(device: DeviceId, key: RemoteKey): PatchbayResult<Unit> {
+        val button = Ssap.buttonFor(key) ?: return PatchbayResult.Err(PatchbayError.Unsupported("LG remotes have no $key key"))
+        return keyLocks.getOrPut(device) { Mutex() }.withLock {
+            var last: PatchbayResult<Unit> = err("not sent")
+            repeat(2) {
+                val k = when (val r = keySocket(device)) { is PatchbayResult.Ok -> r.value; is PatchbayResult.Err -> return@withLock r }
+                k.usedAt = clock()
+                last = withContext(Dispatchers.IO) { k.ws.sendText(Ssap.press(button)) }
+                if (last is PatchbayResult.Ok) return@withLock last
+                keySockets.remove(device, k); k.ws.close()
+            }
+            last
+        }
+    }
+
+    private suspend fun keySocket(device: DeviceId): PatchbayResult<KeySocket> {
+        keySockets[device]?.let { return PatchbayResult.Ok(it) }
+        val s = when (val r = session(device)) { is PatchbayResult.Ok -> r.value; is PatchbayResult.Err -> return r }
+        val path = when (val r = keyPath(s)) { is PatchbayResult.Ok -> r.value; is PatchbayResult.Err -> return r }
+        val k = known[device] ?: return PatchbayResult.Err(PatchbayError.Unreachable("unknown TV"))
+        val tls = when (val r = netGuard.connectTls(k.address, config.wssPort, k.pin, k.name, config.replyTimeoutMs)) {
+            is PatchbayResult.Ok -> r.value
+            is PatchbayResult.Err -> { if (r.error is PatchbayError.TrustChanged) trustBroken += device; return r }
+        }
+        return tls.orClose {
+            when (val r = withContext(Dispatchers.IO) { WebSocketClient.handshake(tls.socket, "${k.address.literal}:${config.wssPort}", path) }) {
+                is PatchbayResult.Ok -> PatchbayResult.Ok(KeySocket(r.value, clock()).also { keySockets[device] = it })
+                is PatchbayResult.Err -> { tls.close(); r }
+            }
         }
     }
 
@@ -385,7 +460,7 @@ public class WebOsAdapter(
             }
         }
         return tls.orClose { withContext(Dispatchers.IO) {
-            val ws = when (val r = WebSocketClient.handshake(tls.socket, "${k.address.literal}:${config.wssPort}")) {
+            val ws = when (val r = WebSocketClient.handshake(tls.socket, "${k.address.literal}:${config.wssPort}", maxMessage = Ssap.MAX_MESSAGE)) {
                 is PatchbayResult.Ok -> r.value
                 is PatchbayResult.Err -> { tls.close(); return@withContext r }
             }
@@ -464,8 +539,7 @@ public class WebOsAdapter(
     private fun err(why: String): PatchbayResult.Err = PatchbayResult.Err(PatchbayError.ProtocolViolation("webos: $why"))
 
     override fun close() {
-        sessions.values.forEach { it.ws.close() }
-        sessions.clear()
+        (sessions.keys + keySockets.keys).forEach(::hangUp)
     }
 
     public companion object {
@@ -474,5 +548,7 @@ public class WebOsAdapter(
         private const val MAX_OTHERS = 16
         private const val DIRECT_ANSWER_MS = 1_500
         private const val MAX_URIS = 24
+        private const val KEYS_IDLE_MS = 60_000L
+        private val KEYS = RemoteKey.entries.filter { Ssap.buttonFor(it) != null }.toSet()
     }
 }

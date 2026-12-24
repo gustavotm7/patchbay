@@ -82,7 +82,8 @@ public class DemoLiveHome : LiveHome {
         (s is CapabilityState.ColourTemperatureState || s is CapabilityState.RgbState) && c is Command.SetColour -> CapabilityState.RgbState(c.colour)
         s is CapabilityState.VolumeState && c is Command.SetVolume -> s.copy(level = c.level)
         s is CapabilityState.VolumeState && c is Command.SetMute -> s.copy(muted = c.muted)
-        s is CapabilityState.InputState && c is Command.SelectInput -> CapabilityState.InputState(c.source)
+        (s is CapabilityState.InputState || s is CapabilityState.AppState) && c is Command.OpenApp -> CapabilityState.AppState(c.name)
+        (s is CapabilityState.InputState || s is CapabilityState.AppState) && c is Command.SelectInput -> CapabilityState.InputState(c.source)
         s is CapabilityState.MediaState && c is Command.Media -> when (c.action) {
             MediaAction.PLAY -> s.copy(status = PlaybackStatus.PLAYING)
             MediaAction.PAUSE -> s.copy(status = PlaybackStatus.PAUSED)

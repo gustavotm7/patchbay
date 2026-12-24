@@ -54,6 +54,7 @@ import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.model.DeviceKind
 import dev.patchbay.core.model.Reachability
+import dev.patchbay.core.model.RemoteKey
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.simulators.DemoHome
@@ -71,6 +72,7 @@ import dev.patchbay.ui.screens.LocalBackupFiles
 import dev.patchbay.ui.screens.LocalLanAccess
 import dev.patchbay.ui.screens.PhoneApp
 import dev.patchbay.ui.screens.SettingsScreen
+import dev.patchbay.ui.screens.TvPanel
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -177,7 +179,7 @@ class PhoneFirstRunTest {
     @Test
     fun backClosesADeviceThenReturnsToTheFirstTabThenLeaves(): Unit = runComposeUiTest {
         val back = phone(FakeLiveHome(home))
-        onNodeWithContentDescription("LG OLED, On").performScrollTo().performClick()
+        onNodeWithContentDescription("LG OLED, On · HDMI 2").performScrollTo().performClick()
         waitForIdle()
         onNodeWithText("Turn off").assertExists()
         assertTrue(back.press())
@@ -214,7 +216,7 @@ class PhoneFirstRunTest {
             override suspend fun rename(device: DeviceId, name: String): PatchbayResult<Unit> { renamed += name; return PatchbayResult.Ok(Unit) }
         }
         phone(live)
-        onNodeWithContentDescription("LG OLED, On").performScrollTo().performClick()
+        onNodeWithContentDescription("LG OLED, On · HDMI 2").performScrollTo().performClick()
         waitForIdle()
         onNodeWithText("Remove LG OLED").assertDoesNotExist()
 
@@ -280,17 +282,17 @@ class PhoneFirstRunTest {
 
         tablet = true
         waitForIdle()
-        onNodeWithContentDescription("LG OLED, On").performScrollTo().performClick()
+        onNodeWithContentDescription("LG OLED, On · HDMI 2").performScrollTo().performClick()
         waitForIdle()
         onNodeWithText("Turn off").assertExists()
-        onNodeWithContentDescription("LG OLED, On").assertExists()
+        onNodeWithContentDescription("LG OLED, On · HDMI 2").assertExists()
     }
 
     @Test
     fun aVolumeSliderSendsOnceWhenLetGo(): Unit = runComposeUiTest {
         val live = FakeLiveHome(home)
         phone(live)
-        onNodeWithContentDescription("LG OLED, On").performScrollTo().performClick()
+        onNodeWithContentDescription("LG OLED, On · HDMI 2").performScrollTo().performClick()
         waitForIdle()
         onNode(hasContentDescription("Volume") and hasProgressBarRangeInfo(ProgressBarRangeInfo(14f, 0f..100f, 9))).performScrollTo()
             .performTouchInput { swipe(centerLeft.copy(x = width * 0.14f), centerLeft.copy(x = width * 0.4f), 300) }
@@ -455,5 +457,27 @@ class PhoneFirstRunTest {
         waitForIdle()
         assertEquals("PATCHBAY-BACKUP-1:AAAA", files.saved)
         onNodeWithText("Saved.", substring = true).assertExists()
+    }
+
+    @Test
+    fun anLgTvHasItsRemoteAndItsAppsOnOnePage(): Unit = runComposeUiTest {
+        val sent = mutableListOf<Command>()
+        val tv = DemoLiveHome().devices.value.first { it.device.id == DemoHome.Ids.TV }
+        show(FormFactor.PHONE) { Column(Modifier.verticalScroll(rememberScrollState())) { TvPanel(tv, onCommand = { sent += it }) } }
+        onNodeWithText("Volume").assertExists()
+        onNodeWithText("OK").performScrollTo().performClick()
+        onNodeWithText("Settings").assertDoesNotExist()
+        onNodeWithText("All 12 apps").performScrollTo().performClick()
+        waitForIdle()
+        onNodeWithText("Settings").performScrollTo().performClick()
+        onNodeWithText("HDMI 1").performScrollTo().performClick()
+        assertEquals(listOf(Command.PressKey(RemoteKey.SELECT), Command.OpenApp("Settings"), Command.SelectInput("HDMI 1")), sent.toList())
+    }
+
+    @Test
+    fun aDeviceThatOnlyTakesKeysKeepsTheRemotePageAndATvKeepsItsOwn(): Unit = runComposeUiTest {
+        show(FormFactor.PHONE) { Column(Modifier.requiredSize(412.dp, 1400.dp)) { LiveDetail(DemoLiveHome(), DemoHome.Ids.TV) } }
+        onNodeWithText("Input").assertExists()
+        onNodeWithText("Power toggles the TV like the power button on its remote.").assertDoesNotExist()
     }
 }

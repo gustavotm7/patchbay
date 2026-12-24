@@ -26,6 +26,7 @@ import dev.patchbay.core.model.PrintAction
 import dev.patchbay.core.model.PrintStage
 import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.model.RectM
+import dev.patchbay.core.model.RemoteKey
 import dev.patchbay.core.model.Rgb
 import dev.patchbay.core.model.Room
 import dev.patchbay.core.model.RoomId
@@ -111,6 +112,8 @@ public object DemoHome {
                 Capability.Volume(maximum = 100, supportsMute = true),
                 Capability.InputSource(listOf("HDMI 1", "HDMI 2", "HDMI 3", "Live TV")),
                 Capability.MediaTransport(setOf(MediaAction.PLAY, MediaAction.PAUSE, MediaAction.STOP)),
+                Capability.RemoteKeys(RemoteKey.entries.toSet() - RemoteKey.POWER - RemoteKey.PLAY_PAUSE),
+                Capability.Apps(listOf("Netflix", "YouTube", "Prime Video", "Disney+", "Apple TV", "Spotify", "Plex", "Web Browser", "Gallery", "Music", "Media Player", "Settings")),
             ),
             webosAdapter,
         ),

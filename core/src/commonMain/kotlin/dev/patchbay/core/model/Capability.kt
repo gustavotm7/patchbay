@@ -93,7 +93,10 @@ public sealed interface Capability {
      * Remote-control keys (d-pad, home, back, volume, play/pause, power), as on a TV remote. Keys only: nothing here installs,
      * launches or reads anything.
      */
-    public data object RemoteKeys : Capability
+    public data class RemoteKeys(val keys: Set<RemoteKey> = RemoteKey.entries.toSet()) : Capability
+
+    /** Apps the device can be told to open, by the names it gives them. Nothing is installed, and nothing is sent along to the app. */
+    public data class Apps(val names: List<String>) : Capability
 
     /** A secondary light on a device, such as a printer's chamber light. */
     public data class AuxLight(val lightName: String) : Capability

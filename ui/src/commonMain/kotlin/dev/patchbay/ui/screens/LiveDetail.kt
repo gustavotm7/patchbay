@@ -116,7 +116,8 @@ private fun LiveDetailBody(live: LiveHome, d: LiveDevice, setup: Setup) {
         kind == DeviceKind.APPLIANCE && d.device.capability<Capability.Power>() == null -> DataPointsPanel(d, pair)
         d.needsPairing -> NeedsPairing(d, pair)
         kind == DeviceKind.LIGHT -> LightPanel(d, onCommand = send)
-        d.device.capability<Capability.RemoteKeys>() != null -> RemotePanel(d, onCommand = send)
+        // Keys and nothing else; a TV that also tells its volume and apps has them all on its own page.
+        d.device.capability<Capability.RemoteKeys>() != null && d.device.capability<Capability.Volume>() == null -> RemotePanel(d, onCommand = send)
         kind == DeviceKind.TV || kind == DeviceKind.MEDIA_RECEIVER || kind == DeviceKind.SPEAKER -> TvPanel(d, onCommand = send)
         kind == DeviceKind.PRINTER_3D ->
             if (snap?.state<CapabilityState.PrintJobState>() == null) Waiting(d)

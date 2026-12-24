@@ -19,13 +19,14 @@ import java.util.Base64
  * NetGuard.connectTls). It never opens connections itself.
  *
  * It sends text messages and receives them, answering pings and closes. Everything the server sends is
- * bounded: 8 KiB of handshake headers, 256 KiB messages, unmasked frames only, and no reserved bits or
+ * bounded: 8 KiB of handshake headers, 256 KiB messages (or what the caller allows), unmasked frames only, and no reserved bits or
  * opcodes.
  */
 public class WebSocketClient private constructor(
     private val socket: Socket,
     private val input: InputStream,
     private val output: OutputStream,
+    private val maxMessage: Int,
 ) : AutoCloseable {
 
     private val random = SecureRandom()
@@ -59,13 +60,13 @@ public class WebSocketClient private constructor(
                     len = 0
                     repeat(8) { len = (len shl 8) or readByte().toLong() }
                 }
-                if (len < 0 || len > MAX_MESSAGE) return bad("frame too large")
+                if (len < 0 || len > maxMessage) return bad("frame too large")
                 val payload = readExactly(len.toInt())
                 when (opcode) {
                     OP_TEXT, OP_CONT -> {
                         if (opcode == OP_TEXT) textMessage = true
                         if (!textMessage) return bad("continuation without start")
-                        if (message.size() + payload.size > MAX_MESSAGE) return bad("message too large")
+                        if (message.size() + payload.size > maxMessage) return bad("message too large")
                         message.write(payload)
                         if (fin) return PatchbayResult.Ok(decodeUtf8(message.toByteArray()) ?: return bad("invalid UTF-8"))
                     }
@@ -138,7 +139,7 @@ public class WebSocketClient private constructor(
         private const val GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
         /** Performs the opening handshake on [socket] and verifies Sec-WebSocket-Accept. */
-        public fun handshake(socket: Socket, hostHeader: String, path: String = "/"): PatchbayResult<WebSocketClient> {
+        public fun handshake(socket: Socket, hostHeader: String, path: String = "/", maxMessage: Int = MAX_MESSAGE): PatchbayResult<WebSocketClient> {
             require(hostHeader.none { it == '\r' || it == '\n' } && path.startsWith("/") && path.none { it == '\r' || it == '\n' || it == ' ' })
             return try {
                 val keyBytes = ByteArray(16).also(SecureRandom()::nextBytes)
@@ -157,7 +158,7 @@ public class WebSocketClient private constructor(
                 val expected = Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-1").digest((key + GUID).toByteArray(Charsets.US_ASCII)))
                 if (headers["sec-websocket-accept"] != expected) return bad("bad Sec-WebSocket-Accept")
                 if (headers["upgrade"]?.lowercase() != "websocket") return bad("missing Upgrade header")
-                PatchbayResult.Ok(WebSocketClient(socket, inp, out))
+                PatchbayResult.Ok(WebSocketClient(socket, inp, out, maxMessage))
             } catch (e: IOException) {
                 PatchbayResult.Err(PatchbayError.Unreachable("websocket handshake failed: ${e.javaClass.simpleName}"))
             }

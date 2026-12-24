@@ -62,6 +62,24 @@ public class WebOsSimulator(
     @Volatile public var input: String = "HDMI_2"
     public val inputs: List<Pair<String, String>> = listOf("HDMI_1" to "HDMI 1", "HDMI_2" to "HDMI 2", "HDMI_3" to "PS5")
 
+    /** The TV's home screen, as (id, title). */
+    public val apps: List<Pair<String, String>> = listOf("netflix" to "Netflix", "youtube.leanback.v4" to "YouTube", "com.webos.app.livetv" to "Live TV", "com.webos.app.browser" to "Web Browser")
+
+    /** The app in front; an input counts as one. */
+    @Volatile public var front: String = "com.webos.app.hdmi2"
+
+    /** False for sets that don't let an unsigned app press keys. */
+    @Volatile public var allowsKeys: Boolean = true
+
+    /** Keys pressed over the key connection, by LG's names. */
+    public val pressed: MutableList<String> = CopyOnWriteArrayList()
+
+    /** Bytes of description for each app; real lists are long. */
+    @Volatile public var appPadding: Int = 200
+    private val keyPath = "/resources/4f1c9e7a/netinput.pointer.sock"
+    private val keyConnections = CopyOnWriteArrayList<Socket>()
+    public fun dropKeyConnections() { keyConnections.forEach { runCatching { it.close() } } }
+
     /** Keys this TV has issued (a real TV remembers paired apps). */
     public val issuedKeys: MutableList<String> = CopyOnWriteArrayList()
     public val requests: MutableList<String> = CopyOnWriteArrayList()
@@ -132,6 +150,12 @@ public class WebOsSimulator(
         )
         out.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: $accept\r\n\r\n".toByteArray())
         out.flush()
+        if (head.lineSequence().first().split(' ').getOrNull(1) == keyPath) {
+            keyConnections += c
+            try {
+                while (true) Regex("^type:button\nname:([A-Z0-9_]+)\n\n$").find(readClientText(inp) ?: return)?.let { pressed += it.groupValues[1] }
+            } finally { keyConnections -= c }
+        }
         var registered = false
         while (true) {
             val text = readClientText(inp) ?: return
@@ -175,8 +199,12 @@ public class WebOsSimulator(
                         "com.webos.service.tvpower/power/getPowerState" -> """{"returnValue":true,"state":"${if (on) "Active" else "Active Standby"}"}"""
                         "system/turnOff" -> { on = false; if (hangsUpOnTurnOff) return; """{"returnValue":true}""" }
                         "com.webos.service.connectionmanager/getinfo" -> """{"returnValue":true,"wiredInfo":{"macAddress":"$mac"},"wifiInfo":{"macAddress":"a8:23:fe:00:00:01"}}"""
-                        "tv/getExternalInputList" -> """{"returnValue":true,"devices":[${inputs.joinToString(",") { (i, l) -> """{"id":"$i","label":"$l"}""" }}]}"""
-                        "tv/switchInput" -> { (payload["inputId"] as? JsonPrimitive)?.content?.let { input = it }; """{"returnValue":true}""" }
+                        "tv/getExternalInputList" -> """{"returnValue":true,"devices":[${inputs.joinToString(",") { (i, l) -> """{"id":"$i","label":"$l","appId":"com.webos.app.${i.lowercase().replace("_", "")}"}""" }}]}"""
+                        "tv/switchInput" -> { (payload["inputId"] as? JsonPrimitive)?.content?.let { input = it; front = "com.webos.app." + it.lowercase().replace("_", "") }; """{"returnValue":true}""" }
+                        "com.webos.applicationManager/listLaunchPoints" -> """{"returnValue":true,"subscribed":false,"launchPoints":[${apps.joinToString(",") { (i, t) -> """{"id":"$i","title":"$t","launchPointId":"${i}_default","removable":true,"icon":"https://$address:3001/resources/${"x".repeat(appPadding)}/icon.png"}""" }}]}"""
+                        "com.webos.applicationManager/getForegroundAppInfo" -> """{"returnValue":true,"appId":"$front","windowId":"","processId":"1001"}"""
+                        "system.launcher/launch" -> (payload["id"] as? JsonPrimitive)?.content?.takeIf { id -> apps.any { it.first == id } }?.let { front = it; """{"returnValue":true,"sessionId":"abc"}""" }
+                        "com.webos.service.networkinput/getPointerInputSocket" -> if (allowsKeys) """{"returnValue":true,"socketPath":"wss://$address:3001$keyPath"}""" else null
                         "media.controls/play", "media.controls/pause", "media.controls/stop" -> """{"returnValue":true}"""
                         else -> null
                     }
@@ -193,7 +221,8 @@ public class WebOsSimulator(
             out.write(0x81)
             when {
                 b.size < 126 -> out.write(b.size)
-                else -> { out.write(126); out.write(b.size shr 8); out.write(b.size and 0xFF) }
+                b.size <= 0xFFFF -> { out.write(126); out.write(b.size shr 8); out.write(b.size and 0xFF) }
+                else -> { out.write(127); for (i in 7 downTo 0) out.write(((b.size.toLong() shr (8 * i)) and 0xFF).toInt()) }
             }
             out.write(b)
             out.flush()
