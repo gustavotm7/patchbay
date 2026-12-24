@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,6 +22,7 @@ import dev.patchbay.ui.designsystem.ButtonKind
 import dev.patchbay.ui.designsystem.Legend
 import dev.patchbay.ui.designsystem.PButton
 import dev.patchbay.ui.designsystem.PText
+import dev.patchbay.ui.designsystem.Panel
 import dev.patchbay.ui.designsystem.Patchbay
 import dev.patchbay.ui.designsystem.SecretOnScreen
 import dev.patchbay.ui.designsystem.Space
@@ -43,11 +45,6 @@ fun CameraPanel(
     val c = Patchbay.colors
     val s = live.snapshot
     val player = LocalCameraPlayer.current
-    val scope = rememberCoroutineScope()
-    var lease by remember { mutableStateOf<StreamLease?>(null) }
-    var watchError by remember { mutableStateOf<String?>(null) }
-    // The login-bearing lease lives only while the picture is on screen.
-    DisposableEffect(Unit) { onDispose { lease = null } }
     Column(modifier) {
         val (status, tone) = if (live.needsPairing) "Needs login" to Tone.ATTENTION else reachStatus(s) { "Stream up" to Tone.ACTIVE }
         DeviceHeader(live.device.name, listOf(live.device.vendor, live.address), status, tone)
@@ -58,27 +55,7 @@ fun CameraPanel(
             PButton("Enter login", onPair, kind = ButtonKind.PRIMARY)
         } else {
             if (player != null && s?.reachability == Reachability.ONLINE) {
-                val active = lease
-                if (active != null) {
-                    player.Render(active, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
-                    VSpace(Space.s)
-                    PButton("Stop", { lease = null })
-                } else {
-                    PButton(
-                        "Watch",
-                        {
-                            scope.launch {
-                                val r = onWatch()
-                                watchError = r.errorOrNull()?.message
-                                lease = r.getOrNull()
-                            }
-                        },
-                    )
-                }
-                watchError?.let {
-                    VSpace(Space.xs)
-                    PText(it, Patchbay.type.caption, c.alarm)
-                }
+                Watch("Watch", onWatch)
                 VSpace(Space.m)
             }
             Legend("Stream")
@@ -92,4 +69,50 @@ fun CameraPanel(
             )
         }
     }
+}
+
+/** The button that opens a stream, then the picture with a Stop button. The login-bearing lease lives only while the picture is on screen. */
+@Composable
+internal fun Watch(label: String, onWatch: suspend () -> PatchbayResult<StreamLease>, atOnce: Boolean = false, onStop: () -> Unit = {}) {
+    val player = LocalCameraPlayer.current ?: return
+    val scope = rememberCoroutineScope()
+    var lease by remember { mutableStateOf<StreamLease?>(null) }
+    var problem by remember { mutableStateOf<String?>(null) }
+    DisposableEffect(Unit) { onDispose { lease = null } }
+    suspend fun open() {
+        val r = onWatch()
+        problem = r.errorOrNull()?.message
+        lease = r.getOrNull()
+    }
+    if (atOnce) LaunchedEffect(Unit) { open() }
+    val active = lease
+    if (active != null) {
+        SecretOnScreen()
+        player.Render(active, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+        VSpace(Space.s)
+        PButton("Stop", { lease = null; onStop() })
+    } else {
+        PButton(label, { scope.launch { open() } })
+    }
+    problem?.let {
+        VSpace(Space.xs)
+        PText(it, Patchbay.type.caption, Patchbay.colors.alarm)
+    }
+}
+
+/** A printer's own camera, on the printer's page. Behind the same lock as every camera. */
+@Composable
+internal fun PrintCamera(available: Boolean, onWatch: suspend () -> PatchbayResult<StreamLease>) {
+    if (LocalCameraPlayer.current == null) return
+    var wanted by remember { mutableStateOf(false) }
+    Panel(Modifier.fillMaxWidth(), padding = Space.m) {
+        Legend("Camera")
+        VSpace(Space.s)
+        when {
+            !available -> PText("Off for local apps. Switch on “LAN Only Liveview” in the printer's settings to watch here.", Patchbay.type.caption, Patchbay.colors.textSecondary)
+            !wanted -> PButton("Watch the print", { wanted = true })
+            else -> SensitiveGate { Watch("Watch the print", onWatch, atOnce = true, onStop = { wanted = false }) }
+        }
+    }
+    VSpace(Space.m)
 }

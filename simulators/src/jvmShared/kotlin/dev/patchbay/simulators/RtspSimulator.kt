@@ -7,10 +7,13 @@ import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketException
+import java.security.KeyStore
 import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
 import kotlin.concurrent.thread
 
 /**
@@ -25,6 +28,9 @@ public class RtspSimulator(
     public val path: String = "live0",
     public var mode: Mode = Mode.DIGEST,
     port: Int = 0,
+    /** With one, the stream is RTSPS, as on a Bambu printer. */
+    keyStore: KeyStore? = null,
+    keyPassword: CharArray = CharArray(0),
 ) : AutoCloseable {
 
     public enum class Mode { NONE, BASIC, DIGEST }
@@ -55,7 +61,11 @@ public class RtspSimulator(
     /** Raw request texts received, to check that credentials only ever follow a challenge. */
     public val requests: MutableList<String> = CopyOnWriteArrayList()
 
-    private val server = ServerSocket().apply { reuseAddress = true; bind(InetSocketAddress(InetAddress.getByName(address), port)) }
+    private val server: ServerSocket = (
+        if (keyStore == null) ServerSocket() else SSLContext.getInstance("TLS").apply {
+            init(KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(keyStore, keyPassword) }.keyManagers, null, null)
+        }.serverSocketFactory.createServerSocket()
+    ).apply { reuseAddress = true; bind(InetSocketAddress(InetAddress.getByName(address), port)) }
     public val port: Int get() = server.localPort
     private val realm = "eufy-sim"
     private val nonce = "5d41402abc4b2a76b9719d911017c592"

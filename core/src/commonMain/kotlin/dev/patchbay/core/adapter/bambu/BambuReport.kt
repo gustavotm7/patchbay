@@ -114,7 +114,24 @@ public object BambuReport {
         thermals(p)?.let(::add)
         slots(p)?.let(::add)
         light(p)?.let(::add)
+        if (hasCamera(p)) add(CapabilityState.StreamState(available = camera(p) != null, resolution = (p["ipcam"] as? JsonObject)?.str("resolution")?.takeIf { it.length <= 8 }))
     }
+
+    /** Where the printer offers its camera. The host it names is ignored: the stream comes from the printer that was paired, or not at all. */
+    public data class Camera(val port: Int, val path: String)
+
+    /** True for printers whose camera speaks RTSPS, whether or not it is switched on for local apps right now. */
+    public fun hasCamera(p: JsonObject): Boolean = (p["ipcam"] as? JsonObject)?.str("rtsp_url") != null
+
+    /** Null while "LAN Only Liveview" is off (the printer says "disable"), and for anything that isn't an encrypted address. */
+    public fun camera(p: JsonObject): Camera? {
+        val m = CAMERA_URL.matchEntire((p["ipcam"] as? JsonObject)?.str("rtsp_url") ?: return null) ?: return null
+        val port = if (m.groupValues[1].isEmpty()) RTSPS_PORT else m.groupValues[1].toInt()
+        return Camera(port.takeIf { it in 1..65_535 } ?: return null, m.groupValues[2])
+    }
+
+    private const val RTSPS_PORT = 322
+    private val CAMERA_URL = Regex("^rtsps://[^/@\\s:]{1,64}(?::([0-9]{1,5}))?/([A-Za-z0-9._/-]{1,120})$")
 
     private fun job(p: JsonObject): CapabilityState.PrintJobState? {
         val stage = when (p.str("gcode_state")) {

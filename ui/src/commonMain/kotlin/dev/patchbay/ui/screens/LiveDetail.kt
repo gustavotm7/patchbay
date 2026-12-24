@@ -125,6 +125,7 @@ private fun LiveDetailBody(live: LiveHome, d: LiveDevice, setup: Setup) {
                 d.device, snap, live.trends, roomName = null,
                 onPrintAction = { send(Command.ControlPrint(it)) },
                 onLight = { send(Command.SetAuxLight("Chamber light", it)) },
+                camera = { snap.state<CapabilityState.StreamState>()?.let { PrintCamera(it.available) { live.streamLease(id) } } },
                 timeLabel = live::timeLabel,
             )
         kind == DeviceKind.THERMOSTAT ->

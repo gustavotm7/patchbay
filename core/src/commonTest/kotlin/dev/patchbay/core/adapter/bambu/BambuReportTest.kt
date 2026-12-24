@@ -15,6 +15,8 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 
 /** H2D-shaped report written for these tests (structure matches what the printer sends; values invented). */
 object BambuFixtures {
@@ -158,5 +160,14 @@ class BambuReportTest {
             repeat(rnd.nextInt(1, 10)) { b[rnd.nextInt(b.size)] = (32 + rnd.nextInt(95)).toByte() }
             BambuReport.parse(b).getOrNull()?.let { u -> state = BambuReport.merge(state, u); BambuReport.toStates(state) }
         }
+    }
+
+    @Test
+    fun onlyAnEncryptedCameraAddressIsUsed() {
+        fun cam(url: String) = BambuReport.camera(Json.parseToJsonElement("""{"ipcam":{"rtsp_url":"$url"}}""").jsonObject)
+        assertEquals(BambuReport.Camera(322, "streaming/live/1"), cam("rtsps://192.168.1.64/streaming/live/1"))
+        assertEquals(BambuReport.Camera(1322, "streaming/live/1"), cam("rtsps://192.168.1.64:1322/streaming/live/1"))
+        for (bad in listOf("disable", "**REDACTED**", "", "rtsp://192.168.1.64/streaming/live/1", "rtsps://192.168.1.64:0/a", "rtsps://192.168.1.64:99999/a", "rtsps://u:p@192.168.1.64/a", "rtsps://1.2.3.4/a b", "rtsps://1.2.3.4/a?x")) assertEquals(null, cam(bad), bad)
+        assertEquals(false, BambuReport.hasCamera(Json.parseToJsonElement("""{"ipcam":{}}""").jsonObject))
     }
 }

@@ -182,7 +182,16 @@ public data class ManualAdd(
  * A short-lived, in-memory handle for playing a device's stream. [url] may carry credentials, so it is held only
  * while the user is watching, never logged, never persisted, never displayed. [toString] redacts it.
  */
-public class StreamLease(public val url: String, public val protocol: StreamProtocol) {
+public class StreamLease(
+    public val url: String,
+    public val protocol: StreamProtocol,
+    /** The key the device must show before anything is sent to it (hex SHA-256, as pinned at pairing). Encrypted streams always have one. */
+    public val pinnedSha256: String? = null,
+) {
+    init {
+        require(protocol != StreamProtocol.RTSPS || pinnedSha256 != null) { "an encrypted stream needs the paired key" }
+    }
+
     override fun toString(): String = "StreamLease(protocol=$protocol, url=<redacted>)"
 }
 

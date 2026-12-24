@@ -2,7 +2,10 @@ package dev.patchbay.simulators
 
 import dev.patchbay.core.adapter.HealthState
 import dev.patchbay.core.adapter.PairingPrompt
+import dev.patchbay.core.adapter.StreamLease
 import dev.patchbay.core.adapter.bambu.BambuAdapter
+import dev.patchbay.core.adapter.rtsp.RtspStreamClient
+import dev.patchbay.core.model.Capability
 import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceId
@@ -10,6 +13,8 @@ import dev.patchbay.core.model.DeviceSnapshot
 import dev.patchbay.core.model.PrintAction
 import dev.patchbay.core.model.PrintStage
 import dev.patchbay.core.model.Reachability
+import dev.patchbay.core.model.StreamProtocol
+import dev.patchbay.core.net.GuardedSocketFactory
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
@@ -21,6 +26,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlinx.coroutines.CoroutineScope
@@ -159,5 +165,59 @@ class BambuContractTest {
         } finally {
             impostor.close()
         }
+    }
+
+    private suspend fun leaseOf(url: String?): PatchbayResult<StreamLease> {
+        printer.cameraUrl = url
+        val id = paired()
+        withTimeout(5_000) { adapter.observe(id).first { it.reachability == Reachability.ONLINE } }
+        return adapter.streamLease(id)
+    }
+
+    @Test
+    fun theCameraComesFromThePairedPrinterWithItsKeyWhateverHostItNames(): Unit = runBlocking {
+        val cam = RtspSimulator("127.0.0.20", "bblp", "12345678", path = "streaming/live/1", keyStore = keystore("device-a.p12"), keyPassword = "testpass".toCharArray())
+        cam.rtpPackets = listOf(byteArrayOf(0x80.toByte(), 96, 0, 1, 0, 0, 0, 0, 0, 0, 0, 1, 0x41, 9, 9))
+        try {
+            val lease = (leaseOf("rtsps://203.0.113.7:${cam.port}/streaming/live/1") as PatchbayResult.Ok).value
+            assertTrue("@127.0.0.20:" in lease.url && "203.0.113.7" !in lease.url)
+            assertTrue("12345678" !in lease.toString())
+            val id = adapter.deviceId(adapter.discover().toList().single())
+            assertTrue(adapter.capabilities(id).any { it is Capability.CameraStream })
+            val nals = CopyOnWriteArrayList<ByteArray>()
+            val job = scope.launch { RtspStreamClient(NetGuard()).stream(lease) { nals += it } }
+            withTimeout(8_000) { while (nals.size < 2) delay(20) }
+            assertTrue("Authorization" !in cam.requests.first(), "the code only follows a challenge")
+            job.cancel()
+            // Stopping closes the encrypted connection at once, not at the next read timeout.
+            withTimeout(1_500) { while (cam.openConnections.get() > 0) delay(10) }
+
+            // The same through what the Android player uses.
+            GuardedSocketFactory(NetGuard(), lease.pinnedSha256).createSocket("127.0.0.20", cam.port).use { s ->
+                s.getOutputStream().write("DESCRIBE rtsps://127.0.0.20/streaming/live/1 RTSP/1.0\r\nCSeq: 1\r\n\r\n".toByteArray())
+                assertTrue(s.getInputStream().bufferedReader().readLine().startsWith("RTSP/1.0 401"))
+            }
+        } finally { cam.close() }
+    }
+
+    @Test
+    fun aCameraWithAnotherKeyNeverSeesTheAccessCode(): Unit = runBlocking {
+        val cam = RtspSimulator("127.0.0.20", "bblp", "12345678", path = "streaming/live/1", keyStore = keystore("device-b.p12"), keyPassword = "testpass".toCharArray())
+        try {
+            val lease = (leaseOf("rtsps://127.0.0.20:${cam.port}/streaming/live/1") as PatchbayResult.Ok).value
+            assertIs<PatchbayError.TrustChanged>(RtspStreamClient(NetGuard()).stream(lease) {}.errorOrNull())
+            assertFailsWith<GuardedSocketFactory.Refused> { GuardedSocketFactory(NetGuard(), lease.pinnedSha256).createSocket("127.0.0.20", cam.port) }
+            assertFailsWith<GuardedSocketFactory.Refused> { GuardedSocketFactory(NetGuard(), lease.pinnedSha256).createSocket() }
+            assertEquals(0, cam.requests.size)
+            // An address that lost its "s" on the way isn't played in the open.
+            assertTrue(RtspStreamClient(NetGuard()).stream(StreamLease(lease.url.replace("rtsps:", "rtsp:"), StreamProtocol.RTSPS, lease.pinnedSha256)) {} is PatchbayResult.Err)
+        } finally { cam.close() }
+    }
+
+    @Test
+    fun aCameraSwitchedOffOnThePrinterSaysHowToSwitchItOn(): Unit = runBlocking {
+        assertTrue("LAN Only Liveview" in leaseOf("disable").errorOrNull()!!.message)
+        val snap = withTimeout(5_000) { adapter.observe(adapter.deviceId(adapter.discover().toList().single())).first { it.reachability == Reachability.ONLINE } }
+        assertEquals(CapabilityState.StreamState(false, "1080p"), snap.state<CapabilityState.StreamState>())
     }
 }

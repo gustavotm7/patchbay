@@ -9,6 +9,8 @@ import dev.patchbay.core.adapter.Pace
 import dev.patchbay.core.adapter.Pairing
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.RecentProblems
+import dev.patchbay.core.adapter.StreamLease
+import dev.patchbay.core.adapter.StreamProvider
 import dev.patchbay.core.discovery.Asking
 import dev.patchbay.core.discovery.Ssdp
 import dev.patchbay.core.model.AdapterId
@@ -22,6 +24,7 @@ import dev.patchbay.core.model.DeviceSnapshot
 import dev.patchbay.core.model.EpochMillis
 import dev.patchbay.core.model.PrintAction
 import dev.patchbay.core.model.Reachability
+import dev.patchbay.core.model.StreamProtocol
 import dev.patchbay.core.net.GuardedUdp
 import dev.patchbay.core.net.LanAddress
 import dev.patchbay.core.net.NetGuard
@@ -30,6 +33,7 @@ import dev.patchbay.core.net.orClose
 import dev.patchbay.core.net.tls.PinnedTls
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
+import java.net.URLEncoder
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -54,7 +58,7 @@ import kotlinx.serialization.json.JsonPrimitive
  * first use, user `bblp`, password = the LAN access code shown on the printer. The printer needs LAN Only
  * Mode + Developer Mode.
  *
- * **Scope (brief §4): monitoring, pause/resume/stop and the chamber light.** Nothing else can be sent:
+ * **Scope (brief §4): monitoring (its camera included), pause/resume/stop and the chamber light.** Nothing else can be sent:
  * [BambuReport] has no builder for heating, motion or G-code.
  */
 public class BambuAdapter(
@@ -62,7 +66,7 @@ public class BambuAdapter(
     private val config: Config = Config(),
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val pace: Pace = Pace(),
-) : DeviceAdapter, AutoCloseable {
+) : DeviceAdapter, StreamProvider, AutoCloseable {
 
     public data class Config(
         val ssdpTargets: List<String> = listOf(Ssdp.GROUP_V4),
@@ -111,6 +115,7 @@ public class BambuAdapter(
             val stage = (st["gcode_state"] as? JsonPrimitive)?.takeIf { it.isString }?.content?.filter { it.isLetter() }?.take(12)
             if (stage != null) add("state reported: $stage")
             (st["device"] as? JsonObject)?.let { add("fields under device (names only): ${keysOf(it)}") }
+            add("camera: " + if (!BambuReport.hasCamera(st)) "none reported" else if (BambuReport.camera(st) == null) "off on the printer" else "offered")
             val caps = capabilities(device)
             caps.filterIsInstance<Capability.PrinterThermals>().firstOrNull()?.let { add("nozzles: ${it.nozzles}") }
             caps.filterIsInstance<Capability.FilamentSlots>().firstOrNull()?.let { add("AMS units: ${it.units}") }
@@ -192,12 +197,13 @@ public class BambuAdapter(
         val p = latest[device]
         val nozzles = ((p?.get("device") as? JsonObject)?.get("extruder") as? JsonObject)?.get("info").let { (it as? JsonArray)?.size } ?: 1
         val units = ((p?.get("ams") as? JsonObject)?.get("ams") as? JsonArray)?.size ?: 1
-        return listOf(
+        return listOfNotNull(
             Capability.PrintJob,
             Capability.PrintControl(setOf(PrintAction.PAUSE, PrintAction.RESUME, PrintAction.STOP)),
             Capability.PrinterThermals(nozzles = nozzles.coerceIn(1, 4), hasChamberSensor = true),
             Capability.FilamentSlots(units = units.coerceIn(1, 8), slotsPerUnit = 4),
             Capability.AuxLight("Chamber light"),
+            Capability.CameraStream(StreamProtocol.RTSPS).takeIf { p != null && BambuReport.hasCamera(p) },
         )
     }
 
@@ -344,6 +350,22 @@ public class BambuAdapter(
             }
             else -> PatchbayResult.Err(PatchbayError.Unsupported("printers only accept pause, resume, stop and light commands here"))
         }
+    }
+
+    /**
+     * The printer's own camera (ADR 0025): encrypted, from the address and with the key of the paired printer, and with the same access code. If the camera shows
+     * another key than the printer did, the player stops before the code is sent.
+     */
+    override fun streamLease(device: DeviceId): PatchbayResult<StreamLease> {
+        val k = known[device] ?: return PatchbayResult.Err(PatchbayError.Unreachable("unknown printer"))
+        val code = k.accessCode ?: return PatchbayResult.Err(PatchbayError.Unauthorized("printer not paired"))
+        val pin = k.pin ?: return PatchbayResult.Err(PatchbayError.Unauthorized("printer not paired"))
+        if (device in trustBroken) return PatchbayResult.Err(PatchbayError.TrustChanged("printer", "The printer presented a different key than the one you paired"))
+        val cam = latest[device]?.let(BambuReport::camera)
+            ?: return PatchbayResult.Err(PatchbayError.Unsupported("The printer's camera is off for local apps. Switch on “LAN Only Liveview” in its settings."))
+        val host = if (':' in k.address.literal) "[${k.address.literal}]" else k.address.literal
+        val login = URLEncoder.encode(code, "UTF-8").replace("+", "%20")
+        return PatchbayResult.Ok(StreamLease("rtsps://${BambuReport.USERNAME}:$login@$host:${cam.port}/${cam.path}", StreamProtocol.RTSPS, pin))
     }
 
     override suspend fun health(device: DeviceId): AdapterHealth {

@@ -47,6 +47,7 @@ import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.patchbay.core.adapter.StreamLease
 import dev.patchbay.core.home.KeysUsed
 import dev.patchbay.core.home.OffTarget
 import dev.patchbay.core.home.RoomLights
@@ -55,22 +56,28 @@ import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.model.DeviceKind
 import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.model.RemoteKey
+import dev.patchbay.core.model.StreamProtocol
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.simulators.DemoHome
 import dev.patchbay.simulators.DemoLiveHome
 import dev.patchbay.ui.designsystem.FormFactor
+import dev.patchbay.ui.designsystem.PText
+import dev.patchbay.ui.designsystem.Patchbay
 import dev.patchbay.ui.designsystem.TimeField
 import dev.patchbay.ui.screens.AppSettings
 import dev.patchbay.ui.screens.Appearance
 import dev.patchbay.ui.screens.BackupFiles
+import dev.patchbay.ui.screens.CameraPlayer
 import dev.patchbay.ui.screens.LanAccess
 import dev.patchbay.ui.screens.LanStatus
 import dev.patchbay.ui.screens.LiveDetail
 import dev.patchbay.ui.screens.LocalBackHandler
 import dev.patchbay.ui.screens.LocalBackupFiles
+import dev.patchbay.ui.screens.LocalCameraPlayer
 import dev.patchbay.ui.screens.LocalLanAccess
 import dev.patchbay.ui.screens.PhoneApp
+import dev.patchbay.ui.screens.PrintCamera
 import dev.patchbay.ui.screens.SettingsScreen
 import dev.patchbay.ui.screens.TvPanel
 import kotlin.test.Test
@@ -479,5 +486,29 @@ class PhoneFirstRunTest {
         show(FormFactor.PHONE) { Column(Modifier.requiredSize(412.dp, 1400.dp)) { LiveDetail(DemoLiveHome(), DemoHome.Ids.TV) } }
         onNodeWithText("Input").assertExists()
         onNodeWithText("Power toggles the TV like the power button on its remote.").assertDoesNotExist()
+    }
+
+    @Test
+    fun thePrintersCameraOpensWithOneTapAndSaysWhyWhenItCannot(): Unit = runComposeUiTest {
+        var asked = 0
+        var answer: PatchbayResult<StreamLease> = PatchbayResult.Ok(StreamLease("rtsps://a:b@10.0.0.5:322/x", StreamProtocol.RTSPS, "ab".repeat(32)))
+        val player = CameraPlayer { _, m -> PText("PICTURE", Patchbay.type.body, modifier = m) }
+        var on by mutableStateOf(true)
+        show(FormFactor.PHONE) { CompositionLocalProvider(LocalCameraPlayer provides player) { Column { PrintCamera(on) { asked++; answer } } } }
+        assertEquals(0, asked)
+        onNodeWithText("Watch the print").performClick()
+        waitForIdle()
+        onNodeWithText("PICTURE").assertExists()
+        assertEquals(1, asked)
+        onNodeWithText("Stop").performClick()
+        waitForIdle()
+        onNodeWithText("PICTURE").assertDoesNotExist()
+        answer = PatchbayResult.Err(PatchbayError.Unreachable("no answer"))
+        onNodeWithText("Watch the print").performClick()
+        waitForIdle()
+        onNodeWithText("no answer").assertExists()
+        on = false
+        waitForIdle()
+        onNodeWithText("LAN Only Liveview", substring = true).assertExists()
     }
 }

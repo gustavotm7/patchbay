@@ -74,6 +74,8 @@ fun PrinterPanel(
     modifier: Modifier = Modifier,
     onPrintAction: (PrintAction) -> Unit = {},
     onLight: (Boolean) -> Unit = {},
+    /** The printer's own camera, where it has one. */
+    camera: @Composable () -> Unit = {},
     /** A moment in the owner's own time ("Today 21:06"). */
     timeLabel: (epochMillis: Long) -> String,
 ) {
@@ -126,6 +128,7 @@ fun PrinterPanel(
             }
         }
         VSpace(Space.m)
+        camera()
 
         // Thermals (read-only). Heaters with a target use the heat colour: they are actively heating.
         thermals?.let { th ->

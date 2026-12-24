@@ -229,6 +229,7 @@ public object DemoHome {
         ),
         snap(
             Ids.PRINTER, now,
+            CapabilityState.StreamState(available = true, resolution = "1080p"),
             CapabilityState.PrintJobState(
                 stage = PrintStage.PRINTING, fileName = "enclosure_bracket_v3.3mf", progress = Percent(47.0),
                 layer = 112, totalLayers = 240, remainingMinutes = 96, hms = emptyList(),

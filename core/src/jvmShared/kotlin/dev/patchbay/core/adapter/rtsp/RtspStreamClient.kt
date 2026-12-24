@@ -8,13 +8,18 @@ import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
+import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URLDecoder
 import kotlin.random.Random
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -41,11 +46,12 @@ public class RtspStreamClient(
     @Volatile public var droppedPackets: Long = 0
         private set
 
-    private class Target(val host: String, val port: Int, val path: String, val user: String?, val password: String?)
+    private class Target(val scheme: String, val host: String, val port: Int, val path: String, val user: String?, val password: String?)
 
     private fun parse(lease: StreamLease): PatchbayResult<Target> {
         val uri = try { URI(lease.url) } catch (e: Exception) { return bad("not a valid stream address") }
-        if (uri.scheme != "rtsp") return bad("only rtsp:// streams are supported")
+        // Encrypted exactly when the lease says so: never a login over a plain connection to a device that offered a key.
+        if (uri.scheme != (if (lease.pinnedSha256 != null) "rtsps" else "rtsp")) return bad("only rtsp:// streams, or rtsps:// ones with a paired key, are supported")
         val host = uri.host?.removeSurrounding("[", "]") ?: return bad("no host")
         val port = if (uri.port == -1) RtspProtocol.PORT else uri.port
         val path = uri.rawPath?.removePrefix("/") ?: ""
@@ -59,7 +65,7 @@ public class RtspStreamClient(
             pass = URLDecoder.decode(info.substring(i + 1).replace("+", "%2B"), "UTF-8")
             if (!RtspProtocol.isSafeCredential(user) || !RtspProtocol.isSafeCredential(pass)) return bad("unsafe login characters")
         }
-        return PatchbayResult.Ok(Target(host, port, path, user, pass))
+        return PatchbayResult.Ok(Target(uri.scheme, host, port, path, user, pass))
     }
 
     private fun bad(why: String) = PatchbayResult.Err(PatchbayError.InvalidArgument("stream: $why"))
@@ -71,11 +77,25 @@ public class RtspStreamClient(
     public suspend fun stream(lease: StreamLease, onCodec: (VideoCodec) -> Unit = {}, onNal: (ByteArray) -> Unit): PatchbayResult<Unit> {
         val t = when (val r = parse(lease)) { is PatchbayResult.Ok -> r.value; is PatchbayResult.Err -> return r }
         val addr = when (val r = netGuard.address(t.host)) { is PatchbayResult.Ok -> r.value; is PatchbayResult.Err -> return r }
-        val socket = when (val r = netGuard.connectTcp(addr, t.port, config.connectTimeoutMs)) { is PatchbayResult.Ok -> r.value; is PatchbayResult.Err -> return r }
+        val pin = lease.pinnedSha256
+        val socket: Socket = if (pin != null) {
+            when (val r = netGuard.connectTls(addr, t.port, pin, "The camera", config.connectTimeoutMs)) { is PatchbayResult.Ok -> r.value.socket; is PatchbayResult.Err -> return r }
+        } else {
+            when (val r = netGuard.connectTcp(addr, t.port, config.connectTimeoutMs)) { is PatchbayResult.Ok -> r.value; is PatchbayResult.Err -> return r }
+        }
         val hostPart = if (':' in addr.literal) "[${addr.literal}]" else addr.literal
-        val base = "rtsp://$hostPart:${t.port}/${t.path}"
-        return withContext(Dispatchers.IO) {
-            socket.soTimeout = config.readTimeoutMs
+        val base = "${t.scheme}://$hostPart:${t.port}/${t.path}"
+        return coroutineScope {
+            // Closing is what ends a read that is waiting, so stopping is immediate however long the read timeout is.
+            val stop = launch(start = CoroutineStart.UNDISPATCHED) { try { awaitCancellation() } finally { socket.close() } }
+            try { play(socket, pin != null, t, base, onCodec, onNal) } finally { stop.cancel() }
+        }
+    }
+
+    private suspend fun play(socket: Socket, encrypted: Boolean, t: Target, base: String, onCodec: (VideoCodec) -> Unit, onNal: (ByteArray) -> Unit): PatchbayResult<Unit> =
+        withContext(Dispatchers.IO) {
+            // A timeout in the middle of an encrypted record can lose the connection, so it only strikes when nothing comes at all.
+            socket.soTimeout = if (encrypted) config.stallMs.toInt().coerceAtMost(TLS_READ_MS) else config.readTimeoutMs
             val job = currentCoroutineContext()[Job]
             try {
                 socket.use { s ->
@@ -102,7 +122,6 @@ public class RtspStreamClient(
                 PatchbayResult.Err(PatchbayError.Unreachable("camera connection failed: ${e.javaClass.simpleName}"))
             }
         }
-    }
 
     private class Reply(val response: RtspProtocol.Response, val body: ByteArray)
 
@@ -239,5 +258,6 @@ public class RtspStreamClient(
 
     private companion object {
         const val MAX_BODY = 16 * 1024
+        const val TLS_READ_MS = 5_000
     }
 }

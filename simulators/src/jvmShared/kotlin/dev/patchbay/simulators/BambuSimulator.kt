@@ -40,6 +40,9 @@ public class BambuSimulator(
     /** Connections the app has open right now. */
     public val openConnections: AtomicInteger = AtomicInteger()
 
+    /** What the printer says about its camera: an address, "disable", or null for a printer that has none like this. */
+    @Volatile public var cameraUrl: String? = null
+
     @Volatile public var gcodeState: String = "RUNNING"
     @Volatile public var percent: Int = 47
     @Volatile public var layer: Int = 112
@@ -82,7 +85,7 @@ public class BambuSimulator(
     }
 
     private fun full(): String =
-        """{"print":{"command":"push_status","gcode_state":"$gcodeState","mc_percent":$percent,"layer_num":$layer,"total_layer_num":240,
+        """{"print":{"command":"push_status",${cameraUrl?.let { """"ipcam":{"ipcam_dev":"1","ipcam_record":"enable","resolution":"1080p","rtsp_url":"$it","timelapse":"disable"},""" } ?: ""}"gcode_state":"$gcodeState","mc_percent":$percent,"layer_num":$layer,"total_layer_num":240,
         "mc_remaining_time":96,"subtask_name":"enclosure_bracket_v3","hms":[],
         "lights_report":[{"node":"chamber_light","mode":"${if (lightOn) "on" else "off"}"},{"node":"chamber_light2","mode":"${if (lightOn) "on" else "off"}"}],
         "device":{"extruder":{"info":[{"id":0,"temp":14418139},{"id":1,"temp":38}],"state":2},"bed":{"info":{"temp":4259905}},"ctc":{"info":{"temp":34}}},
