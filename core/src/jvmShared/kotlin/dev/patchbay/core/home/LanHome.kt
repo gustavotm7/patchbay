@@ -5,6 +5,7 @@ import dev.patchbay.core.adapter.DiscoveredDevice
 import dev.patchbay.core.adapter.ManualAdd
 import dev.patchbay.core.adapter.Pairing
 import dev.patchbay.core.adapter.PairingPrompt
+import dev.patchbay.core.adapter.PastedKey
 import dev.patchbay.core.adapter.StreamLease
 import dev.patchbay.core.adapter.StreamProvider
 import dev.patchbay.core.backup.Backup
@@ -42,6 +43,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -52,8 +54,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
+private const val KEYS_AT_ONCE = 4
 private const val OBSERVER_RETRY_MS = 5_000L
 private const val OBSERVER_RETRY_MAX_MS = 60_000L
 
@@ -327,6 +332,34 @@ public class LanHome(
         log?.info("home", "paired ${found.displayName ?: found.model ?: "device"} (key pinned)")
         startObserving(adapter, device)
         return PatchbayResult.Ok(Unit)
+    }
+
+    override val keyLists: Set<AdapterId> = adapters.filter { it.takesKeyList }.map { it.id }.toSet()
+
+    override suspend fun useKeys(text: String): PatchbayResult<KeysUsed> {
+        val read = adapters.filter { it.takesKeyList }.map { it.readKeys(text) }
+        val keys = read.flatMap { (it as? PatchbayResult.Ok)?.value.orEmpty() }
+        if (keys.isEmpty()) return read.firstNotNullOfOrNull { it as? PatchbayResult.Err } ?: super.useKeys(text)
+        val waiting = keys.filter { pendingPairing.containsKey(it.device) }
+        val gate = Semaphore(KEYS_AT_ONCE)
+        val done = coroutineScope { waiting.map { k -> async { gate.withPermit { k.device to useKey(k) } } }.awaitAll() }
+        fun names(ok: Boolean) = done.filter { it.second == ok }.mapNotNull { (id, _) -> _devices.value.firstOrNull { it.device.id == id }?.device?.name }
+        return PatchbayResult.Ok(KeysUsed(names(true), names(false), keys.count { k -> _devices.value.none { it.device.id == k.device } }))
+    }
+
+    private suspend fun useKey(k: PastedKey): Boolean {
+        val placeholder = pendingPairing[k.device]?.displayName
+        val answer = pair(k.device, object : PairingPrompt {
+            override suspend fun askForCode(label: String, length: IntRange): String = k.key
+            override suspend fun confirmFingerprint(deviceName: String, sha256: String): Boolean = false
+            override suspend fun instruct(message: String) {}
+        })
+        if (answer is PatchbayResult.Err) return false
+        // A name the owner chose stays; only the "Tuya device 2" kind is replaced.
+        val now = _devices.value.firstOrNull { it.device.id == k.device }?.device?.name
+        val better = k.name?.let { Names.clean(Names.typing(it)) }
+        if (better != null && placeholder != null && now?.startsWith(placeholder) == true) rename(k.device, better)
+        return true
     }
 
     override val manualAdd: List<ManualAdd> = adapters.mapNotNull { it.manualAdd }

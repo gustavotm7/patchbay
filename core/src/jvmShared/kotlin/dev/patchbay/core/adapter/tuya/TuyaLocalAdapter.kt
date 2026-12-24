@@ -7,6 +7,7 @@ import dev.patchbay.core.adapter.HealthState
 import dev.patchbay.core.adapter.ManualAdd
 import dev.patchbay.core.adapter.Pairing
 import dev.patchbay.core.adapter.PairingPrompt
+import dev.patchbay.core.adapter.PastedKey
 import dev.patchbay.core.adapter.RecentProblems
 import dev.patchbay.core.discovery.Asking
 import dev.patchbay.core.model.AdapterId
@@ -202,6 +203,13 @@ public class TuyaLocalAdapter(
                 controlPath = ControlPath.LOCAL_AFTER_SETUP, seenAt = EpochMillis(clock()),
             ),
         )
+    }
+
+    override val takesKeyList: Boolean = true
+
+    override fun readKeys(text: String): PatchbayResult<List<PastedKey>> = when (val r = TuyaKeys.parse(text)) {
+        is PatchbayResult.Ok -> PatchbayResult.Ok(r.value.map { PastedKey(deviceIdFor(it.deviceId), it.key, it.name) })
+        is PatchbayResult.Err -> r
     }
 
     override fun deviceId(found: DiscoveredDevice): DeviceId = deviceIdFor(found.key)

@@ -29,3 +29,9 @@ a vacuum's start button share a number with an old bulb's power, so anything unc
 - A search takes about eight seconds instead of five.
 - On Windows the firewall must allow the three ports for lights to be found; adding by address still works without.
 - Not yet checked on real Lepro lights.
+
+## Added 2026-12-24: keys for all lights at once
+
+Typing sixteen characters per light was too much work. A list the owner copies (`id`, `key` or `local_key`, `name`) now pairs every waiting Tuya device in one go, four at a time.
+The text is untrusted: size and count are bounded, everything else in it is ignored, and errors never repeat it. The clipboard is read only when **Paste keys** is pressed and cleared once every
+key has been used. Getting the list still happens outside Patchbay (ADR 0007): the app has no sign-in and names no Tuya host.

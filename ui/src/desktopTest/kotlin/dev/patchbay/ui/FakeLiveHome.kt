@@ -11,6 +11,7 @@ import dev.patchbay.core.home.AwayState
 import dev.patchbay.core.home.DeviceEvent
 import dev.patchbay.core.home.DeviceTrigger
 import dev.patchbay.core.home.HomeLocation
+import dev.patchbay.core.home.KeysUsed
 import dev.patchbay.core.home.LedgerEntry
 import dev.patchbay.core.home.LiveDevice
 import dev.patchbay.core.home.LiveHome
@@ -174,6 +175,10 @@ internal open class FakeLiveHome(private val home: Home, devicesOverride: List<L
     override val manualAdd: List<ManualAdd> = listOf(ManualAdd(AdapterId("rtsp"), "RTSP camera", "Name"))
     override suspend fun addManually(adapter: AdapterId, address: String, key: String, choice: String?): PatchbayResult<DeviceId> =
         PatchbayResult.Err(PatchbayError.Unsupported("screenshot fake"))
+    /** Set by a test: which systems take a key list, and what pasting one does. */
+    @Volatile override var keyLists: Set<AdapterId> = emptySet()
+    @Volatile var onKeys: (String) -> PatchbayResult<KeysUsed> = { PatchbayResult.Err(PatchbayError.Unsupported("screenshot fake")) }
+    override suspend fun useKeys(text: String): PatchbayResult<KeysUsed> = onKeys(text)
     val scans = AtomicInteger()
     override suspend fun scan(): PatchbayResult<Int> { scans.incrementAndGet(); return PatchbayResult.Ok(devices.value.size) }
     /** Plays the device's side of pairing. */

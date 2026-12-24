@@ -2,13 +2,14 @@ package dev.patchbay.simulators
 
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.tuya.TuyaLocalAdapter
-import dev.patchbay.core.store.InMemoryHomeStore
+import dev.patchbay.core.home.KeysUsed
 import dev.patchbay.core.home.LanHome
 import dev.patchbay.core.model.Capability
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceKind
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.result.PatchbayResult
+import dev.patchbay.core.store.InMemoryHomeStore
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
@@ -81,6 +82,23 @@ class TuyaDiscoveryTest {
         assertEquals(DeviceKind.LIGHT to "bulb-v2", store.devices().single().let { it.kind to it.model }, "still a light after a restart")
         assertEquals(1, home.devices.value.size)
         assertEquals(DeviceKind.LIGHT, home.devices.value.single().device.kind)
+    }
+
+    @Test
+    fun onePastePairsAndNamesWhatIsWaitingAndSaysWhatIsMissing(): Unit = runBlocking {
+        home.scan()
+        val id = home.devices.value.single().device.id
+        assertIs<PatchbayResult.Err>(home.useKeys("hello"))
+        val wrong = home.useKeys("""[{"id":"$devId","key":"fedcba9876543210","name":"Lamp"}]""")
+        assertEquals(KeysUsed(emptyList(), listOf("Tuya device"), 0), (wrong as PatchbayResult.Ok).value)
+        assertTrue(home.devices.value.single().needsPairing)
+
+        val list = """[{"id":"$devId","key":"$key","name":"Living room lamp (left)"},{"id":"bf00000000000000000000","key":"0123456789abcdef","name":"Elsewhere"}]"""
+        assertEquals(KeysUsed(listOf("Living room lamp left"), emptyList(), 1), (home.useKeys(list) as PatchbayResult.Ok).value)
+        assertFalse(home.devices.value.single().needsPairing)
+        assertEquals("Living room lamp left", store.devices().single { it.id == id }.name)
+        // Again: nothing is waiting, nothing changes.
+        assertEquals(KeysUsed(emptyList(), emptyList(), 1), (home.useKeys(list) as PatchbayResult.Ok).value)
     }
 
     @Test

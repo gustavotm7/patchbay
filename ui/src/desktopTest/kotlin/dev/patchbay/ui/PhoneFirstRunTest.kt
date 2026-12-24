@@ -2,6 +2,7 @@
 
 package dev.patchbay.ui
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.requiredHeight
 import androidx.compose.foundation.layout.requiredSize
@@ -16,6 +17,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ClipboardManager
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -36,8 +39,10 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.runComposeUiTest
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import dev.patchbay.core.home.KeysUsed
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.result.PatchbayError
@@ -279,5 +284,47 @@ class PhoneFirstRunTest {
         val sent = live.sent.map { it.second }.filterIsInstance<Command.SetVolume>()
         assertEquals(1, sent.size, "$sent")
         assertTrue(sent.single().level in 38..42, "$sent")
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun lightsThatNeedKeysAreSetUpWithOnePaste(): Unit = runComposeUiTest {
+        val live = FakeLiveHome(home)
+        val waiting = live.deviceFlow.value.first { it.needsPairing }
+        live.keyLists = setOf(waiting.device.adapter!!)
+        val others = live.deviceFlow.value.map { if (it === waiting) it else it.copy(needsPairing = false) }
+        live.deviceFlow.value = others
+        var pasted = ""
+        var answer = KeysUsed(emptyList(), listOf("Tuya device"), 0)
+        live.onKeys = { text ->
+            pasted = text
+            if (answer.ready.isNotEmpty()) live.deviceFlow.value = others.map { it.copy(needsPairing = false) }
+            PatchbayResult.Ok(answer)
+        }
+        val clipboard = object : ClipboardManager {
+            var held = "the keys"
+            override fun setText(annotatedString: AnnotatedString) { held = annotatedString.text }
+            override fun getText(): AnnotatedString = AnnotatedString(held)
+        }
+        show(FormFactor.PHONE) {
+            CompositionLocalProvider(LocalClipboardManager provides clipboard) {
+                Box(Modifier.requiredSize(412.dp, 760.dp)) { PhoneApp(live, settings, ::DemoLiveHome) }
+            }
+        }
+        onNodeWithText("1 light needs its key").assertExists()
+        onNodeWithText("Paste keys").performScrollTo().performClick()
+        waitForIdle()
+        assertEquals("the keys", pasted)
+        onNodeWithText("Didn't accept the key: Tuya device", substring = true).assertExists()
+        assertEquals("the keys", clipboard.held, "still needed")
+
+        answer = KeysUsed(listOf("Desk lamp"), emptyList(), 0)
+        onNodeWithText("Paste keys").performScrollTo().performClick()
+        waitForIdle()
+        onNodeWithText("Desk lamp is ready.").assertExists()
+        assertEquals("", clipboard.held, "keys don't stay on the clipboard")
+        onNodeWithText("Done").performScrollTo().performClick()
+        waitForIdle()
+        onNodeWithText("Desk lamp is ready.").assertDoesNotExist()
     }
 }

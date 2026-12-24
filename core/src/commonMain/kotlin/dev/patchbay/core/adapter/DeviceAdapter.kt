@@ -52,6 +52,12 @@ public interface DeviceAdapter {
     public fun manualDevice(address: String, key: String, choice: String? = null): PatchbayResult<DiscoveredDevice> =
         PatchbayResult.Err(PatchbayError.Unsupported("this system can't be added by address"))
 
+    /** True when each device needs its own key and the owner can paste them all at once ([readKeys]). */
+    public val takesKeyList: Boolean get() = false
+
+    /** The keys in a [text] the owner pasted. Opens no connection. */
+    public fun readKeys(text: String): PatchbayResult<List<PastedKey>> = PatchbayResult.Err(PatchbayError.Unsupported("this system has no list of keys"))
+
     /** Finds candidate devices on the LAN. The flow completes when the scan window ends. */
     public fun discover(): Flow<DiscoveredDevice>
 
@@ -180,4 +186,9 @@ public class StreamLease(public val url: String, public val protocol: StreamProt
 /** Implemented by adapters whose devices can be watched (ADR 0008). */
 public interface StreamProvider {
     public fun streamLease(device: DeviceId): PatchbayResult<StreamLease>
+}
+
+/** One device's [key] from a pasted list, and what the list calls the device. */
+public class PastedKey(public val device: DeviceId, public val key: String, public val name: String?) {
+    override fun toString(): String = "PastedKey(redacted)"
 }

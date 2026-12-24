@@ -44,6 +44,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import dev.patchbay.core.home.KeysUsed
 import dev.patchbay.core.home.LiveDevice
 import dev.patchbay.core.home.LiveHome
 import dev.patchbay.core.home.Names
@@ -56,6 +57,7 @@ import dev.patchbay.core.model.DeviceKind
 import dev.patchbay.core.model.Percent
 import dev.patchbay.core.model.PrintStage
 import dev.patchbay.core.model.Reachability
+import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.result.errorOrNull
 import dev.patchbay.ui.designsystem.ButtonKind
 import dev.patchbay.ui.designsystem.ChoiceGrid
@@ -216,6 +218,7 @@ fun LiveDeviceList(
         if (devices.isEmpty()) {
             FirstRunPanel(scan, find, onOpenDemo)
         } else {
+            KeysPanel(live, devices)
             FreshDevices(devices, setup)
             NeedsAttention(devices, onSelect)
             SceneStrip(live)
@@ -469,6 +472,56 @@ internal fun MissingDevicePanel(live: LiveHome) {
         }
     }
 }
+
+/** Devices that each need a key (Lepro and other Tuya lights): all of them set up with one paste. */
+@Composable
+private fun KeysPanel(live: LiveHome, devices: List<LiveDevice>) {
+    val waiting = devices.count { it.needsPairing && it.device.adapter in live.keyLists }
+    var message by remember { mutableStateOf<String?>(null) }
+    var failed by remember { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    if (waiting == 0 && message == null && !busy) return
+    val c = Patchbay.colors
+    val scope = rememberCoroutineScope()
+    val clipboard = rememberClipboard()
+    Panel(Modifier.fillMaxWidth()) {
+        if (waiting > 0 || busy) {
+            PText(if (waiting == 1) "1 light needs its key" else "$waiting lights need their keys", Patchbay.type.bodyStrong)
+            PText("Copy the keys from the key helper on your computer, then paste them here. Every light is set up at once.", Patchbay.type.caption, c.textSecondary)
+            VSpace(Space.m)
+            PButton(
+                if (busy) "Setting up…" else "Paste keys", {
+                    busy = true
+                    scope.launch {
+                        val r = live.useKeys(clipboard.read())
+                        failed = r is PatchbayResult.Err || (r is PatchbayResult.Ok && r.value.refused.isNotEmpty())
+                        message = when (r) { is PatchbayResult.Ok -> keysResult(r.value); is PatchbayResult.Err -> r.error.message }
+                        // The keys are stored now; don't leave them where other apps can read them. Kept only if they are still needed.
+                        if (r is PatchbayResult.Ok && r.value.refused.isEmpty() && r.value.notFound == 0) clipboard.write("")
+                        busy = false
+                    }
+                },
+                Modifier.fillMaxWidth(), ButtonKind.PRIMARY, enabled = !busy, busy = busy,
+            )
+        }
+        message?.let {
+            if (waiting > 0 || busy) VSpace(Space.m)
+            PText(it, Patchbay.type.body, if (failed) c.alarm else c.textSecondary)
+            if (waiting == 0 && !busy) {
+                VSpace(Space.m)
+                PButton("Done", { message = null })
+            }
+        }
+    }
+    VSpace(Space.l)
+}
+
+internal fun keysResult(r: KeysUsed): String = buildList {
+    if (r.ready.isNotEmpty()) add(if (r.ready.size == 1) "${r.ready.single()} is ready." else "${r.ready.size} lights are ready.")
+    if (r.refused.isNotEmpty()) add("Didn't accept the key: ${r.refused.joinToString(", ")}. Switch it on, close its app and paste again. A light that was added to its app again has a new key.")
+    if (r.notFound > 0) add((if (r.notFound == 1) "1 key is for something" else "${r.notFound} keys are for things") + " Patchbay hasn't found. If a light is missing, switch it on, scan and paste again.")
+    if (isEmpty()) add("Those are already set up.")
+}.joinToString(" ")
 
 @Composable
 private fun AddByAddress(live: LiveHome, onAdded: () -> Unit) {

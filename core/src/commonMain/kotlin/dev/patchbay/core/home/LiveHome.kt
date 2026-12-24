@@ -11,6 +11,7 @@ import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.model.DeviceSnapshot
 import dev.patchbay.core.model.TrendSource
 import dev.patchbay.core.net.NetGuardStats
+import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -81,6 +82,15 @@ public interface LiveHome {
 
     /** Adds a device by LAN address and adapter-specific key, then it pairs like a scanned one. */
     public suspend fun addManually(adapter: AdapterId, address: String, key: String, choice: String? = null): PatchbayResult<DeviceId>
+
+    /** Systems whose waiting devices can all be paired at once with [useKeys]. */
+    public val keyLists: Set<AdapterId> get() = emptySet()
+
+    /**
+     * Pairs every waiting device that the pasted [text] has a key for, a few at a time, and gives each the name it has there. Devices that are
+     * already paired are left alone.
+     */
+    public suspend fun useKeys(text: String): PatchbayResult<KeysUsed> = PatchbayResult.Err(PatchbayError.Unsupported("nothing here takes a list of keys"))
 
     /** What changed and when, newest first (bounded). Kept on this device only. */
     public val activity: StateFlow<List<LedgerEntry>>
@@ -199,3 +209,6 @@ public interface LiveHome {
     /** Validates against the device's capabilities, then sends. */
     public suspend fun send(device: DeviceId, command: Command): PatchbayResult<Unit>
 }
+
+/** What [LiveHome.useKeys] did: names of the devices now ready, names of those that did not accept their key, and how many keys were for devices not found. */
+public data class KeysUsed(val ready: List<String>, val refused: List<String>, val notFound: Int)

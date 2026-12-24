@@ -14,7 +14,19 @@ differs, the tool named below (`tinytuya`) has maintained instructions.
 The **local key**, exactly 16 characters, one for each light. If Patchbay found the light by itself, that is all. To add one by address you also need its
 **device ID** (20 to 24 letters and numbers) and its IP address. Protocols 3.3, 3.4 and 3.5 all work; Patchbay finds out which.
 
-## Getting the key (tinytuya wizard)
+## The short way: one QR code, one paste
+
+**Try one light first.** Scan in Patchbay before anything else: if the light shows up as "Tuya device", it speaks the right protocol.
+
+1. **Move the light to the Smart Life app** (or Tuya Smart), with a real account, not a guest one. Remove it from LampUX, reset it, add it to Smart Life. It loses its LampUX
+   schedules, and leaves Google Home until Smart Life is linked there. No source was found saying the sign-in below accepts LampUX accounts.
+2. **Get the keys** on a computer with a tool that signs in by QR code. No developer account. Any tool works that gives a JSON list with `id`, `key` or `local_key`, and `name`: for example
+   [tuya-local-key](https://github.com/vineetchoudhary/tuya-local-key) (`--json`), or the `devices.json` from tinytuya below. You sign in to Tuya on your own computer; Patchbay is not involved.
+3. **Copy the whole list** and get it onto the phone's clipboard. Then in Patchbay: **Scan → Paste keys**. Every light that was found is paired and gets the name it has in the list.
+
+The keys are cleared from the clipboard once every one has been used. Delete any file a tool leaves behind: it holds the keys.
+
+## The longer way: tinytuya and a developer account
 
 Checked against tinytuya's own instructions on 2026-12-23. Not yet tried on Lepro lights. **Do one light first**, start to finish, before moving the rest.
 
@@ -30,9 +42,9 @@ Checked against tinytuya's own instructions on 2026-12-23. Not yet tried on Lepr
    light with its **key**.
 6. The wizard leaves `devices.json`, `tinytuya.json` and `tuya-raw.json` in that folder, with the keys and the secret in them. Delete them when done, and don't send them to anyone.
 
-## Then, in Patchbay
+## One light at a time
 
-Tap the "Tuya device" tile → paste the local key. Patchbay reads the light and recognises its type.
+Tap the "Tuya device" tile → type or paste its local key. Patchbay reads the light and recognises its type.
 
 If the scan doesn't show it: Home → Missing a device? → **Add by address** → "Tuya bulb" → choose **Bulb (standard)** → the IP and the device ID → Add → open it → **Pair** → paste
 the local key. If power isn't detected, try **Bulb (older)**. Neither choice is risky: Patchbay only writes power, brightness, colour
