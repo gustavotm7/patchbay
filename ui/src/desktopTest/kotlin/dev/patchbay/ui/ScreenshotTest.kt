@@ -14,7 +14,11 @@ import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import dev.patchbay.core.home.Automation
+import dev.patchbay.core.home.DeviceEvent
+import dev.patchbay.core.home.DeviceTrigger
 import dev.patchbay.core.home.ScanState
+import dev.patchbay.core.home.TriggerDetail
 import dev.patchbay.simulators.DemoHome
 import dev.patchbay.simulators.DemoLiveHome
 import dev.patchbay.ui.designsystem.FormFactor
@@ -134,6 +138,11 @@ class ScreenshotTest {
         shot("automation_edit_phone_dark", phoneTall, dark, FormFactor.PHONE) {
             val live = FakeLiveHome(home)
             Page(dark) { AutomationEditor(live, live.automations.value[2]) {} }
+        }
+        shot("automation_sensor_phone_dark", phoneTall, dark, FormFactor.PHONE) {
+            val live = DemoLiveHome()
+            val warm = Automation("w", "Fan when warm", live.scenes.value[0].id, live.scenes.value[0].name, 0, 0, (1..7).toSet(), true, trigger = DeviceTrigger(DemoHome.Ids.THERMOSTAT, "Thermostat", DeviceEvent.WARMER_THAN, TriggerDetail("Bedroom", 26.0)))
+            Page(dark) { AutomationEditor(live, warm) {} }
         }
         shot("scene_edit_phone_dark", phoneTall, dark, FormFactor.PHONE) {
             val live = FakeLiveHome(home)

@@ -25,7 +25,9 @@ import dev.patchbay.core.home.AutomationCondition
 import dev.patchbay.core.home.DayPoint
 import dev.patchbay.core.home.DeviceEvent
 import dev.patchbay.core.home.DeviceTrigger
+import dev.patchbay.core.home.Names
 import dev.patchbay.core.home.TimeWindow
+import dev.patchbay.core.home.TriggerDetail
 import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
@@ -183,5 +185,21 @@ class AutomationsBehaviourTest {
         assertEquals("When Floor lamp turns on · only after dark, when at home", whenText(dark))
         val morning = Automation("m", "Morning", "1", "Movie night", 7, 30, setOf(1, 2, 3, 4, 5), true, condition = AutomationCondition(whileAway = true))
         assertEquals("07:30 · Weekdays · only while away", whenText(morning))
+    }
+
+    @Test
+    fun aRoomSensorAndATemperatureArePickedStepByStep(): Unit = runComposeUiTest {
+        val fake = FakeLiveHome(home)
+        showPage(fake)
+        tap("New"); tap("When a device does something"); tap("Hall thermostat")
+        tap("Someone is in the room"); tap("Workshop")
+        onNodeWithText("When someone is in Workshop", substring = true).assertExists()
+        tap("Gets warmer than…"); tap("Bedroom"); tap("Warmer"); tap("Warmer")
+        onNodeWithText("When Bedroom gets warmer than 26\u00A0°C", substring = true).assertExists()
+        tap("Next"); tap("Good night"); tap("Next"); tap("Save")
+        waitUntil(timeoutMillis = 5_000L) { fake.deviceAutomationRequests.isNotEmpty() }
+        val r = fake.deviceAutomationRequests.single()
+        assertEquals(DeviceEvent.WARMER_THAN to TriggerDetail("Bedroom", 26.0), r.event to r.detail)
+        assertTrue(Names.clean(r.name) != null, r.name)
     }
 }

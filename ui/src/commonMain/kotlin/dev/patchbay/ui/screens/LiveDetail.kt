@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import dev.patchbay.core.home.LiveDevice
 import dev.patchbay.core.home.LiveHome
 import dev.patchbay.core.home.Names
+import dev.patchbay.core.home.OffTarget
 import dev.patchbay.core.model.Capability
 import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.Command
@@ -61,6 +62,14 @@ fun LiveDetail(live: LiveHome, id: DeviceId, modifier: Modifier = Modifier, setu
     Column(modifier) {
         LiveDetailBody(live, d, setup)
         VSpace(Space.l)
+        // Only for what is on: a light, a plug or a TV.
+        val snap = d.snapshot
+        if (!d.trustChanged && !d.needsPairing && d.device.kind in listOf(DeviceKind.LIGHT, DeviceKind.PLUG, DeviceKind.TV) && d.device.capability<Capability.Power>() != null &&
+            snap?.reachability == Reachability.ONLINE && snap.state<CapabilityState.PowerState>()?.on == true
+        ) {
+            OffTimer(live, OffTarget.Device(id))
+            VSpace(Space.l)
+        }
         AdaptivePanel(live, d)
         // A device that isn't who it was has one useful next step, and it is in there.
         val open = settingsOpen || d.trustChanged
@@ -115,6 +124,7 @@ private fun LiveDetailBody(live: LiveHome, d: LiveDevice, setup: Setup) {
                 d.device, snap, live.trends, roomName = null,
                 onPrintAction = { send(Command.ControlPrint(it)) },
                 onLight = { send(Command.SetAuxLight("Chamber light", it)) },
+                timeLabel = live::timeLabel,
             )
         kind == DeviceKind.THERMOSTAT ->
             if (snap?.state<CapabilityState.ThermostatState>() == null) Waiting(d)

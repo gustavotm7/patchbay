@@ -47,7 +47,6 @@ class ContrastTest {
         assertEquals("−2.5", Fmt.fixed(-2.5, 1))
         assertEquals("0.0", Fmt.fixed(-0.01, 1))
         assertEquals("1 h 36 min", Fmt.duration(96))
-        assertEquals("19:30", Fmt.timeOfDay(1_768_505_400_000))
         assertEquals("32:14", Fmt.clock(1_934_000))
     }
 }

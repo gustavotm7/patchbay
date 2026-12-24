@@ -73,7 +73,7 @@ fun DesignSheet() {
                     TypeSample("title 20", Patchbay.type.title, "Thermostat")
                     TypeSample("body 14", Patchbay.type.body, "Heat and cool setpoints")
                     TypeSample("legend 11", Patchbay.type.legend, "SETPOINTS")
-                    TypeSample("caption 12", Patchbay.type.caption, "updated 19:30 UTC")
+                    TypeSample("caption 12", Patchbay.type.caption, "Today 19:30")
                     TypeSample("mono 12", Patchbay.type.mono, "HMS_0300_0100_0001 · 0O0")
                     VSpace(Space.s)
                     PText("Tabular figures: digits keep their width as values change", Patchbay.type.caption, c.textTertiary)

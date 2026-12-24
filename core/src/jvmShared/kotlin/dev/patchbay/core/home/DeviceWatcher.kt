@@ -25,6 +25,8 @@ internal class DeviceWatcher(
     private val report: (String) -> Unit,
     /** How long a device must stay silent before it is called offline, so a hiccup says nothing and a power cut is one message. */
     private val settleMs: Long = 0,
+    /** Every report from a device that can be reached and trusted. */
+    private val onReport: (DeviceSnapshot) -> Unit = {},
     /** Something a device did that an automation may be waiting for. */
     private val onEvent: (DeviceId, DeviceEvent) -> Unit = { _, _ -> },
 ) {
@@ -111,7 +113,10 @@ internal class DeviceWatcher(
         val s = live.snapshot ?: return
         // The detector always sees the report (so its baseline stays current), but a device that presented a different key starts nothing.
         val events = detector.detect(s)
-        if (!trust) events.forEach { onEvent(snap.deviceId, it) }
+        if (!trust) {
+            events.forEach { onEvent(snap.deviceId, it) }
+            if (s.reachability == Reachability.ONLINE) onReport(s)
+        }
         val now = Summary(s.reachability, s.state<CapabilityState.PowerState>()?.on, s.state<CapabilityState.PrintJobState>()?.stage, s.state<CapabilityState.MediaState>()?.status)
         val before = lastSummary.put(snap.deviceId, now)
         if (now.stage == PrintStage.PRINTING && before?.stage != PrintStage.PRINTING) printStartedAt.putIfAbsent(snap.deviceId, ctx.clock())

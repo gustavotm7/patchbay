@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -178,22 +179,31 @@ fun ThermostatPanel(
         )
         VSpace(Space.l)
 
-        val occupancy = snapshot.states.filterIsInstance<CapabilityState.OccupancyReading>()
-        if (occupancy.isNotEmpty()) {
-            Legend("Occupancy sensors")
+        val presence = snapshot.states.filterIsInstance<CapabilityState.OccupancyReading>().associateBy { it.sensorName }
+        val warmth = snapshot.states.filterIsInstance<CapabilityState.RoomTemperatureReading>().associateBy { it.sensorName }
+        val rooms = (presence.keys + warmth.keys)
+        if (rooms.isNotEmpty()) {
+            Legend("Room sensors")
             VSpace(Space.xs)
-            occupancy.forEach { o ->
-                Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
-                    PText(o.sensorName, Patchbay.type.body, c.textSecondary, Modifier.weight(1f))
-                    ToneMarker(if (o.occupied) Tone.ACTIVE else Tone.NEUTRAL, Modifier.size(8.dp))
-                    HSpace(Space.s)
-                    PText(if (o.occupied) "Occupied" else "Clear", Patchbay.type.bodyStrong, if (o.occupied) c.text else c.textSecondary)
+            rooms.forEach { name ->
+                val there = presence[name]
+                Row(Modifier.fillMaxWidth().defaultMinSize(minHeight = 32.dp).semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+                    PText(name, Patchbay.type.body, c.textSecondary, Modifier.weight(1f))
+                    if (there != null) {
+                        ToneMarker(if (there.occupied) Tone.ACTIVE else Tone.NEUTRAL, Modifier.size(8.dp))
+                        HSpace(Space.s)
+                        PText(if (there.occupied) "Someone there" else "Nobody", Patchbay.type.body, if (there.occupied) c.text else c.textSecondary)
+                    }
+                    warmth[name]?.let {
+                        HSpace(Space.l)
+                        PText("${Fmt.celsius(it.temperature.value)}\u00A0°C", Patchbay.type.bodyStrong, c.text)
+                    }
                 }
             }
             VSpace(Space.m)
         }
         PText(
-            "Local · HomeKit Accessory Protocol · updated ${Fmt.timeOfDay(snapshot.observedAt.value)} UTC",
+            "Local · HomeKit Accessory Protocol",
             Patchbay.type.caption, c.textTertiary,
         )
     }

@@ -17,6 +17,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -95,6 +96,15 @@ public interface LiveHome {
     public suspend fun sendEach(commands: Map<DeviceId, List<Command>>): Set<DeviceId> =
         atOnce(commands.keys.toList()) { id -> commands.getValue(id).all { send(id, it) is PatchbayResult.Ok } }
 
+    /** What switches itself off, and when (epoch milliseconds). */
+    public val offTimers: StateFlow<Map<OffTarget, Long>> get() = NO_TIMERS
+
+    /**
+     * Switches [target] off in [minutes], or calls that off with null. It needs Patchbay to be running then, like automations do; at most half an hour late,
+     * after that it is dropped and Activity says so. Switching the device off yourself also ends it.
+     */
+    public suspend fun setOffTimer(target: OffTarget, minutes: Int?) {}
+
     /** Systems that can be added by typing an address when discovery doesn't find them. */
     public val manualAdd: List<ManualAdd>
 
@@ -166,11 +176,11 @@ public interface LiveHome {
     ): PatchbayResult<Unit>
 
     /**
-     * Runs a scene whenever [device] does [event] (see [DeviceEvent.availableFor]). Runs while Patchbay is open, in the tray or watching in the
+     * Runs a scene whenever [device] does [event] (see [DeviceEvent.availableFor]; room sensors and temperatures also need [detail]). Runs while Patchbay is open, in the tray or watching in the
      * background. Nothing starts within 30 seconds of another automation running, so automations can't start each other. With [id], changes that one.
      */
     public suspend fun saveDeviceAutomation(
-        name: String, sceneId: String, device: DeviceId, event: DeviceEvent, condition: AutomationCondition? = null, id: String? = null,
+        name: String, sceneId: String, device: DeviceId, event: DeviceEvent, condition: AutomationCondition? = null, id: String? = null, detail: TriggerDetail = TriggerDetail(),
     ): PatchbayResult<Unit>
 
     /** Recent history for the little graphs (a day of temperature, humidity and printer heat). */
@@ -238,3 +248,11 @@ internal suspend fun atOnce(devices: List<DeviceId>, work: suspend (DeviceId) ->
 }
 
 private const val DEVICES_AT_ONCE = 8
+
+private val NO_TIMERS: StateFlow<Map<OffTarget, Long>> = MutableStateFlow(emptyMap())
+
+/** One device, or every light in a room. */
+public sealed interface OffTarget {
+    public data class Device(val id: DeviceId) : OffTarget
+    public data class Room(val name: String) : OffTarget
+}

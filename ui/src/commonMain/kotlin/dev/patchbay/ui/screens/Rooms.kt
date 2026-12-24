@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import dev.patchbay.core.home.LiveHome
 import dev.patchbay.core.home.Names
+import dev.patchbay.core.home.OffTarget
 import dev.patchbay.core.home.RoomGuess
 import dev.patchbay.core.home.RoomLights
 import dev.patchbay.core.model.Command
@@ -71,6 +72,7 @@ internal fun RoomSheet(live: LiveHome, setup: Setup) {
                 for ((name, kelvin) in WHITES) PButton(name, { send { it.white(kelvin) } }, Modifier.weight(1f))
             }
         }
+        if (r.lit.isNotEmpty()) { VSpace(Space.m); OffTimer(live, OffTarget.Room(room)) }
         VSpace(Space.l)
         PButton("Done", { setup.room = null }, Modifier.fillMaxWidth())
     }

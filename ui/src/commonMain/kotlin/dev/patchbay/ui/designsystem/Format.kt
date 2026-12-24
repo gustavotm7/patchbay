@@ -39,10 +39,4 @@ object Fmt {
         fun two(x: Long) = x.toString().padStart(2, '0')
         return if (h > 0) "$h:${two(m)}:${two(s)}" else "${two(m)}:${two(s)}"
     }
-
-    /** Wall-clock HH:mm in UTC offset [offsetMinutes] (the user's configured zone, Phase 1). */
-    fun timeOfDay(epochMillis: Long, offsetMinutes: Int = 0): String {
-        val minutesOfDay = ((epochMillis / 60_000 + offsetMinutes) % (24 * 60) + 24 * 60) % (24 * 60)
-        return "${(minutesOfDay / 60).toString().padStart(2, '0')}:${(minutesOfDay % 60).toString().padStart(2, '0')}"
-    }
 }

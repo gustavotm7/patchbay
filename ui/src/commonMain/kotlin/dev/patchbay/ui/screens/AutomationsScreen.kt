@@ -136,7 +136,7 @@ internal fun daysText(days: Set<Int>): String = when {
 internal fun whenText(a: Automation): String {
     val only = a.condition?.describe()?.takeIf { it.isNotEmpty() }?.let { " · $it" } ?: ""
     val t = a.trigger
-    if (t != null) return "When ${t.deviceName ?: "a removed device"} ${t.event.label}$only"
+    if (t != null) return "When ${t.sentence}$only"
     return (a.sun?.let { sunText(it, a.offsetMinutes) }
         ?: "%02d:%02d".format(a.hour, a.minute)) + " · ${daysText(a.days)}$only"
 }

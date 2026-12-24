@@ -28,9 +28,12 @@ import dev.patchbay.core.home.Automation
 import dev.patchbay.core.home.AutomationCondition
 import dev.patchbay.core.home.DayPoint
 import dev.patchbay.core.home.DeviceEvent
+import dev.patchbay.core.home.DeviceTrigger
+import dev.patchbay.core.home.LiveDevice
 import dev.patchbay.core.home.LiveHome
 import dev.patchbay.core.home.Names
 import dev.patchbay.core.home.TimeWindow
+import dev.patchbay.core.home.TriggerDetail
 import dev.patchbay.core.result.errorOrNull
 import dev.patchbay.ui.designsystem.ButtonKind
 import dev.patchbay.ui.designsystem.ChoiceGrid
@@ -80,6 +83,8 @@ internal fun AutomationEditor(live: LiveHome, existing: Automation?, onClose: ()
     var days by remember { mutableStateOf(existing?.days ?: (1..7).toSet()) }
     var device by remember { mutableStateOf(existing?.trigger?.device) }
     var event by remember { mutableStateOf(existing?.trigger?.event) }
+    var sensor by remember { mutableStateOf(existing?.trigger?.detail?.sensor) }
+    var degrees by remember { mutableStateOf(existing?.trigger?.detail?.celsius ?: 25.0) }
     var scene by remember { mutableStateOf(existing?.sceneId?.takeIf { id -> scenes.any { it.id == id } } ?: scenes.singleOrNull()?.id) }
     val had = existing?.condition?.window
     var window by remember { mutableStateOf(when (had) { null -> Window.ANY; TimeWindow.AFTER_DARK -> Window.DARK; TimeWindow.DAYTIME -> Window.DAY; else -> Window.BETWEEN }) }
@@ -92,14 +97,15 @@ internal fun AutomationEditor(live: LiveHome, existing: Automation?, onClose: ()
     val sun = when (start) { Start.SUNRISE -> "sunrise"; Start.SUNSET -> "sunset"; else -> null }
     val clock = DayPoint.parse(time) as? DayPoint.Clock
     val deviceName = devices.firstOrNull { it.device.id == device }?.device?.name
+    val detail = TriggerDetail(sensor.takeIf { event?.isPresence == true || event?.isTemperature == true }, degrees.takeIf { event?.isTemperature == true })
     val whenSaid = when (start) {
         Start.TIME -> clock?.let { "At ${it.text()}" }
-        Start.DEVICE -> event?.let { e -> deviceName?.let { "When $it ${e.label}" } }
+        Start.DEVICE -> event?.let { e -> deviceName?.let { "When ${DeviceTrigger.sentence(it, e, detail)}" } }
         else -> sun?.let { sunText(it, offset) }
     }
     val sceneName = scenes.firstOrNull { it.id == scene }?.name
     // A name is made up from the answers, so nobody has to think of one. A colon isn't allowed in names.
-    val made = listOfNotNull(sceneName, whenSaid?.replaceFirstChar { it.lowercase() }?.replace(':', '.')).joinToString(" ")
+    val made = listOfNotNull(sceneName, whenSaid?.replaceFirstChar { it.lowercase() }?.replace(':', '.')?.replace("\u00A0°C", " degrees")).joinToString(" ")
     val name = typedName ?: made.takeIf { Names.clean(it) != null } ?: sceneName.orEmpty()
     val needsLocation = sun != null || window == Window.DARK || window == Window.DAY || (window == Window.BETWEEN && (from is DayPoint.Sun || until is DayPoint.Sun))
 
@@ -116,7 +122,7 @@ internal fun AutomationEditor(live: LiveHome, existing: Automation?, onClose: ()
         val condition = AutomationCondition(w, presence.away).takeUnless { it.isEmpty }
         val sid = scene ?: return
         scope.launch {
-            val r = if (start == Start.DEVICE) live.saveDeviceAutomation(name, sid, device ?: return@launch, event ?: return@launch, condition, existing?.id)
+            val r = if (start == Start.DEVICE) live.saveDeviceAutomation(name, sid, device ?: return@launch, event ?: return@launch, condition, existing?.id, detail)
             else live.saveAutomation(name, sid, clock?.hour ?: 0, clock?.minute ?: 0, days, sun, if (sun == null) 0 else offset, condition, existing?.id)
             error = r.errorOrNull()?.message
             if (error == null) onClose()
@@ -138,14 +144,24 @@ internal fun AutomationEditor(live: LiveHome, existing: Automation?, onClose: ()
                 when (start) {
                     Start.TIME -> TimeField("Time (24 hour)", time, { time = it })
                     Start.DEVICE -> {
-                        if (watchable.isEmpty()) PText("No device Patchbay can watch yet. Lights, plugs, TVs and printers can.", Patchbay.type.caption, c.attention)
-                        ChoiceGrid(watchable, watchable.firstOrNull { it.device.id == device }, { it.device.name }, { device = it.device.id; event = DeviceEvent.availableFor(it.device.capabilities).first() })
+                        if (watchable.isEmpty()) PText("No device Patchbay can watch yet. Lights, plugs, TVs, printers and thermostats can.", Patchbay.type.caption, c.attention)
+                        ChoiceGrid(watchable, watchable.firstOrNull { it.device.id == device }, { it.device.name }, { device = it.device.id; event = DeviceEvent.availableFor(it.device.capabilities).first(); sensor = DeviceEvent.presenceSensors(it.device.capabilities).firstOrNull() })
                         watchable.firstOrNull { it.device.id == device }?.let { d ->
                             VSpace(Space.m)
-                            ChoiceGrid(DeviceEvent.availableFor(d.device.capabilities), event, { it.label.replaceFirstChar { ch -> ch.uppercase() } }, { event = it })
+                            ChoiceGrid(DeviceEvent.availableFor(d.device.capabilities), event, { it.label.replaceFirstChar { ch -> ch.uppercase() } + if (it.isTemperature) "…" else "" }, { e ->
+                                event = e
+                                val sensors = if (e.isTemperature) DeviceEvent.thermometers(d.device.capabilities) else DeviceEvent.presenceSensors(d.device.capabilities)
+                                if (sensor !in sensors) sensor = sensors.firstOrNull()
+                            })
+                            event?.let { e -> SensorChoice(d, e, sensor, { sensor = it }, degrees) { degrees = it } }
                         }
                         VSpace(Space.s)
-                        PText("Automations never set each other off: nothing starts within 30 seconds of another one.", Patchbay.type.caption, c.textTertiary)
+                        PText(
+                            if (event?.isPresence == true) "Room sensors can take a while to notice that a room is empty."
+                            else if (event?.isTemperature == true) "It runs once each time the limit is passed."
+                            else "Automations never set each other off: nothing starts within 30 seconds of another one.",
+                            Patchbay.type.caption, c.textTertiary,
+                        )
                     }
                     else -> OffsetStepper(sun!!, offset) { offset = it }
                 }
@@ -199,6 +215,28 @@ internal fun AutomationEditor(live: LiveHome, existing: Automation?, onClose: ()
     if (existing != null) {
         VSpace(Space.m)
         ConfirmingDelete(existing.name) { scope.launch { live.deleteAutomation(existing.id); onClose() } }
+    }
+}
+
+/** Which room or thermometer, and for a temperature the limit, half a degree at a time. */
+@Composable
+private fun SensorChoice(d: LiveDevice, event: DeviceEvent, sensor: String?, onSensor: (String?) -> Unit, degrees: Double, onDegrees: (Double) -> Unit) {
+    if (!event.isPresence && !event.isTemperature) return
+    val sensors: List<String?> = if (event.isTemperature) DeviceEvent.thermometers(d.device.capabilities) else DeviceEvent.presenceSensors(d.device.capabilities)
+    if (sensors.size > 1) {
+        VSpace(Space.m)
+        PText(if (event.isTemperature) "Which thermometer?" else "Which room?", Patchbay.type.bodyStrong)
+        VSpace(Space.xs)
+        ChoiceGrid(sensors.indices.toList(), sensors.indexOf(sensor), { sensors[it] ?: d.device.name }, { onSensor(sensors[it]) })
+    }
+    if (event.isTemperature) {
+        VSpace(Space.m)
+        PText(DeviceTrigger.degrees(degrees), Patchbay.type.title, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+        VSpace(Space.xs)
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+            PButton("Colder", { onDegrees((degrees - 0.5).coerceAtLeast(TriggerDetail.COLDEST)) }, Modifier.weight(1f), repeats = true, enabled = degrees > TriggerDetail.COLDEST)
+            PButton("Warmer", { onDegrees((degrees + 0.5).coerceAtMost(TriggerDetail.WARMEST)) }, Modifier.weight(1f), repeats = true, enabled = degrees < TriggerDetail.WARMEST)
+        }
     }
 }
 

@@ -138,6 +138,8 @@ public object DemoHome {
                 Capability.HumiditySensor,
                 Capability.OccupancySensor("Bedroom"),
                 Capability.OccupancySensor("Workshop"),
+                Capability.RoomTemperature("Bedroom"),
+                Capability.RoomTemperature("Workshop"),
             ),
             hapAdapter,
             firmware = "4.8.7.112",
@@ -219,6 +221,8 @@ public object DemoHome {
             CapabilityState.HumidityReading(Percent(38.0)),
             CapabilityState.OccupancyReading("Bedroom", occupied = false),
             CapabilityState.OccupancyReading("Workshop", occupied = true),
+            CapabilityState.RoomTemperatureReading("Bedroom", Celsius(19.4)),
+            CapabilityState.RoomTemperatureReading("Workshop", Celsius(22.1)),
         ),
         snap(
             Ids.PRINTER, now,

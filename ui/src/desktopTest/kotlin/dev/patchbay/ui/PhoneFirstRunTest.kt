@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -45,6 +47,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.patchbay.core.home.KeysUsed
+import dev.patchbay.core.home.OffTarget
 import dev.patchbay.core.home.RoomLights
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceId
@@ -60,6 +63,7 @@ import dev.patchbay.ui.screens.AppSettings
 import dev.patchbay.ui.screens.Appearance
 import dev.patchbay.ui.screens.LanAccess
 import dev.patchbay.ui.screens.LanStatus
+import dev.patchbay.ui.screens.LiveDetail
 import dev.patchbay.ui.screens.LocalBackHandler
 import dev.patchbay.ui.screens.LocalLanAccess
 import dev.patchbay.ui.screens.PhoneApp
@@ -387,5 +391,20 @@ class PhoneFirstRunTest {
         status = LanStatus.READY
         waitForIdle()
         onNodeWithText("Needs attention").assertExists()
+    }
+
+    @Test
+    fun aLightCanBeToldToTurnOffLater(): Unit = runComposeUiTest {
+        val live = FakeLiveHome(home)
+        val lamp = OffTarget.Device(DemoHome.Ids.FLOOR_LAMP)
+        show(FormFactor.PHONE) { Column(Modifier.verticalScroll(rememberScrollState())) { LiveDetail(live, DemoHome.Ids.FLOOR_LAMP) } }
+        onNodeWithText("30 min").performScrollTo().performClick()
+        waitForIdle()
+        assertEquals(listOf<Pair<OffTarget, Int?>>(lamp to 30), live.timersSet.toList())
+        onNodeWithText("Turns off today 19:60").assertExists() // the fake's own clock
+        onNodeWithText("Cancel timer").performScrollTo().performClick()
+        waitForIdle()
+        assertTrue(live.offTimers.value.isEmpty())
+        onNodeWithText("Turn off in").assertExists()
     }
 }

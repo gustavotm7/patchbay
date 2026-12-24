@@ -5,6 +5,8 @@ import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.StreamLease
 import dev.patchbay.core.discovery.Finding
 import dev.patchbay.core.home.*
+import dev.patchbay.core.home.OffTarget
+import dev.patchbay.core.home.TriggerDetail
 import dev.patchbay.core.model.AdapterId
 import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.Command
@@ -164,11 +166,11 @@ public class DemoLiveHome : LiveHome {
     override suspend fun saveAutomation(name: String, sceneId: String, hour: Int, minute: Int, days: Set<Int>, sun: String?, offsetMinutes: Int, condition: AutomationCondition?, id: String?): PatchbayResult<Unit> =
         put(Automation(id ?: "a${nextId++}", Names.clean(name) ?: return invalid(Names.RULE), sceneId, scenes.value.firstOrNull { it.id == sceneId }?.name, hour, minute, days, true, sun, offsetMinutes, null, condition))
 
-    override suspend fun saveDeviceAutomation(name: String, sceneId: String, device: DeviceId, event: DeviceEvent, condition: AutomationCondition?, id: String?): PatchbayResult<Unit> =
+    override suspend fun saveDeviceAutomation(name: String, sceneId: String, device: DeviceId, event: DeviceEvent, condition: AutomationCondition?, id: String?, detail: TriggerDetail): PatchbayResult<Unit> =
         put(
             Automation(
                 id ?: "a${nextId++}", Names.clean(name) ?: return invalid(Names.RULE), sceneId, scenes.value.firstOrNull { it.id == sceneId }?.name, 0, 0, (1..7).toSet(), true,
-                trigger = DeviceTrigger(device, devices.value.firstOrNull { it.device.id == device }?.device?.name, event), condition = condition,
+                trigger = DeviceTrigger(device, devices.value.firstOrNull { it.device.id == device }?.device?.name, event, detail), condition = condition,
             ),
         )
 
@@ -189,7 +191,11 @@ public class DemoLiveHome : LiveHome {
     override val trends: TrendSource = DemoHome.trends
     override val notifications: Flow<String> = emptyFlow()
     override val activity: StateFlow<List<LedgerEntry>> = MutableStateFlow(emptyList())
-    override fun timeLabel(epochMillis: Long): String = ""
+    override val offTimers: MutableStateFlow<Map<OffTarget, Long>> = MutableStateFlow(emptyMap())
+    override suspend fun setOffTimer(target: OffTarget, minutes: Int?) { offTimers.update { if (minutes == null) it - target else it + (target to clock + minutes * 60_000L) } }
+    /** The demo's clock stands still at the moment its readings were taken. */
+    private val clock = home.snapshot(DemoHome.Ids.PRINTER)!!.observedAt.value
+    override fun timeLabel(epochMillis: Long): String = (epochMillis / 60_000 % 1_440).let { m -> "Today ${(m / 60).toString().padStart(2, '0')}:${(m % 60).toString().padStart(2, '0')}" }
     override fun activityCsv(): String = ""
     override fun diagnosticsReport(header: List<String>): String = NOT_IN_DEMO
     override val manualAdd: List<ManualAdd> = emptyList()

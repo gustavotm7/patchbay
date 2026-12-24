@@ -39,7 +39,7 @@ internal data class StoredAutomation(
 
 /** "When [device] does [event]" (a [DeviceEvent] name). */
 @Serializable
-internal data class StoredTrigger(val device: String, val event: String)
+internal data class StoredTrigger(val device: String, val event: String, val sensor: String? = null, val celsius: Double? = null)
 
 /** An [AutomationCondition]: the window's ends as [DayPoint.text] strings, and the away flag. */
 @Serializable

@@ -1,6 +1,8 @@
 package dev.patchbay.core.home
 
+import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.DeviceId
+import dev.patchbay.core.model.DeviceSnapshot
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.result.invalid
@@ -59,7 +61,7 @@ internal class Automations(
         val raw = ctx.store?.setting("automations") ?: return
         val decoded: List<StoredAutomation> = try { ctx.json.decodeFromString(raw) } catch (e: Exception) { emptyList() }
         // A trigger this version doesn't know (a newer file, or damage) is dropped, never fatal.
-        stored = decoded.filter { a -> a.trigger == null || DeviceEvent.entries.any { it.name == a.trigger.event } }
+        stored = decoded.filter { a -> a.trigger == null || DeviceEvent.entries.any { it.name == a.trigger.event && (!it.isTemperature || a.trigger.celsius != null) } }
         if (stored.size != decoded.size) ctx.log?.warn("home", "dropped ${decoded.size - stored.size} automations with an unknown trigger")
         // A condition that can no longer be read must not quietly turn into "always": switch that automation off, where its owner will see it.
         val damaged = stored.count { it.enabled && Conditions.isDamaged(it.condition) }
@@ -73,7 +75,7 @@ internal class Automations(
     fun publish() {
         _automations.value = stored.map { a ->
             val trigger = a.trigger?.let { t ->
-                DeviceTrigger(DeviceId(t.device), deviceName(t.device), DeviceEvent.entries.first { it.name == t.event })
+                DeviceTrigger(DeviceId(t.device), deviceName(t.device), DeviceEvent.entries.first { it.name == t.event }, TriggerDetail(t.sensor, t.celsius))
             }
             Automation(a.id, a.name, a.sceneId, scenes.find(a.sceneId)?.name, a.hour, a.minute, a.days.toSet(), a.enabled, a.sun, a.offset, trigger, Conditions.fromStored(a.condition))
         }
@@ -119,7 +121,7 @@ internal class Automations(
         }
     }
 
-    suspend fun saveDeviceAutomation(name: String, sceneId: String, device: DeviceId, event: DeviceEvent, condition: AutomationCondition? = null, id: String? = null): PatchbayResult<Unit> {
+    suspend fun saveDeviceAutomation(name: String, sceneId: String, device: DeviceId, event: DeviceEvent, condition: AutomationCondition? = null, id: String? = null, detail: TriggerDetail = TriggerDetail()): PatchbayResult<Unit> {
         val clean = Names.clean(name) ?: return invalid(Names.RULE)
         if (scenes.find(sceneId) == null) return PatchbayResult.Err(PatchbayError.InvalidArgument("Pick a scene to run"))
         val live = ctx.devices.value.firstOrNull { it.device.id == device }
@@ -127,10 +129,16 @@ internal class Automations(
         if (event !in DeviceEvent.availableFor(live.device.capabilities)) {
             return PatchbayResult.Err(PatchbayError.InvalidArgument("${live.device.name} can't tell Patchbay when it ${event.label}"))
         }
+        if (event.isPresence && detail.sensor !in DeviceEvent.presenceSensors(live.device.capabilities)) return invalid("Pick a room")
+        if (event.isTemperature) {
+            if (detail.sensor !in DeviceEvent.thermometers(live.device.capabilities)) return invalid("Pick a thermometer")
+            if (detail.celsius == null || detail.celsius !in TriggerDetail.COLDEST..TriggerDetail.WARMEST) return invalid("Pick a temperature between ${TriggerDetail.COLDEST.toInt()} and ${TriggerDetail.WARMEST.toInt()} °C")
+        }
+        val stored = StoredTrigger(device.value, event.name, detail.sensor.takeIf { event.isPresence || event.isTemperature }, detail.celsius.takeIf { event.isTemperature })
         conditionProblem(condition)?.let { return PatchbayResult.Err(it) }
         return put(
             StoredAutomation(
-                id ?: UUID.randomUUID().toString().take(8), clean, sceneId, 0, 0, (1..7).toList(), true, null, 0, StoredTrigger(device.value, event.name),
+                id ?: UUID.randomUUID().toString().take(8), clean, sceneId, 0, 0, (1..7).toList(), true, null, 0, stored,
                 condition?.takeUnless { it.isEmpty }?.let(Conditions::toStored),
             ),
             editing = id != null,
@@ -157,23 +165,75 @@ internal class Automations(
         for (a in stored) {
             val t = a.trigger ?: continue
             if (!a.enabled || t.device != device.value || t.event != event.name) continue
-            val who = deviceName(t.device) ?: "A device"
-            val title = "Automation: ${a.name}"
-            val scene = scenes.find(a.sceneId)
-            if (scene == null) { activity.record(title, "Skipped: its scene was deleted"); continue }
-            (check(a, ctx.clock()) as? Conditions.Verdict.Fails)?.let { activity.record(title, "Not run: $who ${event.label}, but it ${it.why}"); continue }
-            if (blocked) {
-                activity.record(title, "Not run: $who ${event.label} right after an automation ran, and automations don't start each other")
-                continue
-            }
-            // Second line of defence, for loops the 30-second window misses (a device that reports late, two automations that undo each other): a hard cap.
-            if (tooBusy(a.id, ctx.clock())) {
-                activity.record(title, "Not run: it has already run $MAX_RUNS_PER_WINDOW times in the last ${RUN_WINDOW_MS / 60_000} minutes, so it is being held back. Check that it isn't undoing itself")
-                continue
-            }
-            activity.record(title, "Running scene ${scene.name} because $who ${event.label}")
-            launchScene(scene.id)
+            start(a, "${deviceName(t.device) ?: "A device"} ${event.label}", blocked)
         }
+    }
+
+    /** What each presence sensor said last. A first reading, or the first after a long time away, is not an arrival. */
+    private val presence = ConcurrentHashMap<Pair<DeviceId, String>, Boolean>()
+
+    /** For each temperature automation, whether its limit was passed at the last reading. Kept while away: coming home to a warm house is what it is for. */
+    private val passed = ConcurrentHashMap<String, Boolean>()
+
+    fun forgetPresence() {
+        presence.clear()
+    }
+
+    /**
+     * Every report from a device that can be reached: room sensors and thermometers. Unlike lights, these are not switched by scenes, so the 30-second rule is not
+     * applied to them; the cap on runs is.
+     */
+    fun onReport(s: DeviceSnapshot) {
+        for (r in s.states) {
+            if (r !is CapabilityState.OccupancyReading) continue
+            val before = presence.put(s.deviceId to r.sensorName, r.occupied)
+            if (before == null || before == r.occupied) continue
+            val event = if (r.occupied) DeviceEvent.SOMEONE_THERE else DeviceEvent.NOBODY_THERE
+            for (a in stored) {
+                val t = a.trigger ?: continue
+                if (a.enabled && t.device == s.deviceId.value && t.event == event.name && t.sensor == r.sensorName) start(a, said(t), blocked = false)
+            }
+        }
+        for (a in stored) {
+            val t = a.trigger ?: continue
+            if (t.device != s.deviceId.value) continue
+            val warmer = when (t.event) { DeviceEvent.WARMER_THAN.name -> true; DeviceEvent.COLDER_THAN.name -> false; else -> continue }
+            val limit = t.celsius ?: continue
+            val now = temperature(s, t.sensor) ?: continue
+            val key = "${a.id} ${t.sensor} ${t.event} $limit" // an edited automation starts afresh
+            val was = passed[key]
+            // Once passed, it has to go back half a degree before it can be passed again.
+            val back = if (was == true) TriggerDetail.SWING else 0.0
+            val isNow = if (warmer) now > limit - back else now < limit + back
+            passed[key] = isNow
+            if (was == false && isNow && a.enabled) start(a, said(t), blocked = false)
+        }
+    }
+
+    private fun temperature(s: DeviceSnapshot, sensor: String?): Double? =
+        if (sensor != null) s.states.firstNotNullOfOrNull { r -> (r as? CapabilityState.RoomTemperatureReading)?.takeIf { it.sensorName == sensor }?.temperature?.value }
+        else s.state<CapabilityState.ThermostatState>()?.current?.value ?: s.state<CapabilityState.TemperatureReading>()?.temperature?.value
+
+    private fun said(t: StoredTrigger): String =
+        DeviceTrigger.sentence(deviceName(t.device) ?: "a device", DeviceEvent.entries.first { it.name == t.event }, TriggerDetail(t.sensor, t.celsius))
+
+    /** Runs [a]'s scene because of [why], unless its conditions or the limits in the class comment say not to. */
+    private fun start(a: StoredAutomation, why: String, blocked: Boolean) {
+        val title = "Automation: ${a.name}"
+        val scene = scenes.find(a.sceneId)
+        if (scene == null) { activity.record(title, "Skipped: its scene was deleted"); return }
+        (check(a, ctx.clock()) as? Conditions.Verdict.Fails)?.let { activity.record(title, "Not run: $why, but it ${it.why}"); return }
+        if (blocked) {
+            activity.record(title, "Not run: $why right after an automation ran, and automations don't start each other")
+            return
+        }
+        // Second line of defence, for loops the 30-second window misses (a device that reports late, two automations that undo each other): a hard cap.
+        if (tooBusy(a.id, ctx.clock())) {
+            activity.record(title, "Not run: it has already run $MAX_RUNS_PER_WINDOW times in the last ${RUN_WINDOW_MS / 60_000} minutes, so it is being held back. Check that it isn't undoing itself")
+            return
+        }
+        activity.record(title, "Running scene ${scene.name} because $why")
+        launchScene(scene.id)
     }
 
     suspend fun save(name: String, sceneId: String, hour: Int, minute: Int, days: Set<Int>, sun: String?, offsetMinutes: Int, condition: AutomationCondition? = null, id: String? = null): PatchbayResult<Unit> {

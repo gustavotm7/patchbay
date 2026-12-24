@@ -15,11 +15,13 @@ import dev.patchbay.core.home.KeysUsed
 import dev.patchbay.core.home.LedgerEntry
 import dev.patchbay.core.home.LiveDevice
 import dev.patchbay.core.home.LiveHome
+import dev.patchbay.core.home.OffTarget
 import dev.patchbay.core.home.QuietHours
 import dev.patchbay.core.home.ScanState
 import dev.patchbay.core.home.Scene
 import dev.patchbay.core.home.Shortcut
 import dev.patchbay.core.home.SwitchedOff
+import dev.patchbay.core.home.TriggerDetail
 import dev.patchbay.core.model.AdapterId
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceId
@@ -85,6 +87,12 @@ internal open class FakeLiveHome(private val home: Home, devicesOverride: List<L
         ),
     )
     override fun timeLabel(epochMillis: Long): String = "Today 19:${(30 + epochMillis / 1000).toString().padStart(2, '0')}"
+    override val offTimers: MutableStateFlow<Map<OffTarget, Long>> = MutableStateFlow(emptyMap())
+    val timersSet = CopyOnWriteArrayList<Pair<OffTarget, Int?>>()
+    override suspend fun setOffTimer(target: OffTarget, minutes: Int?) {
+        timersSet += target to minutes
+        offTimers.value = if (minutes == null) offTimers.value - target else offTimers.value + (target to minutes * 1_000L)
+    }
     override fun activityCsv(): String = "csv"
     /** What the screens asked of the home, in order; a test reads these and sets the answers below. */
     val sent = CopyOnWriteArrayList<Pair<DeviceId, Command>>()
@@ -128,14 +136,14 @@ internal open class FakeLiveHome(private val home: Home, devicesOverride: List<L
     )
     /** What the automation form asked to save for a device trigger; the answer is set by a test. */
     data class DeviceAutomationRequest(
-        val name: String, val sceneId: String, val device: DeviceId, val event: DeviceEvent, val condition: AutomationCondition? = null,
+        val name: String, val sceneId: String, val device: DeviceId, val event: DeviceEvent, val condition: AutomationCondition? = null, val detail: TriggerDetail = TriggerDetail(),
     )
     val deviceAutomationRequests = CopyOnWriteArrayList<DeviceAutomationRequest>()
     @Volatile var deviceAutomationResult: PatchbayResult<Unit> = PatchbayResult.Ok(Unit)
     override suspend fun saveDeviceAutomation(
-        name: String, sceneId: String, device: DeviceId, event: DeviceEvent, condition: AutomationCondition?, id: String?,
+        name: String, sceneId: String, device: DeviceId, event: DeviceEvent, condition: AutomationCondition?, id: String?, detail: TriggerDetail,
     ): PatchbayResult<Unit> {
-        deviceAutomationRequests += DeviceAutomationRequest(name, sceneId, device, event, condition)
+        deviceAutomationRequests += DeviceAutomationRequest(name, sceneId, device, event, condition, detail)
         return deviceAutomationResult
     }
 

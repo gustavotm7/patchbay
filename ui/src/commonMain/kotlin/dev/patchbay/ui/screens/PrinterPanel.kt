@@ -74,6 +74,8 @@ fun PrinterPanel(
     modifier: Modifier = Modifier,
     onPrintAction: (PrintAction) -> Unit = {},
     onLight: (Boolean) -> Unit = {},
+    /** A moment in the owner's own time ("Today 21:06"). */
+    timeLabel: (epochMillis: Long) -> String,
 ) {
     val c = Patchbay.colors
     val job = snapshot.state<CapabilityState.PrintJobState>() ?: return
@@ -118,7 +120,7 @@ fun PrinterPanel(
                     VSpace(Space.s)
                     job.remainingMinutes?.let { rem ->
                         PText("${Fmt.duration(rem)} left", Patchbay.type.valueS, c.text)
-                        PText("ETA ${Fmt.timeOfDay(snapshot.observedAt.value + rem * 60_000L)} UTC", Patchbay.type.caption, c.textTertiary)
+                        PText("Done ${timeLabel(snapshot.observedAt.value + rem * 60_000L).replaceFirstChar { it.lowercase() }}", Patchbay.type.caption, c.textTertiary)
                     }
                 }
             }

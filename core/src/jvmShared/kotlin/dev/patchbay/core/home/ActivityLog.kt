@@ -48,6 +48,7 @@ internal class ActivityLog(private val ctx: HomeContext) {
         return when (t.toLocalDate()) {
             today -> "Today $hhmm"
             today.minusDays(1) -> "Yesterday $hhmm"
+            today.plusDays(1) -> "Tomorrow $hhmm"
             else -> "${t.dayOfMonth} ${t.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.ENGLISH)} $hhmm"
         }
     }

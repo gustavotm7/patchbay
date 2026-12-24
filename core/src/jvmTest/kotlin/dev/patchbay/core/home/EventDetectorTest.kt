@@ -101,7 +101,9 @@ class EventDetectorTest {
     fun eventsAreOfferedOnlyForWhatADeviceReports() {
         use(listOf(Capability.Power), listOf(DeviceEvent.TURNED_ON, DeviceEvent.TURNED_OFF))
         use(listOf(Capability.PrintJob), listOf(DeviceEvent.PRINT_FINISHED, DeviceEvent.PRINT_FAILED))
-        use(listOf(Capability.TemperatureSensor), emptyList())
+        use(listOf(Capability.TemperatureSensor), listOf(DeviceEvent.WARMER_THAN, DeviceEvent.COLDER_THAN))
+        use(listOf(Capability.OccupancySensor("Bedroom"), Capability.RoomTemperature("Bedroom")), listOf(DeviceEvent.SOMEONE_THERE, DeviceEvent.NOBODY_THERE, DeviceEvent.WARMER_THAN, DeviceEvent.COLDER_THAN))
+        use(listOf(Capability.HumiditySensor), emptyList())
     }
 
     private fun use(caps: List<Capability>, expected: List<DeviceEvent>) {
