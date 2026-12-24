@@ -97,11 +97,11 @@ what was fixed since: `docs/adr/0018-review-follow-ups.md`. Everything it left o
 
 ## Get the builds
 
-Latest build: version **0.1.136 (df0e15b)**, CI run `51390107284` (all 9 jobs green; the links below are all from it). Settings → About shows that label. You need to be signed in to GitHub. The links work until **2027-03-23**.
+Latest build: version **0.1.138 (f79926e)**, CI run `51488243245` (all 9 jobs green; the links below are all from it). Settings → About shows that label. You need to be signed in to GitHub. The links work until **2027-03-23**.
 
-- Android (install `app-android-debug.apk` from inside; the unsigned release one is for the store): https://github.com/gustavotm7/patchbay/actions/runs/51390107284/artifacts/17688345043
-- Windows portable (no install): https://github.com/gustavotm7/patchbay/actions/runs/51390107284/artifacts/17687028785
-- Windows MSI (optional installer): https://github.com/gustavotm7/patchbay/actions/runs/51390107284/artifacts/17686694327
+- Android (install `app-android-debug.apk` from inside; the unsigned release one is for the store): https://github.com/gustavotm7/patchbay/actions/runs/51488243245/artifacts/17728003054
+- Windows portable (no install): https://github.com/gustavotm7/patchbay/actions/runs/51488243245/artifacts/17728716314
+- Windows MSI (optional installer): https://github.com/gustavotm7/patchbay/actions/runs/51488243245/artifacts/17728012899
 
 Android test builds are each signed with a throwaway key, so a new one can't update an old one: make a backup in Settings, uninstall, install, restore (or add the fixed debug key, `docs/RELEASE.md`).
 
