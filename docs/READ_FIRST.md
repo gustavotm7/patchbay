@@ -6,7 +6,7 @@ Your first tests went well, so the goal is now a Play Store beta with real peopl
 ## 1. Install on your phone
 
 - Download `patchbay-android` (link in `docs/STATUS.md`, "Get the builds"), unzip it on the phone and open `app-android-debug.apk`.
-- If an older test build is installed: Settings → Backup → **Save to a file**, uninstall, install the new one, then **Restore a backup** on its first screen. (From 0.1.147 on; older builds only have **Copy backup**: keep it in a note and choose **Paste it** when restoring.)
+- If an older test build is installed: Settings → Backup → **Save to a file**, uninstall, install the new one, then **Restore a backup** on its first screen. (From 0.1.150 on; older builds only have **Copy backup**: keep it in a note and choose **Paste it** when restoring.)
 - Settings → About shows the version and commit. Quote it when you report back.
 
 ## 2. The ten steps (45 minutes)

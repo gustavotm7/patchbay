@@ -9,7 +9,7 @@ Read this, then `docs/PLAN.md` (what we are doing and why) and `docs/STATUS.md` 
 - First phone test (2026-12-23): printer, Google speakers and Kasa plugs found; Lepro lights and LG TVs not. Fixes are in (HARDWARE_TEST FD1.x, ADR 0022) but not confirmed. The Lepro lights use the LampUX app, so they should be Tuya; the owner tries one light first (`docs/TUYA_KEYS.md`). One paste now sets up all lights; the owner also has a small QR sign-in helper that is not in the repository (it signs in to Tuya, so adding it needs their approval).
 - Branch `ci/verification-bootstrap` holds everything; `main` is the 2026-11-05 baseline and still the default branch (only the owner can change that).
 - **Android code compiles only in CI.** Push to a trial branch first (`try/android-start` exists for this), and fast-forward the work branch when all nine jobs are green.
-- `tools/android-smoke.sh` starts the debug and the minified release app on an emulator. Test changes to it against a stand-in adb (`ADB=...`); its commits list the cases.
+- `tools/android-smoke.sh` starts the debug and the minified release app on an emulator. `tools/android-backup-smoke.sh` saves a backup, reinstalls and restores it. Test changes to it against a stand-in adb (`ADB=...`); its commits list the cases.
 - Known flakes: the SBOM job sometimes fails to download a Gradle plugin (a rerun is green); the desktop start check once took a blank screenshot and now waits up to 40 s.
 - Dependency verification needs signatures as well as checksums (`docs/SUPPLY_CHAIN.md`). Never make it lenient; for a new signer run the `verification-bootstrap` workflow.
   "Repository MavenRepo is disabled" with HTTP 429 is Maven Central's rate limit, not verification: wait and rerun.
