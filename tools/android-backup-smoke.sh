@@ -21,10 +21,12 @@ die() {
 }
 
 # The middle of the first element whose text or description is $1 (upper or lower case), or begins with it when it ends in "*"; or nothing.
+# "field:" in front looks at descriptions only: a field's label says the same words, and tapping that does nothing.
 where() {
-  local t="${1%\*}" end='"'; [ "$t" != "$1" ] && end=""
+  local w="${1#field:}" end='"' t also; t="${w%\*}"; [ "$t" != "$w" ] && end=""
+  also=(-e " text=\"$t$end"); [ "$w" != "$1" ] && also=()
   sh_ uiautomator dump /sdcard/pb-smoke.xml > /dev/null; sh_ cat /sdcard/pb-smoke.xml > "$OUT/screen.xml"
-  tr '>' '\n' < "$OUT/screen.xml" | sed "s/&apos;/'/g; s/&#39;/'/g" | grep -iF -e " text=\"$t$end" -e " content-desc=\"$t$end" | head -1 \
+  tr '>' '\n' < "$OUT/screen.xml" | sed "s/&apos;/'/g; s/&#39;/'/g" | grep -iF "${also[@]}" -e " content-desc=\"$t$end" | head -1 \
     | sed -nE 's/.*bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]".*/\1 \2 \3 \4/p' | awk '{print int(($1+$3)/2), int(($2+$4)/2)}'
 }
 see() { for _ in $(seq 1 "${2:-20}"); do at="$(where "$1")"; [ -n "$at" ] && return 0; sleep 1; done; return 1; }
@@ -40,7 +42,7 @@ scroll_tap() {
   die "never saw \"$1\", scrolling down"
 }
 type_into() { # the field described as $1
-  scroll_tap "$1"; "$ADB" shell input text "$2"; sleep 1
+  scroll_tap "field:$1"; "$ADB" shell input text "$2"; sleep 1
   if sh_ dumpsys input_method | grep -q "mInputShown=true"; then "$ADB" shell input keyevent KEYCODE_BACK; sleep 1; fi
 }
 start() { sh_ am start -W -n "$PKG/.android.MainActivity" > "$OUT/start.txt"; see "Find my devices" 60 || die "the first screen never came"; }
