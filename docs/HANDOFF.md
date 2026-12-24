@@ -10,6 +10,8 @@ Read this, then `docs/PLAN.md` (what we are doing and why) and `docs/STATUS.md` 
 - Branch `ci/verification-bootstrap` holds everything; `main` is the 2026-11-05 baseline and still the default branch (only the owner can change that).
 - **Android code compiles only in CI.** Push to a trial branch first (`try/android-start` exists for this), and fast-forward the work branch when all nine jobs are green.
 - `tools/android-smoke.sh` starts the debug and the minified release app on an emulator. `tools/android-backup-smoke.sh` saves a backup, reinstalls and restores it. Test changes to it against a stand-in adb (`ADB=...`); its commits list the cases.
+- Before pushing, run the compiled-code check as well as `tools/check-policy.sh`: build the jars (`:core:jvmJar :simulators:jvmJar :ui:desktopJar :app-windows:jar`), then
+  `python3 -I tools/check-bytecode.py <the jars>`. It sees what the source check cannot, and CI fails on it.
 - Known flakes: the SBOM job sometimes fails to download a Gradle plugin (a rerun is green); the desktop start check once took a blank screenshot and now waits up to 40 s.
 - Dependency verification needs signatures as well as checksums (`docs/SUPPLY_CHAIN.md`). Never make it lenient; for a new signer run the `verification-bootstrap` workflow.
   "Repository MavenRepo is disabled" with HTTP 429 is Maven Central's rate limit, not verification: wait and rerun.
