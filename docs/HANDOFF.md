@@ -2,9 +2,9 @@
 
 Read this, then `docs/PLAN.md` (what we are doing and why) and `docs/STATUS.md` (what works). History: `docs/archive/HANDOFF-2026-11.md`.
 
-## Current state (2026-12-23)
+## Current state (2026-12-24)
 
-- **Goal:** a Play Store closed test with real people. `docs/PLAN.md` has the milestones; milestones 1 and 1b (first five minutes, everyday polish) are done. **Next is
+- **Goal:** a Play Store closed test with real people. `docs/PLAN.md` has the milestones; milestones 1, 1b and 1c (first five minutes, everyday polish, work while the owner was away) are done. **Next is
   milestone 2: the owner's ten steps on a phone** (`docs/HARDWARE_TEST.md`), then fixing what it finds.
 - First phone test (2026-12-23): printer, Google speakers and Kasa plugs found; Lepro lights and LG TVs not. Fixes are in (HARDWARE_TEST FD1.x, ADR 0022) but not confirmed. The Lepro lights use the LampUX app, so they should be Tuya; the owner tries one light first (`docs/TUYA_KEYS.md`). One paste now sets up all lights; the owner also has a small QR sign-in helper that is not in the repository (it signs in to Tuya, so adding it needs their approval).
 - Branch `ci/verification-bootstrap` holds everything; `main` is the 2026-11-05 baseline and still the default branch (only the owner can change that).

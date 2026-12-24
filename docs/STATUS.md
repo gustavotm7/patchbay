@@ -2,7 +2,7 @@
 
 > Continuing in a new session? Start with `docs/HANDOFF.md`: it has a copy-paste prompt and the next steps.
 
-Last updated: 2026-12-23. Work branch: **`ci/verification-bootstrap`** (ahead of `main`).
+Last updated: 2026-12-24. Work branch: **`ci/verification-bootstrap`** (ahead of `main`).
 `main` holds the Phase 0 baseline. No pull request is open (the author's GitHub token can't create one): open one from the compare page when you want a reviewed baseline.
 
 ## Now (2026-12-23): towards a Play Store beta
@@ -50,7 +50,7 @@ what was fixed since: `docs/adr/0018-review-follow-ups.md`. Everything it left o
 
 | Area | State | Verified how |
 |---|---|---|
-| CI | **9 jobs:** policy (with the compiled-code self-test), JVM tests (cold cache, compiled-code check), screenshots (including the UI behaviour tests), Android APK (R8 + lint + permission allowlist), Android app started on an emulator (debug and minified release), Windows MSI and portable zip (compiled-code check, the app started), desktop start-up, interop, SBOM. All 9 green at `e318c66` (run 133) | GitHub Actions on `ci/verification-bootstrap` |
+| CI | **9 jobs:** policy (with the compiled-code self-test), JVM tests (cold cache, compiled-code check), screenshots (including the UI behaviour tests), Android APK (R8 + lint + permission allowlist), Android app started on an emulator (debug and minified release), Windows MSI and portable zip (compiled-code check, the app started), desktop start-up, interop, SBOM. All 9 green at `7c47b9a` (run 143) | GitHub Actions on `ci/verification-bootstrap` |
 | Dependency verification | Strict checksums for every artifact, plus publisher signatures against a committed keyring (ADR 0019); covers Android/Compose/AGP 9.4.1 | Every build |
 | Demo home | The real screens on pretend devices that answer to every control; nothing touches the network | Behaviour tests and renders (`docs/design/screens/`) |
 | **NetGuard** | LAN-only TCP/UDP/multicast; no DNS, no proxies; non-LAN inbound dropped | 18 unit tests (policy + sockets) |
@@ -98,11 +98,11 @@ what was fixed since: `docs/adr/0018-review-follow-ups.md`. Everything it left o
 
 ## Get the builds
 
-Latest build: version **0.1.138 (f79926e)**, CI run `51488243245` (all 9 jobs green; the links below are all from it). Settings → About shows that label. You need to be signed in to GitHub. The links work until **2027-03-23**.
+Latest build: version **0.1.143 (7c47b9a)**, CI run `51506678572` (all 9 jobs green; the links below are all from it). Settings → About shows that label. You need to be signed in to GitHub. The links work until **2027-03-23**.
 
-- Android (install `app-android-debug.apk` from inside; the unsigned release one is for the store): https://github.com/gustavotm7/patchbay/actions/runs/51488243245/artifacts/17728003054
-- Windows portable (no install): https://github.com/gustavotm7/patchbay/actions/runs/51488243245/artifacts/17728716314
-- Windows MSI (optional installer): https://github.com/gustavotm7/patchbay/actions/runs/51488243245/artifacts/17728012899
+- Android (install `app-android-debug.apk` from inside; the unsigned release one is for the store): https://github.com/gustavotm7/patchbay/actions/runs/51506678572/artifacts/17734399583
+- Windows portable (no install): https://github.com/gustavotm7/patchbay/actions/runs/51506678572/artifacts/17736306773
+- Windows MSI (optional installer): https://github.com/gustavotm7/patchbay/actions/runs/51506678572/artifacts/17735368396
 
 Android test builds are each signed with a throwaway key, so a new one can't update an old one: make a backup in Settings, uninstall, install, restore (or add the fixed debug key, `docs/RELEASE.md`).
 
