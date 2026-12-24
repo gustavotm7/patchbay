@@ -67,10 +67,14 @@ internal class DeviceWatcher(
         answered.remove(device); dropped.remove(device); down.remove(device)
     }
 
-    /** Patchbay was on another network, off Wi-Fi or asleep: what was known before is no baseline for "just changed" (except a running print). */
-    fun startAfresh() {
+    /** So long has passed that what was known before is no baseline for "just changed" (except a running print). */
+    fun forgetStates() {
         detector.startAfresh()
         lastSummary.replaceAll { _, s -> Summary(Reachability.NEVER_CONNECTED, null, s.stage, null) }
+    }
+
+    /** Patchbay may be on another network now: that a device doesn't answer here says nothing about it. */
+    fun forgetWhoAnswered() {
         answered.clear(); dropped.clear(); down.clear()
     }
 

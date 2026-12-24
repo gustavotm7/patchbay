@@ -135,6 +135,30 @@ class ComingAndGoingTest {
     }
 
     @Test
+    fun aDozingPhoneStillNoticesWhatHappenedMeanwhile(): Unit = runBlocking {
+        ready()
+        val asleep = home.devices.value.first().let { d -> plugs.first { it.address == d.address } }
+        val dead = plugs.first { it !== asleep }
+        fun lines() = home.activity.value.map { it.deviceName to it.event }
+        // Five minutes of doze while it watches in the background: one plug is switched on, another loses power.
+        pace.slow = true
+        delay(300)
+        asleep.on = true; dead.offline = true
+        now += 5 * 60_000L
+        home.setInFront(true)
+        withTimeout(8_000) { while (said.isEmpty()) delay(20) }
+        assertEquals(listOf("${dead.alias} stopped answering."), said.toList())
+        assertTrue(lines().any { it.first == asleep.alias && it.second.startsWith("Turned on") }, lines().toString())
+        // After a night, the same change is old news.
+        asleep.on = false
+        now += 9 * 3_600_000L
+        val before = lines().size
+        home.setInFront(true)
+        withTimeout(5_000) { while (home.devices.value.first { it.device.name == asleep.alias }.snapshot?.let { it.reachability == Reachability.ONLINE && it.state<CapabilityState.PowerState>()?.on == false } != true) delay(20) }
+        assertEquals(before, lines().size, lines().toString())
+    }
+
+    @Test
     fun inTheBackgroundDevicesAreAskedLessOften(): Unit = runBlocking {
         ready()
         home.setInFront(false)

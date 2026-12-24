@@ -72,6 +72,9 @@ private const val NUDGE_GAP_MS = 10_000L
 
 /** A gap this long between two beats means the phone or laptop was asleep, or Android had frozen the app. */
 private const val SLEPT_MS = 60_000L
+
+/** Up to here a gap is a phone dozing while it watches: what changed meanwhile is still worth reacting to. */
+private const val LONG_AGO_MS = 10 * 60_000L
 private const val OBSERVER_RETRY_MS = 5_000L
 private const val OBSERVER_RETRY_MAX_MS = 60_000L
 
@@ -315,7 +318,7 @@ public class LanHome(
         if (this.connected == connected) return
         this.connected = connected
         log?.info("home", if (connected) "back on a local network" else "not on a local network: waiting")
-        if (connected) startAfresh(Reachability.NEVER_CONNECTED)
+        if (connected) beenElsewhere(Reachability.NEVER_CONNECTED)
         scope.launch {
             joining.withLock {
                 when {
@@ -348,7 +351,8 @@ public class LanHome(
         if (gap < SLEPT_MS || !connected) return false
         lastBeat = clock()
         log?.info("home", "awake again after ${gap / 1_000} s")
-        startAfresh(Reachability.NEVER_CONNECTED)
+        markStale(Reachability.NEVER_CONNECTED)
+        if (gap >= LONG_AGO_MS) watcher.forgetStates()
         scope.launch { joining.withLock { rejoin() } }
         return true
     }
@@ -358,7 +362,7 @@ public class LanHome(
         observers.clear()
         running.forEach { it.cancel() }
         withTimeoutOrNull(OBSERVER_RETRY_MS) { running.joinAll() }
-        startAfresh(Reachability.OFFLINE)
+        beenElsewhere(Reachability.OFFLINE)
     }
 
     private fun rejoin() {
@@ -366,10 +370,15 @@ public class LanHome(
         for (d in _devices.value) if (!d.needsPairing) owners[d.device.id]?.let { startObserving(it, d.device.id) }
     }
 
-    /** What was last known stays on screen, but marked [mark]: it may be hours old, so nothing may act on it until the device has answered again. */
-    private fun startAfresh(mark: Reachability) {
-        watcher.startAfresh()
+    private fun beenElsewhere(mark: Reachability) {
+        watcher.forgetStates()
+        watcher.forgetWhoAnswered()
         healer.startAfresh()
+        markStale(mark)
+    }
+
+    /** What was last known stays on screen, but marked [mark]: it may be hours old, so nothing may act on it until the device has answered again. */
+    private fun markStale(mark: Reachability) {
         _devices.update { list -> list.map { d -> d.snapshot?.let { d.copy(snapshot = it.copy(reachability = mark)) } ?: d } }
     }
 
