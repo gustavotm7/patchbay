@@ -71,6 +71,9 @@ public class WebOsSimulator(
     /** False for sets that don't let an unsigned app press keys. */
     @Volatile public var allowsKeys: Boolean = true
 
+    /** False for sets that refuse to say which app is in front. */
+    @Volatile public var tellsFront: Boolean = true
+
     /** Keys pressed over the key connection, by LG's names. */
     public val pressed: MutableList<String> = CopyOnWriteArrayList()
 
@@ -202,7 +205,7 @@ public class WebOsSimulator(
                         "tv/getExternalInputList" -> """{"returnValue":true,"devices":[${inputs.joinToString(",") { (i, l) -> """{"id":"$i","label":"$l","appId":"com.webos.app.${i.lowercase().replace("_", "")}"}""" }}]}"""
                         "tv/switchInput" -> { (payload["inputId"] as? JsonPrimitive)?.content?.let { input = it; front = "com.webos.app." + it.lowercase().replace("_", "") }; """{"returnValue":true}""" }
                         "com.webos.applicationManager/listLaunchPoints" -> """{"returnValue":true,"subscribed":false,"launchPoints":[${apps.joinToString(",") { (i, t) -> """{"id":"$i","title":"$t","launchPointId":"${i}_default","removable":true,"icon":"/resources/${"x".repeat(appPadding)}/icon.png"}""" }}]}"""
-                        "com.webos.applicationManager/getForegroundAppInfo" -> """{"returnValue":true,"appId":"$front","windowId":"","processId":"1001"}"""
+                        "com.webos.applicationManager/getForegroundAppInfo" -> if (!tellsFront) null else """{"returnValue":true,"appId":"$front","windowId":"","processId":"1001"}"""
                         "system.launcher/launch" -> (payload["id"] as? JsonPrimitive)?.content?.takeIf { id -> apps.any { it.first == id } }?.let { front = it; """{"returnValue":true,"sessionId":"abc"}""" }
                         "com.webos.service.networkinput/getPointerInputSocket" -> if (allowsKeys) """{"returnValue":true,"socketPath":"wss://$address:3001$keyPath"}""" else null
                         "media.controls/play", "media.controls/pause", "media.controls/stop" -> """{"returnValue":true}"""

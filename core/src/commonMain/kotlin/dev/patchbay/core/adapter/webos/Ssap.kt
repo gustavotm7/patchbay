@@ -165,8 +165,7 @@ public object Ssap {
      * paired, over TLS with its pinned key, whatever host and scheme the reply names.
      */
     public fun keySocketPath(p: JsonObject): String? {
-        val url = p.str("socketPath") ?: return null
-        val rest = url.substringAfter("://", "").takeIf { url.startsWith("wss://") || url.startsWith("ws://") } ?: return null
+        val rest = p.str("socketPath")?.substringAfter("://", "") ?: return null
         return ("/" + rest.substringAfter('/', "")).takeIf(KEY_PATH::matches)
     }
 

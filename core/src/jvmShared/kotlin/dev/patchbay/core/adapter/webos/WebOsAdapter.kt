@@ -100,6 +100,7 @@ public class WebOsAdapter(
         /** What this session has already been asked, so that a TV that refuses isn't asked every few seconds. */
         var appsAsked = false
         var keysAsked = false
+        var tellsFront = true
     }
 
     /** The connection remote keys go over, opened with the first press. */
@@ -347,7 +348,10 @@ public class WebOsAdapter(
         // What it can do beyond the basics is asked once for each connection, while it is on.
         if (on && !s.appsAsked) { s.appsAsked = true; (request(s, "com.webos.applicationManager/listLaunchPoints") as? PatchbayResult.Ok)?.let { r -> Ssap.apps(r.value).takeIf { it.isNotEmpty() }?.let { apps[device] = it } } }
         if (on && !s.keysAsked) { s.keysAsked = true; if (keyPath(s) is PatchbayResult.Ok) takesKeys += device else takesKeys -= device }
-        val front = if (on) (request(s, "com.webos.applicationManager/getForegroundAppInfo") as? PatchbayResult.Ok)?.value?.let(Ssap::foreground) else null
+        val front = if (on && s.tellsFront) when (val r = request(s, "com.webos.applicationManager/getForegroundAppInfo")) {
+            is PatchbayResult.Ok -> Ssap.foreground(r.value)
+            is PatchbayResult.Err -> { if (r.error is PatchbayError.Unsupported) s.tellsFront = false; null }
+        } else null
         keySockets[device]?.let { k -> if (clock() - k.usedAt > KEYS_IDLE_MS && keySockets.remove(device, k)) k.ws.close() }
         val states = buildList {
             // Older firmware lacks getPowerState; if we can talk to it, it's on.

@@ -82,7 +82,7 @@ class SsapTest {
         assertEquals(null, Ssap.foreground(obj("""{"appId":""}""")))
         // Only the path counts: a reply can't send the keys, or the connection, anywhere else.
         assertEquals("/resources/4f1c/netinput.pointer.sock", Ssap.keySocketPath(obj("""{"socketPath":"wss://203.0.113.9:3001/resources/4f1c/netinput.pointer.sock"}""")))
-        for (bad in listOf("""{}""", """{"socketPath":"/x"}""", """{"socketPath":"http://1.2.3.4/x"}""", """{"socketPath":"wss://1.2.3.4"}""", """{"socketPath":"wss://1.2.3.4/x y"}""", """{"socketPath":"wss://1.2.3.4/x\r\nHost: y"}""")) assertEquals(null, Ssap.keySocketPath(obj(bad)), bad)
+        for (bad in listOf("""{}""", """{"socketPath":"/x"}""", """{"socketPath":"wss://1.2.3.4"}""", """{"socketPath":"wss://1.2.3.4/x y"}""", """{"socketPath":"wss://1.2.3.4/x\r\nHost: y"}""")) assertEquals(null, Ssap.keySocketPath(obj(bad)), bad)
         assertEquals("type:button\nname:ENTER\n\n", Ssap.press(Ssap.buttonFor(RemoteKey.SELECT)!!))
         assertEquals(setOf(RemoteKey.PLAY_PAUSE, RemoteKey.POWER), RemoteKey.entries.filter { Ssap.buttonFor(it) == null }.toSet())
     }

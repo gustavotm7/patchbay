@@ -28,7 +28,9 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -105,9 +107,10 @@ class WebOsContractTest {
 
     @Test
     fun aTvThatRefusesKeysOffersNone(): Unit = runBlocking {
-        tv.allowsKeys = false
+        tv.allowsKeys = false; tv.tellsFront = false
         val id = pairAndRestore()
-        seen(id) { it.state<CapabilityState.InputState>() != null }
+        withTimeout(5_000) { adapter.observe(id).filter { it.reachability == Reachability.ONLINE }.take(4).toList() }
+        for (refused in listOf("getForegroundAppInfo", "getPointerInputSocket")) assertEquals(1, tv.requests.count { refused in it }, "asked once, not every few seconds")
         assertTrue(adapter.capabilities(id).none { it is Capability.RemoteKeys })
         assertTrue(adapter.command(id, Command.PressKey(RemoteKey.UP)) is PatchbayResult.Err)
         assertEquals(PatchbayResult.Ok(Unit), adapter.command(id, Command.SetVolume(9)))
