@@ -3,6 +3,7 @@ package dev.patchbay.core.home
 import dev.patchbay.core.adapter.DeviceAdapter
 import dev.patchbay.core.adapter.DiscoveredDevice
 import dev.patchbay.core.adapter.ManualAdd
+import dev.patchbay.core.adapter.Pace
 import dev.patchbay.core.adapter.Pairing
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.PastedKey
@@ -53,12 +54,24 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val KEYS_AT_ONCE = 4
+private const val OFFLINE_SETTLE_MS = 15_000L
+private const val BEAT_MS = 15_000L
+
+/** Switching back and forth between windows doesn't ask every device each time. */
+private const val NUDGE_GAP_MS = 10_000L
+
+/** A gap this long between two beats means the phone or laptop was asleep, or Android had frozen the app. */
+private const val SLEPT_MS = 60_000L
 private const val OBSERVER_RETRY_MS = 5_000L
 private const val OBSERVER_RETRY_MAX_MS = 60_000L
 
@@ -80,6 +93,8 @@ public class LanHome(
     private val clock: () -> Long = { System.currentTimeMillis() },
     private val zone: ZoneId = ZoneId.systemDefault(),
     private val random: Random = Random.Default,
+    private val pace: Pace = Pace(),
+    offlineSettleMs: Long = OFFLINE_SETTLE_MS,
 ) : LiveHome {
 
     // Everything below is declared before `init` runs: restoring saved devices starts observers that use all of it at once.
@@ -95,6 +110,11 @@ public class LanHome(
     override val problem: StateFlow<String?> = _problem.asStateFlow()
     private val _report = MutableStateFlow<List<AdapterScan>>(emptyList())
     override val scanReport: StateFlow<List<AdapterScan>> = _report.asStateFlow()
+    @Volatile private var connected = true
+    @Volatile private var inFront = true
+    @Volatile private var lastBeat = clock()
+    @Volatile private var lastNudge = 0L
+    private val joining = Mutex()
     private val _rooms = MutableStateFlow<List<String>>(emptyList())
     override val rooms: StateFlow<List<String>> = _rooms.asStateFlow()
 
@@ -114,14 +134,14 @@ public class LanHome(
     private val notifier = Notifier(ctx)
     private val prefs = HomePreferences(ctx)
     private val sceneBook = Scenes(ctx, activityLog) { id, command -> send(id, command) }
-    private val schedule = Automations(ctx, sceneBook, activityLog, prefs.location, { awayMode.away.value.active }) { id -> runScene(id) }
+    private val schedule = Automations(ctx, sceneBook, activityLog, prefs.location, { awayMode.away.value.active }, { connected }) { id -> runScene(id) }
     private val adaptiveLights = AdaptiveLighting(ctx, activityLog) { id, command -> send(id, command) }
     private val awayMode = AwayMode(ctx, activityLog, { id, command -> send(id, command) }) { allOff() }
-    private val shortcutList = Shortcuts(ctx, sceneBook.scenes, { id -> runScene(id) }, { id, command -> send(id, command) }) { allOff() }
+    private val shortcutList = Shortcuts(ctx, sceneBook.scenes, { id -> runScene(id) }, { id, command -> send(id, command) }, { sendEach(it) }) { allOff() }
     private val _leaving = MutableStateFlow<Set<DeviceId>>(emptySet())
     override val leaving: StateFlow<Set<DeviceId>> = _leaving.asStateFlow()
     private val departures = ConcurrentHashMap<DeviceId, Job>()
-    private val watcher = DeviceWatcher(ctx, activityLog, notifier, { message -> report(message) }) { id, event -> schedule.onDeviceEvent(id, event) }
+    private val watcher = DeviceWatcher(ctx, activityLog, notifier, { message -> report(message) }, offlineSettleMs) { id, event -> schedule.onDeviceEvent(id, event) }
     private val healer = SelfHeal(ctx, adapters, { owners[it] }, { _scan.value == ScanState.SCANNING }) { adapter, found -> synchronized(this) { add(adapter, found) } }
     private val diagnostics = DiagnosticsCollector(
         ctx, adapters, { owners[it] }, healer, { netGuard.stats.value }, { _report.value }, { _census.value }, activityLog,
@@ -144,7 +164,11 @@ public class LanHome(
     override suspend fun saveScene(name: String, devices: List<DeviceId>, id: String?, recapture: Boolean): PatchbayResult<Unit> = sceneBook.save(name, devices, id, recapture)
     override val shortcuts: StateFlow<List<Shortcut>> = shortcutList.shortcuts
     override suspend fun setShortcuts(keys: List<String>): Unit = shortcutList.set(keys)
-    override suspend fun runShortcut(key: String): PatchbayResult<String> = shortcutList.run(key)
+    override suspend fun runShortcut(key: String): PatchbayResult<String> {
+        // A widget tap may be the first thing after hours asleep: "on" from last night must not decide which way a light is switched.
+        catchUpAfterSleep()
+        return shortcutList.run(key)
+    }
     override suspend fun runScene(id: String): PatchbayResult<Unit> = sceneBook.run(id)
     override suspend fun deleteScene(id: String): Unit = sceneBook.delete(id)
     override val automations: StateFlow<List<Automation>> = schedule.automations
@@ -213,19 +237,25 @@ public class LanHome(
         watcher.loadTrends()
         restoreSaved()
         schedule.publish() // device names for triggers, now that the saved devices are back
+        scope.launch { schedule.automations.collect { updatePace() } }
         refreshRooms()
         scope.launch {
             while (true) {
-                delay(15_000)
+                delay(BEAT_MS)
+                catchUpAfterSleep()
+                lastBeat = clock()
                 // One failing job (a full disk under the activity log, say) must not stop the others, or the loop, for the rest of the session.
                 guarded("automations") { tickAutomations() }
-                guarded("adaptive lighting") { tickAdaptive() }
-                guarded("away mode") { tickAway() }
+                if (connected) {
+                    guarded("adaptive lighting") { tickAdaptive() }
+                    guarded("away mode") { tickAway() }
+                }
             }
         }
         scope.launch {
             while (true) {
-                delay(15_000)
+                delay(BEAT_MS)
+                if (!connected) continue
                 try { tickHeal() } catch (e: CancellationException) { throw e } catch (e: Exception) { log?.warn("home", "quiet rescan failed: ${e.javaClass.simpleName}") }
             }
         }
@@ -279,9 +309,77 @@ public class LanHome(
         if (observe) startObserving(adapter, device.id)
     }
 
+    // ---- being on the network, and being looked at (ADR 0023)
+
+    override fun setConnected(connected: Boolean) {
+        if (this.connected == connected) return
+        this.connected = connected
+        log?.info("home", if (connected) "back on a local network" else "not on a local network: waiting")
+        if (connected) startAfresh(Reachability.NEVER_CONNECTED)
+        scope.launch {
+            joining.withLock {
+                when {
+                    this@LanHome.connected != connected -> {} // changed again meanwhile; the later change does it
+                    connected -> rejoin()
+                    else -> leave()
+                }
+            }
+        }
+    }
+
+    override fun setInFront(inFront: Boolean) {
+        this.inFront = inFront
+        updatePace()
+        if (!inFront || !connected || catchUpAfterSleep()) return
+        // The first question after a while often goes missing while the phone's Wi-Fi wakes up, so ask again shortly after.
+        if (clock() - lastNudge < NUDGE_GAP_MS) return
+        lastNudge = clock()
+        scope.launch { for (wait in listOf(0L, 2_000L, 6_000L)) { delay(wait); pace.nudge() } }
+    }
+
+    /** Nobody is looking: ask less often, unless an automation is waiting for a device to do something. */
+    private fun updatePace() {
+        pace.slow = !inFront && schedule.automations.value.none { it.enabled && it.trigger != null }
+    }
+
+    /** True when there was a gap: connections from before it are dead even if they don't look it, so everything starts again. */
+    private fun catchUpAfterSleep(): Boolean {
+        val gap = clock() - lastBeat
+        if (gap < SLEPT_MS || !connected) return false
+        lastBeat = clock()
+        log?.info("home", "awake again after ${gap / 1_000} s")
+        startAfresh(Reachability.NEVER_CONNECTED)
+        scope.launch { joining.withLock { rejoin() } }
+        return true
+    }
+
+    private suspend fun leave() {
+        val running = observers.values.toList()
+        observers.clear()
+        running.forEach { it.cancel() }
+        withTimeoutOrNull(OBSERVER_RETRY_MS) { running.joinAll() }
+        startAfresh(Reachability.OFFLINE)
+    }
+
+    private fun rejoin() {
+        if (!connected) return
+        for (d in _devices.value) if (!d.needsPairing) owners[d.device.id]?.let { startObserving(it, d.device.id) }
+    }
+
+    /** What was last known stays on screen, but marked [mark]: it may be hours old, so nothing may act on it until the device has answered again. */
+    private fun startAfresh(mark: Reachability) {
+        watcher.startAfresh()
+        healer.startAfresh()
+        _devices.update { list -> list.map { d -> d.snapshot?.let { d.copy(snapshot = it.copy(reachability = mark)) } ?: d } }
+    }
+
     private fun startObserving(adapter: DeviceAdapter, id: DeviceId) {
-        observers[id]?.cancel()
+        if (!connected) return // it starts with the rest when there is a network
+        val previous = observers[id]
+        previous?.cancel()
         observers[id] = scope.launch {
+            // The one before must have let go of its connection first, or its goodbye would close the new one.
+            previous?.join()
             // An adapter that throws must not freeze this device at its last state while the screen still says online: log it and observe again.
             var wait = OBSERVER_RETRY_MS
             while (true) {
@@ -424,11 +522,7 @@ public class LanHome(
                 snap != null && snap.reachability == Reachability.ONLINE &&
                 snap.state<CapabilityState.PowerState>()?.on == true
         }
-        val failed = HashSet<DeviceId>()
-        for (t in targets) {
-            if (send(t.device.id, Command.SetPower(false)) is PatchbayResult.Err) failed += t.device.id
-            delay(40)
-        }
+        val failed = sendEach(targets.associate { it.device.id to listOf(Command.SetPower(false)) })
         if (targets.isNotEmpty() || room == null) {
             activityLog.record(room ?: "All lights and plugs", "Switched off from Patchbay (${targets.size - failed.size} of ${targets.size})")
         }
@@ -512,6 +606,9 @@ public class LanHome(
             if (unpaired) pendingPairing[id] = found
             track(adapter, device, found.address, observe = !unpaired)
             log?.info("home", "found ${device.name} at ${found.address}" + if (unpaired) " (needs pairing)" else "")
+        } else if (existing.address != found.address && existing.snapshot?.reachability == Reachability.ONLINE) {
+            // It answers where it is. Another address may be its second connection (a TV on cable and Wi-Fi), or something else pretending to be it.
+            return
         } else if (existing.address != found.address) {
             // Not paired yet: pair with it where it is now, keeping what the owner chose when adding it.
             pendingPairing.computeIfPresent(id) { _, waiting -> waiting.copy(address = found.address, port = found.port) }
@@ -538,6 +635,7 @@ public class LanHome(
     // ---- what a device reports, and commands to it
 
     private fun updateSnapshot(snap: DeviceSnapshot) {
+        if (!connected) return // a straggler from before the network went away
         // Capabilities can grow once a device is connected (e.g. a TV's input list), so refresh them too.
         val caps = owners[snap.deviceId]?.capabilities(snap.deviceId)
         val trust = owners[snap.deviceId]?.trustChanged(snap.deviceId) == true
@@ -561,6 +659,7 @@ public class LanHome(
     override suspend fun send(device: DeviceId, command: Command): PatchbayResult<Unit> {
         val live = _devices.value.firstOrNull { it.device.id == device }
             ?: return PatchbayResult.Err(PatchbayError.Unreachable("unknown device"))
+        if (!connected) return PatchbayResult.Err(PatchbayError.Unreachable("you're not on your home network"))
         val ok = CommandValidator.validate(live.device, command, live.snapshot)
         if (ok is PatchbayResult.Err) return ok
         val adapter = owners[device] ?: return PatchbayResult.Err(PatchbayError.Unreachable("no adapter"))

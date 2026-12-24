@@ -9,6 +9,9 @@ import dev.patchbay.core.model.PrintStage
 import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.model.TrendSource
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Watches what each device reports and turns changes into what the owner should know: lines in Activity, notifications (a changed security key, a
@@ -20,6 +23,8 @@ internal class DeviceWatcher(
     private val notifier: Notifier,
     /** Puts a problem on the banner and in the log. */
     private val report: (String) -> Unit,
+    /** How long a device must stay silent before it is called offline, so a hiccup says nothing and a power cut is one message. */
+    private val settleMs: Long = 0,
     /** Something a device did that an automation may be waiting for. */
     private val onEvent: (DeviceId, DeviceEvent) -> Unit = { _, _ -> },
 ) {
@@ -32,6 +37,14 @@ internal class DeviceWatcher(
     private val lastCommandAt = ConcurrentHashMap<DeviceId, Long>()
     private val trustAlerted = ConcurrentHashMap.newKeySet<DeviceId>()
     private val recorder = TrendRecorder()
+
+    /** Devices that answered since Patchbay last joined the network: only their silence is news. */
+    private val answered = ConcurrentHashMap.newKeySet<DeviceId>()
+    /** Went silent, not announced yet. */
+    private val dropped = ConcurrentHashMap.newKeySet<DeviceId>()
+    /** Announced as offline and not back yet. */
+    private val down = ConcurrentHashMap.newKeySet<DeviceId>()
+    private val settling = AtomicBoolean(false)
     @Volatile private var trendsSavedAt = 0L
 
     val trends: TrendSource = TrendSource { device, metric -> recorder.trend(device, metric, ctx.clock()) }
@@ -51,6 +64,33 @@ internal class DeviceWatcher(
         recorder.forget(device)
         lastSummary.remove(device); trustAlerted.remove(device)
         detector.forget(device)
+        answered.remove(device); dropped.remove(device); down.remove(device)
+    }
+
+    /** Patchbay was on another network, off Wi-Fi or asleep: what was known before is no baseline for "just changed" (except a running print). */
+    fun startAfresh() {
+        detector.startAfresh()
+        lastSummary.replaceAll { _, s -> Summary(Reachability.NEVER_CONNECTED, null, s.stage, null) }
+        answered.clear(); dropped.clear(); down.clear()
+    }
+
+    private fun noteReach(id: DeviceId, name: String, reach: Reachability) {
+        when (reach) {
+            Reachability.ONLINE -> { answered.add(id); dropped.remove(id); if (down.remove(id)) activity.record(name, "Back online") }
+            Reachability.OFFLINE -> if (answered.remove(id)) {
+                dropped.add(id)
+                if (settling.compareAndSet(false, true)) ctx.scope.launch { delay(settleMs); settling.set(false); announceDropped() }
+            }
+            else -> {}
+        }
+    }
+
+    private fun announceDropped() {
+        val gone = dropped.toList().filter { dropped.remove(it) }
+        val names = gone.mapNotNull { id -> ctx.devices.value.firstOrNull { it.device.id == id }?.device?.name?.let { id to it } }
+        for ((id, name) in names) { down.add(id); activity.record(name, "Went offline") }
+        if (names.size <= 2) names.forEach { (id, name) -> notifier.notify("offline-${id.value}", "$name stopped answering.") }
+        else notifier.notify("offline-many", "${names.size} devices stopped answering: ${names[0].second}, ${names[1].second} and ${names.size - 2} more.")
     }
 
     /** Called after every report from a device, once the home's own list has been updated. [trust] is true when the device presented a different key than the one pinned (it is named for the alert, not for safety). */
@@ -80,9 +120,7 @@ internal class DeviceWatcher(
         }
         if (before != null && before != now) describeChange(before, now, snap.deviceId)?.let { activity.record(live.device.name, it) }
         if (now.stage != PrintStage.PRINTING && now.stage != PrintStage.PAUSED && now.stage != PrintStage.PREPARING) printStartedAt.remove(snap.deviceId)
-        if (before != null && before.reach != Reachability.OFFLINE && now.reach == Reachability.OFFLINE) {
-            notifier.notify("offline-${snap.deviceId.value}", "${live.device.name} stopped answering.")
-        }
+        noteReach(snap.deviceId, live.device.name, s.reachability)
     }
 
     private fun recordTrends(snap: DeviceSnapshot) {
@@ -111,12 +149,10 @@ internal class DeviceWatcher(
         }
     }
 
-    /** What happened, in words, or null when the change isn't worth a line (a brief "no reply" flicker). */
+    /** What happened, in words, or null when nothing worth a line changed. */
     private fun describeChange(a: Summary, b: Summary, id: DeviceId): String? {
         val parts = mutableListOf<String>()
         var stateChange = false
-        if (a.reach != Reachability.OFFLINE && b.reach == Reachability.OFFLINE) parts += "Went offline"
-        if (a.reach == Reachability.OFFLINE && b.reach == Reachability.ONLINE) parts += "Back online"
         if (a.power != null && b.power != null && a.power != b.power) { parts += if (b.power) "Turned on" else "Turned off"; stateChange = true }
         if (b.stage != null && a.stage != b.stage) {
             val took = if (b.stage == PrintStage.FINISHED || b.stage == PrintStage.FAILED) printStartedAt[id]?.let { " after " + durationText(ctx.clock() - it) } ?: "" else ""

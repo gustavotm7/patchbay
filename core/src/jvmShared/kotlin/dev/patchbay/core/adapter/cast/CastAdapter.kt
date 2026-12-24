@@ -4,6 +4,7 @@ import dev.patchbay.core.adapter.AdapterHealth
 import dev.patchbay.core.adapter.DeviceAdapter
 import dev.patchbay.core.adapter.DiscoveredDevice
 import dev.patchbay.core.adapter.HealthState
+import dev.patchbay.core.adapter.Pace
 import dev.patchbay.core.adapter.Pairing
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.RecentProblems
@@ -63,6 +64,7 @@ public class CastAdapter(
     private val finder: CastFinder,
     private val config: Config = Config(),
     private val clock: () -> Long = { System.currentTimeMillis() },
+    private val pace: Pace = Pace(),
 ) : DeviceAdapter {
 
     public fun interface CastFinder {
@@ -263,7 +265,7 @@ public class CastAdapter(
                     problems.add("connect: ${r.error.message}")
                     emit(DeviceSnapshot(device, if (failures >= 3) Reachability.OFFLINE else Reachability.DEGRADED, emptyList(), EpochMillis(clock())))
                     backoff = min(backoff * 2, config.maxBackoffMs)
-                    delay(backoff)
+                    pace.pause(backoff)
                     continue
                 }
             }
@@ -296,10 +298,13 @@ public class CastAdapter(
                 }
             } catch (e: IOException) {
                 // fall through: the session ended; reconnect with back-off
+            } finally {
+                // Also when this is cancelled (removed, restarted): only its own connection, never one opened since.
+                sessions.remove(device, session)
+                session.tls.close()
             }
-            sessions.remove(device)?.tls?.close()
             emit(DeviceSnapshot(device, Reachability.DEGRADED, emptyList(), EpochMillis(clock())))
-            delay(backoff)
+            pace.pause(backoff)
         }
     }.flowOn(Dispatchers.IO)
 

@@ -5,6 +5,7 @@ import dev.patchbay.core.adapter.DeviceAdapter
 import dev.patchbay.core.adapter.DiscoveredDevice
 import dev.patchbay.core.adapter.HealthState
 import dev.patchbay.core.adapter.ManualAdd
+import dev.patchbay.core.adapter.Pace
 import dev.patchbay.core.adapter.Pairing
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.RecentProblems
@@ -60,6 +61,7 @@ public class GoveeLanAdapter(
     private val scope: CoroutineScope,
     private val config: Config = Config(),
     private val clock: () -> Long = { System.currentTimeMillis() },
+    private val pace: Pace = Pace(),
 ) : DeviceAdapter, AutoCloseable {
 
     public data class Config(
@@ -254,7 +256,7 @@ public class GoveeLanAdapter(
                     backoff = min(backoff * 2, config.maxBackoffMs)
                 }
             }
-            delay(if (failures == 0) config.pollIntervalMs else backoff)
+            pace.pause(if (failures == 0) pace.poll(config.pollIntervalMs) else backoff)
         }
     }
 

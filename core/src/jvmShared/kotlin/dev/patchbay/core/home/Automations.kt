@@ -33,6 +33,7 @@ internal class Automations(
     private val activity: ActivityLog,
     private val location: StateFlow<HomeLocation?>,
     private val isAway: () -> Boolean,
+    private val connected: () -> Boolean,
     private val runScene: suspend (String) -> PatchbayResult<Unit>,
 ) {
     private val _automations = MutableStateFlow<List<Automation>>(emptyList())
@@ -239,6 +240,7 @@ internal class Automations(
                 val late = (nowMillis - due) / 60_000L
                 val lateNote = if (late >= 2) " ($late minutes late: Patchbay was asleep or busy at the time)" else ""
                 (check(a, nowMillis) as? Conditions.Verdict.Fails)?.let { activity.record("Automation: ${a.name}", "Not run: it ${it.why}$lateNote"); continue }
+                if (!connected()) { activity.record("Automation: ${a.name}", "Not run: Patchbay wasn't on your home network$lateNote"); continue }
                 activity.record("Automation: ${a.name}", "Running scene ${scene.name}$lateNote")
                 launchScene(scene.id)
             }

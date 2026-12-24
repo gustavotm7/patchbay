@@ -31,6 +31,10 @@ class PatchbayApplication : Application() {
         AndroidLock(AppLock(clock = System::currentTimeMillis), store.setting(LockAfter.SETTING)) { store.putSetting(LockAfter.SETTING, it) }
     }
 
+    /** Tells the home when the phone joins or leaves a local network. Made with the home, on the main thread. */
+    lateinit var lan: LanWatch
+        private set
+
     /** For what a widget or tile tap starts, which has no screen of its own. */
     val background: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -50,6 +54,9 @@ class PatchbayApplication : Application() {
             keyWrapper = KeystoreKeyWrapper(this),
             openDb = { file, key -> AndroidStorage.open(this, file, key) },
         ).also { s ->
+            // Started by a widget or the watching service, there is nobody looking until the activity says so.
+            s.home.setInFront(false)
+            lan = LanWatch(this) { s.home.setConnected(it) }
             // The widget shows the names the shortcuts have now.
             background.launch { s.home.shortcuts.map { list -> list.map { it.key to it.label } }.distinctUntilChanged().collect { ShortcutWidget.show(this@PatchbayApplication, null) } }
         }

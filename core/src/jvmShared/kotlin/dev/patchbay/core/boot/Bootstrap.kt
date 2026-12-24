@@ -5,6 +5,7 @@ import dev.patchbay.core.adapter.AdapterContext
 import dev.patchbay.core.adapter.AdapterFactory
 import dev.patchbay.core.adapter.AdapterRegistry
 import dev.patchbay.core.adapter.DeviceAdapter
+import dev.patchbay.core.adapter.Pace
 import dev.patchbay.core.crypto.CryptoSelfCheck
 import dev.patchbay.core.db.PatchbayDb
 import dev.patchbay.core.discovery.NetworkCensus
@@ -106,9 +107,10 @@ public object Bootstrap {
         val onUncaught = CoroutineExceptionHandler { _, e -> log.error("boot", "uncaught ${e.javaClass.name} in a background job") }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + onUncaught)
         val problems = ArrayList<String>()
-        val ctx = AdapterContext(netGuard, scope, log) { msg -> problems += msg; log.warn("boot", msg) }
+        val pace = Pace()
+        val ctx = AdapterContext(netGuard, scope, log, { msg -> problems += msg; log.warn("boot", msg) }, pace)
         val built = adapters.map { it.create(ctx) }
-        val home = LanHome(netGuard, built, scope, log, store, NetworkCensus(netGuard))
+        val home = LanHome(netGuard, built, scope, log, store, NetworkCensus(netGuard), pace = pace)
         home.addDiagnosticsSource("Crypto") { CryptoSelfCheck.lines() }
         problems.forEach(home::reportStartupProblem)
         storageProblem?.let(home::reportStartupProblem)

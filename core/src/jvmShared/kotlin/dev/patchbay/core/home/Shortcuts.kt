@@ -17,7 +17,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** The owner's shortcuts for the widget and the Quick Settings tile (see [Shortcut]). One whose scene or device is gone disappears by itself. */
-internal class Shortcuts(private val ctx: HomeContext, private val scenes: StateFlow<List<Scene>>, private val runScene: suspend (String) -> PatchbayResult<Unit>, private val send: suspend (DeviceId, Command) -> PatchbayResult<Unit>, private val allOff: suspend () -> SwitchedOff) {
+internal class Shortcuts(private val ctx: HomeContext, private val scenes: StateFlow<List<Scene>>, private val runScene: suspend (String) -> PatchbayResult<Unit>, private val send: suspend (DeviceId, Command) -> PatchbayResult<Unit>, private val sendEach: suspend (Map<DeviceId, List<Command>>) -> Set<DeviceId>, private val allOff: suspend () -> SwitchedOff) {
     private val keys = MutableStateFlow<List<String>>(emptyList())
 
     val shortcuts: StateFlow<List<Shortcut>> = combine(keys, scenes, ctx.devices) { k, s, d -> k.mapNotNull { resolve(it, s, d) } }
@@ -40,6 +40,8 @@ internal class Shortcuts(private val ctx: HomeContext, private val scenes: State
         "scene" -> scenes.firstOrNull { it.id == key.substringAfter(':') }?.let { Shortcut.RunScene(it.id, it.name) }
         "device" -> devices.firstOrNull { it.device.id.value == key.substringAfter(':') && switchable(it) }
             ?.let { Shortcut.Switch(it.device.id, it.device.name, it.snapshot?.state<CapabilityState.PowerState>()?.on) }
+        "room" -> RoomLights(devices, key.substringAfter(':')).takeIf { it.all.isNotEmpty() }
+            ?.let { r -> Shortcut.Room(r.room, if (r.answering.isEmpty()) null else r.lit.isNotEmpty()) }
         else -> null
     }
 
@@ -53,6 +55,16 @@ internal class Shortcuts(private val ctx: HomeContext, private val scenes: State
             null -> invalid("That shortcut is no longer set up")
             is Shortcut.RunScene -> when (val r = runScene(s.id)) { is PatchbayResult.Ok -> PatchbayResult.Ok("${s.label}: done"); is PatchbayResult.Err -> r }
             is Shortcut.AllOff -> allOff().let { r -> if (r.failed.isEmpty()) PatchbayResult.Ok("Switched off ${r.off.size}") else PatchbayResult.Err(PatchbayError.Unreachable("${r.failed.size} didn't respond")) }
+            is Shortcut.Room -> {
+                fun now() = RoomLights(ctx.devices.value, s.room)
+                // Every light gets the chance to say how it is; whoever hasn't by then is left out.
+                withTimeoutOrNull(REPORT_WAIT_MS / 2) { ctx.devices.first { list -> RoomLights(list, s.room).let { it.answering.size == it.all.size } } }
+                val lights = now()
+                if (lights.answering.isEmpty()) return PatchbayResult.Err(PatchbayError.Unreachable("${s.label} didn't answer"))
+                val on = lights.lit.isEmpty()
+                val failed = sendEach(lights.power(on))
+                if (failed.isEmpty()) PatchbayResult.Ok("${s.label}: ${if (on) "on" else "off"}") else PatchbayResult.Err(PatchbayError.Unreachable("${failed.size} didn't respond"))
+            }
             is Shortcut.Switch -> {
                 val on = withTimeoutOrNull(REPORT_WAIT_MS) {
                     ctx.devices.first { list -> list.firstOrNull { it.device.id == s.device }?.snapshot?.let { it.reachability == Reachability.ONLINE && it.state<CapabilityState.PowerState>() != null } == true }

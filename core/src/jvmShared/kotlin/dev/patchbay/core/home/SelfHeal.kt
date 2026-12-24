@@ -12,7 +12,7 @@ import kotlinx.coroutines.sync.Mutex
  * Self-healing: a device that has been offline for a while may simply have moved (a new address after a DHCP change or a router reboot), so
  * look for it again without the user pressing Scan. Only the adapters that have such a device are searched, in the background (the Scan
  * button and the report are untouched), never while a scan is running, and with a back-off per adapter (2 minutes, doubling to 30) that
- * resets when one of its devices answers. Adapters that can't discover (cameras and Tuya devices are added by address) are skipped.
+ * resets when one of its devices answers. Adapters that can't discover (cameras are added by address) are skipped.
  */
 internal class SelfHeal(
     private val ctx: HomeContext,
@@ -38,6 +38,12 @@ internal class SelfHeal(
 
     fun forget(device: DeviceId) {
         offlineSince.remove(device)
+    }
+
+    /** Back on the network after time away: time spent elsewhere says nothing about the devices. */
+    fun startAfresh() {
+        offlineSince.clear()
+        states.clear()
     }
 
     /** How long a device has been offline, for the diagnostics report. */

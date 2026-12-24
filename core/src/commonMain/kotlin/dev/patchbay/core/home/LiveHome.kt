@@ -13,8 +13,13 @@ import dev.patchbay.core.model.TrendSource
 import dev.patchbay.core.net.NetGuardStats
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 /** A device on the LAN plus its latest observed state. */
 public data class LiveDevice(
@@ -76,6 +81,19 @@ public interface LiveHome {
 
     /** Lets the app shell add a block to the diagnostics report for something the home does not own (camera video on Windows). [lines] must hold only shapes and counters. */
     public fun addDiagnosticsSource(name: String, lines: () -> List<String>) {}
+
+    /**
+     * Whether this phone or laptop is on a local network at all. While it isn't, nothing is asked, searched for or announced; when it is again, every
+     * device is asked at once. Shells that can't tell never call it.
+     */
+    public fun setConnected(connected: Boolean) {}
+
+    /** Whether someone is looking at Patchbay. Coming to the front asks every device again now; in the background they are asked less often. */
+    public fun setInFront(inFront: Boolean) {}
+
+    /** Sends every device its own commands, all devices at the same time. Returns those that didn't take one. */
+    public suspend fun sendEach(commands: Map<DeviceId, List<Command>>): Set<DeviceId> =
+        atOnce(commands.keys.toList()) { id -> commands.getValue(id).all { send(id, it) is PatchbayResult.Ok } }
 
     /** Systems that can be added by typing an address when discovery doesn't find them. */
     public val manualAdd: List<ManualAdd>
@@ -212,3 +230,11 @@ public interface LiveHome {
 
 /** What [LiveHome.useKeys] did: names of the devices now ready, names of those that did not accept their key, and how many keys were for devices not found. */
 public data class KeysUsed(val ready: List<String>, val refused: List<String>, val notFound: Int)
+
+/** Does [work] for every device side by side, a bounded number at a time so a big home doesn't flood its Wi-Fi. Returns those for which it answered false. */
+internal suspend fun atOnce(devices: List<DeviceId>, work: suspend (DeviceId) -> Boolean): Set<DeviceId> = coroutineScope {
+    val gate = Semaphore(DEVICES_AT_ONCE)
+    devices.distinct().map { d -> async { gate.withPermit { if (work(d)) null else d } } }.awaitAll().filterNotNull().toSet()
+}
+
+private const val DEVICES_AT_ONCE = 8

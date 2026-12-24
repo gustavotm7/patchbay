@@ -104,10 +104,11 @@ private fun app(live: LiveHome, lock: DesktopLock, store: HomeStore, keyKind: St
         title = "Patchbay",
         state = rememberWindowState(width = 1440.dp, height = 900.dp),
     ) {
+        LaunchedEffect(visible) { live.setInFront(visible) }
         // Auto-lock after the window has been unfocused for the auto-lock time.
         DisposableEffect(window) {
             val l = object : WindowFocusListener {
-                override fun windowGainedFocus(e: WindowEvent?) = lock.onFocusGained()
+                override fun windowGainedFocus(e: WindowEvent?) { lock.onFocusGained(); live.setInFront(true) }
                 override fun windowLostFocus(e: WindowEvent?) = lock.onFocusLost()
             }
             window.addWindowFocusListener(l)

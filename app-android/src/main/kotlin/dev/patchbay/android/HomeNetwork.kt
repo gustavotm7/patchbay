@@ -1,17 +1,10 @@
 package dev.patchbay.android
 
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
-import android.net.NetworkRequest
 import android.net.Uri
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import androidx.compose.runtime.getValue
@@ -21,15 +14,11 @@ import dev.patchbay.ui.screens.LanAccess
 import dev.patchbay.ui.screens.LanStatus
 
 /**
- * Whether this phone can reach the home network: Android 17's local network permission, and being on Wi-Fi or Ethernet at all. The permission
- * is asked for when the person taps "Find my devices", not at launch. Only the kind of network is looked at, never its name (that would need
- * location access).
+ * Whether this phone can reach the home network: Android 17's local network permission, and being on Wi-Fi or Ethernet at all ([LanWatch]). The
+ * permission is asked for when the person taps "Find my devices", not at launch.
  */
 class HomeNetwork(private val activity: Activity) {
     private var granted by mutableStateOf(Build.VERSION.SDK_INT < 37) // read for real in start(): the activity has no context yet while it is constructed
-    private var onLan by mutableStateOf(true) // assume yes until Android has had a moment to say otherwise
-    private val networks = mutableSetOf<Network>()
-    private val main = Handler(Looper.getMainLooper())
     private var onGranted: (() -> Unit)? = null
     private var askedAt = 0L
 
@@ -50,7 +39,7 @@ class HomeNetwork(private val activity: Activity) {
         get() = LanAccess(
             when {
                 !granted -> LanStatus.NEEDS_PERMISSION
-                !onLan -> LanStatus.NO_NETWORK
+                !(activity.application as PatchbayApplication).lan.onLan -> LanStatus.NO_NETWORK
                 else -> LanStatus.READY
             },
             ::request,
@@ -63,28 +52,10 @@ class HomeNetwork(private val activity: Activity) {
         activity.requestPermissions(arrayOf(PERMISSION), REQUEST)
     }
 
-    private val callback = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) { main.post { networks += network; onLan = true } }
-        override fun onLost(network: Network) { main.post { networks -= network; onLan = networks.isNotEmpty() } }
-    }
-    private val settle = Runnable { onLan = networks.isNotEmpty() }
-
-    /** While the app is visible: the permission may have changed in Settings, and Wi-Fi may come and go. */
+    /** The permission may have changed in Settings while the app was away. */
     fun start() {
         granted = hasPermission()
-        networks.clear()
-        val wifiOrEthernet = NetworkRequest.Builder()
-            .addTransportType(NetworkCapabilities.TRANSPORT_WIFI).addTransportType(NetworkCapabilities.TRANSPORT_ETHERNET).build()
-        connectivity().registerNetworkCallback(wifiOrEthernet, callback)
-        main.postDelayed(settle, SETTLE_MS)
     }
-
-    fun stop() {
-        main.removeCallbacks(settle)
-        connectivity().unregisterNetworkCallback(callback)
-    }
-
-    private fun connectivity() = activity.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
 
     private fun hasPermission(): Boolean =
         Build.VERSION.SDK_INT < 37 || activity.checkSelfPermission(PERMISSION) == PackageManager.PERMISSION_GRANTED
@@ -93,6 +64,5 @@ class HomeNetwork(private val activity: Activity) {
         const val PERMISSION = "android.permission.ACCESS_LOCAL_NETWORK"
         const val REQUEST = 1
         const val NO_DIALOG_MS = 400L
-        const val SETTLE_MS = 1_500L
     }
 }

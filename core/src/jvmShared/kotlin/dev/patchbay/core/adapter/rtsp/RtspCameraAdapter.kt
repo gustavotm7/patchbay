@@ -5,6 +5,7 @@ import dev.patchbay.core.adapter.DeviceAdapter
 import dev.patchbay.core.adapter.DiscoveredDevice
 import dev.patchbay.core.adapter.HealthState
 import dev.patchbay.core.adapter.ManualAdd
+import dev.patchbay.core.adapter.Pace
 import dev.patchbay.core.adapter.Pairing
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.RecentProblems
@@ -55,6 +56,7 @@ public class RtspCameraAdapter(
     private val netGuard: NetGuard,
     private val config: Config = Config(),
     private val clock: () -> Long = { System.currentTimeMillis() },
+    private val pace: Pace = Pace(),
 ) : DeviceAdapter, StreamProvider {
 
     public data class Config(
@@ -174,7 +176,7 @@ public class RtspCameraAdapter(
                 emit(DeviceSnapshot(device, if (failures >= 3) Reachability.OFFLINE else Reachability.DEGRADED, emptyList(), EpochMillis(clock())))
                 backoff = min(backoff * 2, config.maxBackoffMs)
             }
-            delay(if (failures == 0) config.pollIntervalMs else backoff)
+            pace.pause(if (failures == 0) pace.poll(config.pollIntervalMs) else backoff)
         }
     }
 

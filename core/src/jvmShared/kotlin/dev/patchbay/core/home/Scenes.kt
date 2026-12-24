@@ -106,47 +106,55 @@ internal class Scenes(
 
     suspend fun run(id: String): PatchbayResult<Unit> {
         val scene = stored.firstOrNull { it.id == id } ?: return PatchbayResult.Err(PatchbayError.InvalidArgument("unknown scene"))
-        var failed = 0
-        for (step in scene.steps) {
-            val target = DeviceId(step.device)
-            val hvac = step.hvacMode?.let { m -> HvacMode.entries.firstOrNull { it.name == m } }
-            val commands = if (step.volume != null) buildList<Command> {
-                add(Command.SetVolume(step.volume.coerceIn(0, 100)))
-                step.muted?.let { add(Command.SetMute(it)) }
-            } else if (step.hvacMode != null) buildList<Command> {
-                if (hvac != null) {
-                    add(Command.SetHvacMode(hvac))
-                    // Setpoints only for the mode being restored; the thermostat ignores the rest anyway.
-                    val h = step.heat?.takeIf { it.isFinite() && it in Celsius.MIN..Celsius.MAX }?.let { Celsius(it) }
-                    val k = step.cool?.takeIf { it.isFinite() && it in Celsius.MIN..Celsius.MAX }?.let { Celsius(it) }
-                    when (hvac) {
-                        HvacMode.HEAT -> if (h != null) add(Command.SetSetpoints(h, null))
-                        HvacMode.COOL -> if (k != null) add(Command.SetSetpoints(null, k))
-                        HvacMode.AUTO -> if (h != null || k != null) add(Command.SetSetpoints(h, k))
-                        HvacMode.OFF -> {}
-                    }
-                }
-            } else buildList<Command> {
-                add(Command.SetPower(step.power))
-                if (step.power) {
-                    step.brightness?.let { add(Command.SetBrightness(Percent(it))) }
-                    val k = step.kelvin
-                    val rgb = step.rgb
-                    if (k != null) add(Command.SetColourTemperature(Kelvin(k)))
-                    else if (rgb != null && rgb.size == 3) add(Command.SetColour(Rgb(rgb[0], rgb[1], rgb[2])))
-                }
-            }
-            var ok = true
-            for (c in commands) {
-                if (send(target, c) is PatchbayResult.Err) ok = false
-                delay(40)
-            }
-            if (!ok) failed++
-        }
-        activity.record("Scene: ${scene.name}", "Ran (${scene.steps.size - failed} of ${scene.steps.size} devices responded)")
-        ctx.log?.info("home", "ran a scene: ${scene.steps.size - failed} of ${scene.steps.size} devices responded")
+        // Every device at the same time, each with its own commands in order: lights change together and a dead one holds nobody up.
+        val byDevice = scene.steps.groupBy { DeviceId(it.device) }
+        val failed = atOnce(byDevice.keys.toList()) { id -> byDevice.getValue(id).map { runStep(it) }.all { it } }.size
+        val total = byDevice.size
+        activity.record("Scene: ${scene.name}", "Ran (${total - failed} of $total devices responded)")
+        ctx.log?.info("home", "ran a scene: ${total - failed} of $total devices responded")
         return if (failed == 0) PatchbayResult.Ok(Unit)
-        else PatchbayResult.Err(PatchbayError.Unreachable("$failed of ${scene.steps.size} devices didn't respond"))
+        else PatchbayResult.Err(PatchbayError.Unreachable("$failed of $total devices didn't respond"))
+    }
+
+    private suspend fun runStep(step: StoredStep): Boolean {
+        val target = DeviceId(step.device)
+        val hvac = step.hvacMode?.let { m -> HvacMode.entries.firstOrNull { it.name == m } }
+        val commands = if (step.volume != null) buildList<Command> {
+            add(Command.SetVolume(step.volume.coerceIn(0, 100)))
+            step.muted?.let { add(Command.SetMute(it)) }
+        } else if (step.hvacMode != null) buildList<Command> {
+            if (hvac != null) {
+                add(Command.SetHvacMode(hvac))
+                // Setpoints only for the mode being restored; the thermostat ignores the rest anyway.
+                val h = step.heat?.takeIf { it.isFinite() && it in Celsius.MIN..Celsius.MAX }?.let { Celsius(it) }
+                val k = step.cool?.takeIf { it.isFinite() && it in Celsius.MIN..Celsius.MAX }?.let { Celsius(it) }
+                when (hvac) {
+                    HvacMode.HEAT -> if (h != null) add(Command.SetSetpoints(h, null))
+                    HvacMode.COOL -> if (k != null) add(Command.SetSetpoints(null, k))
+                    HvacMode.AUTO -> if (h != null || k != null) add(Command.SetSetpoints(h, k))
+                    HvacMode.OFF -> {}
+                }
+            }
+        } else buildList<Command> {
+            add(Command.SetPower(step.power))
+            if (step.power) {
+                step.brightness?.let { add(Command.SetBrightness(Percent(it))) }
+                val k = step.kelvin
+                val rgb = step.rgb
+                if (k != null) add(Command.SetColourTemperature(Kelvin(k)))
+                else if (rgb != null && rgb.size == 3) add(Command.SetColour(Rgb(rgb[0], rgb[1], rgb[2])))
+            }
+        }
+        var ok = true
+        for (c in commands) {
+            val r = send(target, c)
+            if (r is PatchbayResult.Err) {
+                ok = false
+                if (r.error is PatchbayError.Unreachable || r.error is PatchbayError.Timeout) return false // it isn't there: don't wait again for each setting
+            }
+            delay(40)
+        }
+        return ok
     }
 
     fun delete(id: String) {

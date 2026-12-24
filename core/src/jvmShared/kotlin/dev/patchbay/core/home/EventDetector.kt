@@ -24,6 +24,14 @@ internal class EventDetector {
         last.remove(device)
     }
 
+    /**
+     * After time away (another network, asleep) a lamp that is on may have been switched hours ago, which nothing should react to now. A print is the
+     * exception: that it finished meanwhile is still news.
+     */
+    fun startAfresh() {
+        last.replaceAll { _, seen -> seen.copy(power = null, media = null) }
+    }
+
     fun detect(snap: DeviceSnapshot): List<DeviceEvent> {
         if (snap.reachability != Reachability.ONLINE) return emptyList()
         val power = snap.state<CapabilityState.PowerState>()?.on

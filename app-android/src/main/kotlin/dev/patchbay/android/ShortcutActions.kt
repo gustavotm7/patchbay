@@ -118,8 +118,8 @@ class ShortcutTile : TileService() {
     private fun draw(s: Shortcut?, note: String?) {
         val tile = qsTile ?: return
         tile.label = s?.label ?: "Patchbay"
-        tile.subtitle = note ?: if (s == null) "Not set up" else (s as? Shortcut.Switch)?.on?.let { if (it) "On" else "Off" }
-        tile.state = if ((s as? Shortcut.Switch)?.on == true) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
+        tile.subtitle = note ?: if (s == null) "Not set up" else s?.on?.let { if (it) "On" else "Off" }
+        tile.state = if (s?.on == true) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
         tile.updateTile()
     }
 }

@@ -7,6 +7,7 @@ import dev.patchbay.core.home.LanHome
 import dev.patchbay.core.model.Capability
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceKind
+import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.store.InMemoryHomeStore
@@ -25,7 +26,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.JsonPrimitive
 
 /** From a broadcast on the LAN to a light that switches, with only the local key typed in. */
@@ -99,6 +102,22 @@ class TuyaDiscoveryTest {
         assertEquals("Living room lamp left", store.devices().single { it.id == id }.name)
         // Again: nothing is waiting, nothing changes.
         assertEquals(KeysUsed(emptyList(), emptyList(), 1), (home.useKeys(list) as PatchbayResult.Ok).value)
+    }
+
+    @Test
+    fun aForgedAnnouncementDoesNotMoveALightThatAnswers(): Unit = runBlocking {
+        home.scan()
+        assertIs<PatchbayResult.Ok<Unit>>(home.pair(home.devices.value.single().device.id, Prompt))
+        withTimeout(5_000) { while (home.devices.value.single().snapshot?.reachability != Reachability.ONLINE) delay(20) }
+        announcer.close()
+        DatagramSocket(InetSocketAddress(InetAddress.getByName("127.0.0.171"), 0)).use { s ->
+            val b = """{"gwId":"$devId","version":"3.4"}""".toByteArray()
+            thread(isDaemon = true) { while (!s.isClosed) { runCatching { s.send(DatagramPacket(b, b.size, InetAddress.getLoopbackAddress(), port)) }; Thread.sleep(50) } }
+            home.scan()
+        }
+        assertEquals("127.0.0.170", home.devices.value.single().address)
+        assertEquals("127.0.0.170", store.devices().single().address)
+        assertIs<PatchbayResult.Ok<Unit>>(home.send(home.devices.value.single().device.id, Command.SetPower(false)))
     }
 
     @Test

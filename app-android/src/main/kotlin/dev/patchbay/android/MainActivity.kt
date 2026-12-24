@@ -183,6 +183,7 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         homeNetwork.start()
+        (application as PatchbayApplication).services.home.setInFront(true)
         (application as PatchbayApplication).lock.let { it.attach(this); it.lock.onForeground() }
         val wifi = applicationContext.getSystemService(WifiManager::class.java) ?: return
         multicastLock = wifi.createMulticastLock("patchbay-discovery").apply {
@@ -192,7 +193,7 @@ class MainActivity : FragmentActivity() {
     }
 
     override fun onStop() {
-        homeNetwork.stop()
+        (application as PatchbayApplication).services.home.setInFront(false)
         (application as PatchbayApplication).lock.let { it.lock.onBackground(); it.detach(this) }
         multicastLock?.release()
         multicastLock = null

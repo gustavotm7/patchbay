@@ -39,3 +39,4 @@ Status: Proposed · Date: YYYY-MM-DD
 | [0020](0020-first-use-on-android.md) | First use on Android: the network permission is asked for when it is needed, pairing over the screen, one shared set of UI pieces | Accepted |
 | [0021](0021-lock-choice-and-shortcuts.md) | The owner chooses when the lock asks again; a widget and a Quick Settings tile run up to four chosen shortcuts | Accepted |
 | [0022](0022-screenshots-and-tuya-discovery.md) | Screenshots are the owner's choice, never of codes and cameras; Tuya devices are found by their broadcasts | Accepted |
+| [0023](0023-coming-and-going.md) | When devices are asked and announced: opening the app, leaving home, sleeping, many at once | Accepted |

@@ -5,6 +5,7 @@ import dev.patchbay.core.adapter.DeviceAdapter
 import dev.patchbay.core.adapter.DiscoveredDevice
 import dev.patchbay.core.adapter.HealthState
 import dev.patchbay.core.adapter.ManualAdd
+import dev.patchbay.core.adapter.Pace
 import dev.patchbay.core.adapter.Pairing
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.RecentProblems
@@ -59,6 +60,7 @@ public class BambuAdapter(
     private val netGuard: NetGuard,
     private val config: Config = Config(),
     private val clock: () -> Long = { System.currentTimeMillis() },
+    private val pace: Pace = Pace(),
 ) : DeviceAdapter, AutoCloseable {
 
     public data class Config(
@@ -250,7 +252,7 @@ public class BambuAdapter(
                 problems.add("connect: ${m.error.message}")
                 emit(DeviceSnapshot(device, if (failures >= 3) Reachability.OFFLINE else Reachability.DEGRADED, emptyList(), EpochMillis(clock())))
                 backoff = min(backoff * 2, config.maxBackoffMs)
-                delay(backoff)
+                pace.pause(backoff)
                 continue
             }
             val client = (m as PatchbayResult.Ok).value
@@ -259,32 +261,37 @@ public class BambuAdapter(
             val k = known[device]!!
             var lastEmit = 0L
             var idleStrikes = 0
-            while (currentCoroutineContext().isActive) {
-                when (val r = client.receive()) {
-                    is PatchbayResult.Ok -> {
-                        val pkt = r.value ?: break // closed
-                        idleStrikes = 0
-                        if (pkt is MqttClient.Packet.Publish && pkt.topic == BambuReport.reportTopic(k.serial)) {
-                            val parsed = BambuReport.parse(pkt.payload)
-                            if (parsed is PatchbayResult.Err) { reportsRejected.incrementAndGet(); problems.add(parsed.error.message); continue }
-                            reportsParsed.incrementAndGet()
-                            val upd = (parsed as PatchbayResult.Ok).value ?: continue
-                            val state = BambuReport.merge(latest[device] ?: JsonObject(emptyMap()), upd)
-                            latest[device] = state
-                            lastContact[device] = clock()
-                            if (clock() - lastEmit >= config.minEmitGapMs) {
-                                lastEmit = clock()
-                                emit(DeviceSnapshot(device, Reachability.ONLINE, BambuReport.toStates(state), EpochMillis(clock())))
+            try {
+                while (currentCoroutineContext().isActive) {
+                    when (val r = client.receive()) {
+                        is PatchbayResult.Ok -> {
+                            val pkt = r.value ?: break // closed
+                            idleStrikes = 0
+                            if (pkt is MqttClient.Packet.Publish && pkt.topic == BambuReport.reportTopic(k.serial)) {
+                                val parsed = BambuReport.parse(pkt.payload)
+                                if (parsed is PatchbayResult.Err) { reportsRejected.incrementAndGet(); problems.add(parsed.error.message); continue }
+                                reportsParsed.incrementAndGet()
+                                val upd = (parsed as PatchbayResult.Ok).value ?: continue
+                                val state = BambuReport.merge(latest[device] ?: JsonObject(emptyMap()), upd)
+                                latest[device] = state
+                                lastContact[device] = clock()
+                                if (clock() - lastEmit >= config.minEmitGapMs) {
+                                    lastEmit = clock()
+                                    emit(DeviceSnapshot(device, Reachability.ONLINE, BambuReport.toStates(state), EpochMillis(clock())))
+                                }
                             }
                         }
-                    }
-                    is PatchbayResult.Err -> {
-                        if (r.error is PatchbayError.Timeout && ++idleStrikes < 3) { client.ping(); continue }
-                        break
+                        is PatchbayResult.Err -> {
+                            if (r.error is PatchbayError.Timeout && ++idleStrikes < 3) { client.ping(); continue }
+                            break
+                        }
                     }
                 }
+            } finally {
+                // Also when this is cancelled (removed, restarted): only its own connection, never one opened since.
+                sessions.remove(device, client)
+                client.close()
             }
-            sessions.remove(device)?.close()
             emit(DeviceSnapshot(device, Reachability.DEGRADED, emptyList(), EpochMillis(clock())))
         }
     }.flowOn(Dispatchers.IO)

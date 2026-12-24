@@ -13,6 +13,7 @@ import java.security.Signature
 import java.security.cert.CertificateFactory
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLServerSocket
@@ -59,6 +60,9 @@ public class CastSimulator(
         require(address.startsWith("127.")) { "simulators bind loopback only" }
     }
 
+    /** Connections the app has open right now. */
+    public val openConnections: AtomicInteger = AtomicInteger()
+
     @Volatile public var volume: Double = 0.4
     @Volatile public var muted: Boolean = false
     @Volatile public var appRunning: Boolean = true
@@ -89,7 +93,7 @@ public class CastSimulator(
         thread(isDaemon = true, name = "cast-sim-accept") {
             while (!server.isClosed) {
                 val c = runCatching { server.accept() }.getOrNull() ?: break
-                thread(isDaemon = true, name = "cast-sim-conn") { runCatching { serve(c) }; runCatching { c.close() } }
+                thread(isDaemon = true, name = "cast-sim-conn") { openConnections.incrementAndGet(); runCatching { serve(c) }; runCatching { c.close() }; openConnections.decrementAndGet() }
             }
         }
     }

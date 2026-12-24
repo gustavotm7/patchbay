@@ -5,6 +5,7 @@ import dev.patchbay.core.adapter.DeviceAdapter
 import dev.patchbay.core.adapter.DiscoveredDevice
 import dev.patchbay.core.adapter.HealthState
 import dev.patchbay.core.adapter.ManualAdd
+import dev.patchbay.core.adapter.Pace
 import dev.patchbay.core.adapter.Pairing
 import dev.patchbay.core.adapter.PairingPrompt
 import dev.patchbay.core.adapter.PastedKey
@@ -59,6 +60,7 @@ public class TuyaLocalAdapter(
     private val netGuard: NetGuard,
     private val config: Config = Config(),
     private val clock: () -> Long = { System.currentTimeMillis() },
+    private val pace: Pace = Pace(),
 ) : DeviceAdapter {
 
     public data class Config(
@@ -93,6 +95,9 @@ public class TuyaLocalAdapter(
 
         /** When [knownDps] was found. A device type that does not know its own numbers looks through the ranges again from time to time, because some data points only appear in some states (a vacuum while it cleans). */
         @Volatile var knownDpsAt: Long = 0
+
+        /** The last reading, with what was written since. */
+        @Volatile var now: Map<String, JsonPrimitive> = emptyMap()
     }
 
     private val known = ConcurrentHashMap<DeviceId, Known>()
@@ -289,30 +294,31 @@ public class TuyaLocalAdapter(
             val k = known[device]
             val dps = if (k == null) null else (query(device, k, tuyaId(device)) as? PatchbayResult.Ok)?.value
             if (dps != null) {
+                k!!.now = dps
                 failures = 0
                 backoff = config.pollIntervalMs
                 lastContact[device] = clock()
-                emit(DeviceSnapshot(device, Reachability.ONLINE, k!!.profile.states(dps), EpochMillis(clock())))
+                emit(DeviceSnapshot(device, Reachability.ONLINE, k.profile.states(dps), EpochMillis(clock())))
             } else {
                 failures++
                 emit(DeviceSnapshot(device, if (failures >= 3) Reachability.OFFLINE else Reachability.DEGRADED, emptyList(), EpochMillis(clock())))
                 backoff = min(backoff * 2, config.maxBackoffMs)
             }
-            delay(if (failures == 0) config.pollIntervalMs else backoff)
+            pace.pause(if (failures == 0) pace.poll(config.pollIntervalMs) else backoff)
         }
     }
 
     override suspend fun command(device: DeviceId, command: Command): PatchbayResult<Unit> {
         val k = known[device] ?: return PatchbayResult.Err(PatchbayError.Unreachable("unknown device"))
         val key = k.localKey ?: return PatchbayResult.Err(PatchbayError.Unauthorized("enter the device's local key first"))
-        val dps = when (val r = k.profile.toDps(command)) {
+        val dps = when (val r = k.profile.toDps(command, k.now)) {
             is PatchbayResult.Ok -> r.value
             is PatchbayResult.Err -> return r
         }
         val json = if (k.version == TuyaVersion.V33) TuyaProtocol.controlJson(tuyaId(device), dps, clock() / 1000) else TuyaProtocol.controlJsonNew(dps, clock() / 1000)
         return when (val r = withLink(k, key) { it.control(json) }) {
             is PatchbayResult.Err -> r
-            is PatchbayResult.Ok -> checkReturn(r.value)
+            is PatchbayResult.Ok -> checkReturn(r.value).also { if (it is PatchbayResult.Ok) k.now = k.now + dps }
         }
     }
 

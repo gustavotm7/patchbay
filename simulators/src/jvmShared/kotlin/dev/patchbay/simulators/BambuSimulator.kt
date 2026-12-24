@@ -11,6 +11,7 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.KeyStore
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLServerSocket
@@ -36,6 +37,9 @@ public class BambuSimulator(
         require(address.startsWith("127.")) { "simulators bind loopback only" }
     }
 
+    /** Connections the app has open right now. */
+    public val openConnections: AtomicInteger = AtomicInteger()
+
     @Volatile public var gcodeState: String = "RUNNING"
     @Volatile public var percent: Int = 47
     @Volatile public var layer: Int = 112
@@ -56,7 +60,7 @@ public class BambuSimulator(
         thread(isDaemon = true, name = "bambu-sim-accept") {
             while (!server.isClosed) {
                 val c = runCatching { server.accept() }.getOrNull() ?: break
-                thread(isDaemon = true, name = "bambu-sim-conn") { runCatching { serve(c) }; runCatching { c.close() } }
+                thread(isDaemon = true, name = "bambu-sim-conn") { openConnections.incrementAndGet(); runCatching { serve(c) }; runCatching { c.close() }; openConnections.decrementAndGet() }
             }
         }
         thread(isDaemon = true, name = "bambu-sim-ssdp") {

@@ -50,7 +50,7 @@ class SunNameAndNotifyTest {
         )
         lamp.replyPort = (adapter.start() as PatchbayResult.Ok).value
         val driver = DesktopStorage.open(db, ByteArray(32) { 11 })
-        return Session(LanHome(guard, listOf(adapter), scope, null, SqlHomeStore(PatchbayDb(driver)), clock = clock, zone = zone)) { adapter.close(); driver.close(); scope.cancel() }
+        return Session(LanHome(guard, listOf(adapter), scope, null, SqlHomeStore(PatchbayDb(driver)), clock = clock, zone = zone, offlineSettleMs = 300)) { adapter.close(); driver.close(); scope.cancel() }
     }
 
     private suspend fun ready(s: Session) {
