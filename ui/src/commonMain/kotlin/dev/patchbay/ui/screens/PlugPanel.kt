@@ -9,7 +9,12 @@ import dev.patchbay.core.home.LiveDevice
 import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.Command
 import dev.patchbay.ui.designsystem.ButtonKind
+import dev.patchbay.ui.designsystem.Fmt
+import dev.patchbay.ui.designsystem.Legend
 import dev.patchbay.ui.designsystem.PButton
+import dev.patchbay.ui.designsystem.PText
+import dev.patchbay.ui.designsystem.Patchbay
+import dev.patchbay.ui.designsystem.Readout
 import dev.patchbay.ui.designsystem.Space
 import dev.patchbay.ui.designsystem.VSpace
 
@@ -25,6 +30,12 @@ fun PlugPanel(live: LiveDevice, onCommand: (Command) -> Unit, modifier: Modifier
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             PButton("Turn on", { onCommand(Command.SetPower(true)) }, Modifier.weight(1f), ButtonKind.PRIMARY, enabled = s != null && !on)
             PButton("Turn off", { onCommand(Command.SetPower(false)) }, Modifier.weight(1f), ButtonKind.DESTRUCTIVE, enabled = s != null && on)
+        }
+        s?.state<CapabilityState.EnergyReading>()?.let { e ->
+            VSpace(Space.l)
+            Legend("Using now")
+            Readout(Fmt.watts(e.watts), "W", Patchbay.type.valueL, spokenUnit = "watts", label = "Using now")
+            e.totalKwh?.let { PText("${Fmt.fixed(it, if (it < 100) 1 else 0)} kWh counted by the plug so far", Patchbay.type.caption, Patchbay.colors.textSecondary) }
         }
     }
 }

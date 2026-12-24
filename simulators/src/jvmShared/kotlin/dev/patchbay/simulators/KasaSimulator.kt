@@ -29,6 +29,8 @@ public class KasaSimulator(
     public val outlets: Int = 0,
     /** A dimmer, with this brightness to begin with. */
     dimmedTo: Int? = null,
+    /** Measures power, answering like the newer plugs ("mw") or the first ones ("w"). */
+    public val meter: String? = null,
 ) : AutoCloseable {
 
     init {
@@ -38,6 +40,8 @@ public class KasaSimulator(
     @Volatile public var on: Boolean = false
     public val outletOn: MutableList<Boolean> = CopyOnWriteArrayList(List(outlets) { false })
     @Volatile public var brightness: Int? = dimmedTo
+    /** What goes through the plug, or through each outlet; nothing does while it is off. */
+    @Volatile public var watts: Double = 61.753
     private fun outletId(i: Int) = deviceId + "%02d".format(i)
     @Volatile public var offline: Boolean = false
     @Volatile public var malformedReplies: Boolean = false
@@ -65,7 +69,7 @@ public class KasaSimulator(
         val children = if (outlets > 0) ""","child_num":$outlets,"children":[${outletOn.indices.joinToString(",") { """{"alias":"$alias ${it + 1}","id":"${outletId(it)}","next_action":{"type":-1},"on_time":0,"state":${if (outletOn[it]) 1 else 0}}""" }}]""" else ""","relay_state":${if (on) 1 else 0}"""
         val dim = brightness?.let { ""","brightness":$it,"dev_name":"Wi-Fi Smart Dimmer"""" } ?: ""
         return """{"system":{"get_sysinfo":{"err_code":$errCode,"sw_ver":"1.1.0","model":"$model","type":"$type",""" +
-            """"alias":"$alias","deviceId":"$deviceId"$children$dim}}}"""
+            """"alias":"$alias","deviceId":"$deviceId","feature":"${if (meter != null) "TIM:ENE" else "TIM"}"$children$dim}}}"""
     }
 
     /** Returns the plaintext reply, or null for no reply. */
@@ -79,6 +83,16 @@ public class KasaSimulator(
                 val to = """"state":1""" in request
                 if (errCode == 0) { if (outlets == 0) on = to else outletOn.indices.filter { which == null || outletId(it) == which }.forEach { outletOn[it] = to } }
                 """{"system":{"set_relay_state":{"err_code":$errCode}}}"""
+            }
+            "get_realtime" in request -> {
+                val which = Regex(""""child_ids":\["([^"]+)"\]""").find(request)?.groupValues?.get(1)
+                val live = if (which == null) on else outletOn.withIndex().any { (i, o) -> o && outletId(i) == which }
+                val w = if (live) watts else 0.0
+                when (meter) {
+                    "mw" -> """{"emeter":{"get_realtime":{"current_ma":451,"err_code":0,"power_mw":${(w * 1000).toLong()},"total_wh":16323,"voltage_mv":230837}}}"""
+                    "w" -> """{"emeter":{"get_realtime":{"current":0.128,"err_code":0,"power":$w,"total":16.323,"voltage":118.9}}}"""
+                    else -> """{"emeter":{"get_realtime":{"err_code":-1,"err_msg":"module not support"}}}"""
+                }
             }
             "set_brightness" in request && brightness != null -> {
                 brightness = Regex(""""brightness":(\d+)""").find(request)!!.groupValues[1].toInt()

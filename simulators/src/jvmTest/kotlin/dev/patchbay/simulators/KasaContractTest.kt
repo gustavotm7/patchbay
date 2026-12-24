@@ -227,4 +227,38 @@ class KasaContractTest {
             assertIs<PatchbayError.Unsupported>(adapter.command(lampId.also { adapter.restore(it, lamp.address, null) }, Command.SetBrightness(Percent(60.0))).errorOrNull())
         } finally { dimmer.close() }
     }
+
+    private suspend fun watts(a: KasaAdapter, id: DeviceId): CapabilityState.EnergyReading? = a.observe(id).take(1).toList().single().state<CapabilityState.EnergyReading>()
+
+    @Test
+    fun aPlugThatMeasuresSaysWhatItUses(): Unit = runBlocking {
+        val iron = KasaSimulator("127.0.0.6", "80060000000000000000000000000000000000ff", model = "KP115(EU)", alias = "Iron", port = lamp.port, meter = "mw")
+        val old = KasaSimulator("127.0.0.8", "80060000000000000000000000000000000000fe", model = "HS110(EU)", alias = "Kettle", port = lamp.port, meter = "w")
+        val pair = KasaSimulator("127.0.0.9", "80060000000000000000000000000000000000fd", model = "HS300(US)", alias = "Desk", outlets = 2, port = lamp.port, meter = "mw")
+        val a = KasaAdapter(guard, scope, KasaAdapter.Config(port = lamp.port, ioTimeoutMs = 1_000, meterIntervalMs = 60_000))
+        try {
+            suspend fun add(at: String) = (a.resolveManual((a.manualDevice(at, "", null) as PatchbayResult.Ok).value) as PatchbayResult.Ok).value
+            val id = a.deviceId(add(iron.address))
+            assertTrue(Capability.EnergyMeter in a.capabilities(id))
+            assertEquals(CapabilityState.EnergyReading(0.0, 16.323), watts(a, id))
+            // Asked again right after it is switched, otherwise only now and then.
+            a.command(id, Command.SetPower(true))
+            assertEquals(61.753, watts(a, id)!!.watts)
+            iron.watts = 1200.0
+            repeat(3) { assertEquals(61.753, watts(a, id)!!.watts) }
+            assertEquals(2, iron.received.count { "get_realtime" in it })
+
+            old.on = true
+            assertEquals(CapabilityState.EnergyReading(61.753, 16.323), watts(a, a.deviceId(add(old.address))))
+
+            val first = add(pair.address); val second = a.alsoThere(first).single()
+            pair.outletOn[1] = true
+            assertEquals(listOf(0.0, 61.753), listOf(first, second).map { watts(a, a.deviceId(it))!!.watts })
+
+            // One without a meter is never asked.
+            val plain = a.deviceId(add(lamp.address))
+            assertEquals(null, watts(a, plain))
+            assertTrue(lamp.received.none { "get_realtime" in it })
+        } finally { iron.close(); old.close(); pair.close() }
+    }
 }

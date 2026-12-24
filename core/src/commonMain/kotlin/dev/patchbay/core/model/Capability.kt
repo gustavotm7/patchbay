@@ -40,6 +40,9 @@ public sealed interface Capability {
 
     public data object TemperatureSensor : Capability
     public data object HumiditySensor : Capability
+
+    /** Measures the electricity that goes through it. */
+    public data object EnergyMeter : Capability
     public data class OccupancySensor(val sensorName: String) : Capability
 
     /** A thermometer in a room, next to the thermostat's own. */

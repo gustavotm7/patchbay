@@ -21,6 +21,9 @@ public sealed interface CapabilityState {
 
     public data class TemperatureReading(val temperature: Celsius) : CapabilityState
 
+    /** What goes through a plug right now, and what it has counted since it last started counting (null when it doesn't say). */
+    public data class EnergyReading(val watts: Double, val totalKwh: Double?) : CapabilityState
+
     public data class HumidityReading(val relative: Percent) : CapabilityState
 
     public data class OccupancyReading(val sensorName: String, val occupied: Boolean) : CapabilityState

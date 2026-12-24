@@ -43,9 +43,11 @@ class RecordingsTest {
             val outlets = (info["children"] as? JsonArray)?.size ?: 0
             if ("SMARTPLUGSWITCH" in (info["type"] ?: info["mic_type"]).toString()) {
                 val read = (r as? PatchbayResult.Ok)?.value ?: throw AssertionError("${f.name}: $r")
+                val meter = (root["emeter"] as? JsonObject)?.get("get_realtime")
+                if (read.measures && meter is JsonObject) assertTrue(KasaProtocol.parseMeter(JsonObject(mapOf("emeter" to JsonObject(mapOf("get_realtime" to meter)))).toString().encodeToByteArray()) is PatchbayResult.Ok, "${f.name}: $meter")
                 assertTrue(read.outlets.size == outlets && (read.brightness != null) == ("brightness" in info), "${f.name}: $read")
             } else assertTrue((r as? PatchbayResult.Err)?.error is PatchbayError.Unsupported, "${f.name}: $r")
-            println("${f.name}: ${(r as? PatchbayResult.Ok)?.value?.let { "${it.model}, outlets ${it.outlets.size}, brightness ${it.brightness}" } ?: "not a plug this reads"}")
+            println("${f.name}: ${(r as? PatchbayResult.Ok)?.value?.let { "${it.model}, outlets ${it.outlets.size}, brightness ${it.brightness}, measures ${it.measures}" } ?: "not a plug this reads"}")
         }
     }
 }

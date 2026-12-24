@@ -68,6 +68,8 @@ public class KasaAdapter(
         val webPort: Int = 80,
         val ioTimeoutMs: Int = 2_000,
         val pollIntervalMs: Long = 5_000,
+        /** How often a plug that measures is asked for its power. */
+        val meterIntervalMs: Long = 10_000,
         val maxBackoffMs: Long = 60_000,
     )
 
@@ -87,6 +89,9 @@ public class KasaAdapter(
 
     private val problems = RecentProblems()
     private val lastInfo = ConcurrentHashMap<DeviceId, KasaProtocol.Sysinfo>()
+    /** The last reading of each plug that measures. It is asked less often than its switch, and not at all once it has failed twice in a row. */
+    private class Meter(val at: Long, val reading: KasaProtocol.Energy?, val misses: Int)
+    private val meters = ConcurrentHashMap<DeviceId, Meter>()
     private val recent = ConcurrentHashMap<LanAddress, Pair<Long, KasaProtocol.Sysinfo>>()
 
     private fun rejected(why: String) {
@@ -217,7 +222,10 @@ public class KasaAdapter(
 
     override fun deviceId(found: DiscoveredDevice): DeviceId = deviceIdFor(found.key)
 
-    override fun capabilities(device: DeviceId): List<Capability> = if (lastInfo[device]?.brightness != null) DIMMER else CAPABILITIES
+    override fun capabilities(device: DeviceId): List<Capability> = buildList {
+        addAll(if (lastInfo[device]?.brightness != null) DIMMER else CAPABILITIES)
+        if (lastInfo[device]?.measures == true) add(Capability.EnergyMeter)
+    }
 
     override fun observe(device: DeviceId): Flow<DeviceSnapshot> = flow {
         var failures = 0
@@ -227,7 +235,7 @@ public class KasaAdapter(
                 is PatchbayResult.Ok -> {
                     failures = 0
                     backoff = config.pollIntervalMs
-                    emit(DeviceSnapshot(device, Reachability.ONLINE, states(device, r.value), EpochMillis(clock())))
+                    emit(DeviceSnapshot(device, Reachability.ONLINE, states(device, r.value) + listOfNotNull(energy(device, r.value)), EpochMillis(clock())))
                 }
                 is PatchbayResult.Err -> {
                     failures++
@@ -261,7 +269,21 @@ public class KasaAdapter(
             is PatchbayResult.Ok -> (if (command is Command.SetPower) KasaProtocol.parseSetRelay(r.value) else KasaProtocol.parseSetBrightness(r.value))
                 .also { if (it is PatchbayResult.Err) rejected("command: ${it.error.message}") }
             is PatchbayResult.Err -> { problems.add("command: ${r.error.message}"); r }
-        }.also { recent.remove(addr) }
+        }.also { recent.remove(addr); meters.computeIfPresent(device) { _, m -> Meter(0, m.reading, m.misses) } }
+    }
+
+    private suspend fun energy(device: DeviceId, info: KasaProtocol.Sysinfo): CapabilityState.EnergyReading? {
+        if (!info.measures) return null
+        val last = meters[device]
+        val due = last == null || (last.misses < 2 && clock() - last.at >= config.meterIntervalMs)
+        val now = if (!due) last else {
+            val addr = known[device] ?: return null
+            val outlet = outletOf(device)?.let { info.outlets.getOrNull(it)?.id ?: return null }
+            val r = when (val x = exchange(addr, KasaProtocol.readMeter(outlet))) { is PatchbayResult.Ok -> KasaProtocol.parseMeter(x.value); is PatchbayResult.Err -> x }
+            if (r is PatchbayResult.Err) problems.add("meter: ${r.error.message}")
+            Meter(clock(), (r as? PatchbayResult.Ok)?.value, if (r is PatchbayResult.Ok) 0 else (last?.misses ?: 0) + 1).also { meters[device] = it }
+        }
+        return now.reading?.let { CapabilityState.EnergyReading(it.watts, it.totalKwh) }
     }
 
     private fun states(device: DeviceId, info: KasaProtocol.Sysinfo): List<CapabilityState> = buildList {

@@ -23,6 +23,9 @@ object Fmt {
 
     fun percent(v: Double): String = fixed(v, 0)
 
+    /** "0.9" up to ten watts, "62" above. */
+    fun watts(v: Double): String = fixed(v, if (v < 9.95 && v >= 0.05) 1 else 0)
+
     /** "1 h 36 min", "8 min". */
     fun duration(minutes: Int): String = when {
         minutes < 60 -> "$minutes min"

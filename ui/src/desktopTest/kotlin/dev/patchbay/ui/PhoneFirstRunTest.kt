@@ -51,6 +51,8 @@ import dev.patchbay.core.adapter.StreamLease
 import dev.patchbay.core.home.KeysUsed
 import dev.patchbay.core.home.OffTarget
 import dev.patchbay.core.home.RoomLights
+import dev.patchbay.core.model.Capability
+import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.model.DeviceKind
@@ -77,9 +79,11 @@ import dev.patchbay.ui.screens.LocalBackupFiles
 import dev.patchbay.ui.screens.LocalCameraPlayer
 import dev.patchbay.ui.screens.LocalLanAccess
 import dev.patchbay.ui.screens.PhoneApp
+import dev.patchbay.ui.screens.PlugPanel
 import dev.patchbay.ui.screens.PrintCamera
 import dev.patchbay.ui.screens.SettingsScreen
 import dev.patchbay.ui.screens.TvPanel
+import dev.patchbay.ui.screens.tileStatus
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -510,5 +514,21 @@ class PhoneFirstRunTest {
         on = false
         waitForIdle()
         onNodeWithText("LAN Only Liveview", substring = true).assertExists()
+    }
+
+    @Test
+    fun aPlugThatMeasuresShowsItsPowerOnTheTileAndItsPage(): Unit = runComposeUiTest {
+        val lamp = DemoLiveHome().devices.value.first { it.device.kind == DeviceKind.LIGHT }
+        fun plug(on: Boolean, watts: Double) = lamp.copy(
+            device = lamp.device.copy(name = "Iron", kind = DeviceKind.PLUG, capabilities = listOf(Capability.Power, Capability.EnergyMeter)),
+            snapshot = lamp.snapshot!!.copy(reachability = Reachability.ONLINE, states = listOf(CapabilityState.PowerState(on), CapabilityState.EnergyReading(watts, 16.323))),
+        )
+        assertEquals("On · 62 W", tileStatus(plug(true, 61.753)))
+        assertEquals("On · 0.9 W", tileStatus(plug(true, 0.93)))
+        assertEquals("On · 0 W", tileStatus(plug(true, 0.01)))
+        assertEquals("Off", tileStatus(plug(false, 0.0)))
+        show(FormFactor.PHONE) { PlugPanel(plug(true, 1234.0), onCommand = {}) }
+        onNodeWithText("Using now").assertExists()
+        onNodeWithText("16.3 kWh counted by the plug so far").assertExists()
     }
 }

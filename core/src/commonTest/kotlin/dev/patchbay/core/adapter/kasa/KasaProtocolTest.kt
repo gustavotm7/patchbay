@@ -113,4 +113,17 @@ class KasaProtocolTest {
         }
         assertTrue(true)
     }
+
+    @Test
+    fun metersAreReadInBothUnitsAndNeverThrow() {
+        fun read(body: String) = KasaProtocol.parseMeter("""{"emeter":{"get_realtime":{$body}}}""".encodeToByteArray())
+        // Both as recorded from real HS110s (hardware 4.0 and 1.0).
+        assertEquals(PatchbayResult.Ok(KasaProtocol.Energy(61.753, 16.323)), read(""""current_ma":451,"err_code":0,"power_mw":61753,"total_wh":16323,"voltage_mv":230837"""))
+        assertEquals(PatchbayResult.Ok(KasaProtocol.Energy(0.928511, 55.139)), read(""""current":0.014937,"err_code":0,"power":0.928511,"total":55.139,"voltage":231.067823"""))
+        assertEquals(0.0, (read(""""power_mw":-120""") as PatchbayResult.Ok).value.watts)
+        assertIs<PatchbayError.Unsupported>((read(""""err_code":-1,"err_msg":"module not support"""") as PatchbayResult.Err).error)
+        for (bad in listOf("", """"power":"12"""", """"power_mw":1e12""", """"power":-900""")) assertIs<PatchbayResult.Err>(read(bad), bad)
+        val seed = """{"emeter":{"get_realtime":{"power_mw":61753,"total_wh":16323}}}""".encodeToByteArray(); val rnd = Random(7)
+        repeat(20_000) { val b = seed.copyOf(rnd.nextInt(1, seed.size + 1)); repeat(rnd.nextInt(0, 4)) { b[rnd.nextInt(b.size)] = rnd.nextInt().toByte() }; KasaProtocol.parseMeter(b) }
+    }
 }

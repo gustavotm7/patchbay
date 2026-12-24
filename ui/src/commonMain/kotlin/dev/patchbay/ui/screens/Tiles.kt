@@ -92,6 +92,7 @@ internal fun tileStatus(d: LiveDevice): String {
     s.state<CapabilityState.PowerState>()?.let { p ->
         if (!p.on) return "Off"
         s.state<CapabilityState.BrightnessState>()?.let { return "On · ${Fmt.percent(it.level.value)} %" }
+        s.state<CapabilityState.EnergyReading>()?.let { return "On · ${Fmt.watts(it.watts)} W" }
         (s.state<CapabilityState.AppState>()?.current ?: s.state<CapabilityState.InputState>()?.current)?.let { return "On · $it" }
         return "On"
     }
