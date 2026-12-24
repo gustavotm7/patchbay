@@ -23,7 +23,9 @@ Tier **L** (local) on older firmware; newer firmware is **LS-with-account** and 
 | Switch | `{"system":{"set_relay_state":{"state":0|1}}}` | `{"system":{"set_relay_state":{"err_code":0}}}` |
 | Switch one outlet of a strip | the same with `"context":{"child_ids":["<id>"]}` in front | the same |
 | Dim | `{"smartlife.iot.dimmer":{"set_brightness":{"brightness":1-100}}}` | `{"smartlife.iot.dimmer":{"set_brightness":{"err_code":0}}}` |
+| Power now (plugs whose `feature` has `ENE`) | `{"emeter":{"get_realtime":{}}}`, with the same `context` for an outlet | `power_mw` and `total_wh` on newer plugs, `power` (W) and `total` (kWh) on the first ones |
 
+Power is asked for every 10 seconds and right after switching, never from a plug that doesn't measure, and no more after two failures in a row.
 A strip or double plug has no `relay_state`; it lists its outlets in `children` (`id`, `alias`, `state`). A dimmer adds `brightness`, which it keeps while off.
 
 ## Scope
@@ -31,7 +33,7 @@ A strip or double plug has no `relay_state`; it lists its outlets in `children` 
 - Accepted: plugs, switches, dimmers and strips (`type` = `IOT.SMARTPLUGSWITCH`). Each outlet of a strip (at most 8) is its own plug, known by its
   place in the strip; its tiles share one answer. A dimmer is a light with power and brightness.
 - Skipped: bulbs and light strips (a different message set). They answer discovery and are ignored, not treated as malformed.
-- Not used: energy monitoring, schedules, countdown rules, cloud binding, firmware update, Wi-Fi settings.
+- Not used: energy history by day and month, schedules, countdown rules, cloud binding, firmware update, Wi-Fi settings.
 
 ## Trust
 

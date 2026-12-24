@@ -493,6 +493,9 @@ The first search on a real phone found the printer, the Google speakers and the 
 | FD1.18 | Play something on a Nest speaker, pause it, let it end | Title and artist stay while paused; the tile never says "No reply" when it ends |
 | FD1.19 | Turn an LG TV off from Patchbay, and on again an hour later | No error either time |
 | FD1.20 | If you have a TP-Link strip, double plug or dimmer: scan | Each outlet is its own tile with the name from the Kasa app; a dimmer dims |
+| FD1.21 | LG TV: pair it, open its page, press Home, the arrows and OK, then open an app | The TV follows each press at once; the tile says which app or input is in front. If there are no arrows, send the report: that TV refused them |
+| FD1.22 | H2D: switch on "LAN Only Liveview" in the printer's settings, then **Watch the print** on its page | A picture within a few seconds. If it says "presented a different key", send that sentence: the camera has a key of its own and needs a small change |
+| FD1.23 | A TP-Link plug that measures (KP115, KP125, HS110, EP25, HS300) with something on | Watts on the tile and its page, close to what the Kasa app says |
 | FD1.6 | Lepro lights set up in the LampUX, Smart Life or Tuya app: **Scan** | Each appears as "Tuya device" within about 8 seconds; with its local key it becomes a light. Lights from the newer Lepro app don't appear |
 | FD1.8 | With two or more "Tuya device" tiles waiting: copy the key list, **Paste keys** | All of them become lights with their names; the clipboard is empty afterwards |
 | FD1.7 | Settings → Screenshots → allow; take one of Home, one with a pairing sheet open, one of a camera page | Home is visible; the other two are blocked or black |

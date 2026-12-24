@@ -84,6 +84,14 @@ worked at all, and that an H2D would have shown its nozzles swapped and the wron
 | K | **Backup as a file, restore from the first screen** | Every new build means uninstalling the last one, until there is a fixed debug key (`docs/RELEASE.md`, E4) |
 | L | **TP-Link strips and dimmers** | "Smart outlets" often come in twos, threes and sixes |
 
+### Fourth round (milestone 1f, done 2026-12-24)
+
+| # | What | Why it matters in this home |
+|---|---|---|
+| N | **The phone as a full LG remote:** arrows, OK, Back, Home, the TV's apps, and what is in front | Several LG TVs; volume and inputs alone never replaced the remote |
+| O | **Watch the print** from the H2D's own camera (ADR 0025) | The one thing the Bambu app was still needed for at home |
+| P | **Watts** for TP-Link plugs that measure | "Is it still on, and doing something?" |
+
 ## Scope of the MVP
 
 **In:** the Android phone app; Govee lights, TP-Link Kasa plugs, LG TVs, Chromecast and Google TV, Bambu printers, ecobee; rooms, scenes, all off,

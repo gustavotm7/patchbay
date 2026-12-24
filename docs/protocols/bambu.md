@@ -50,8 +50,12 @@ One full `pushall`, then **incremental** updates with only the changed fields. T
 
 There is **no** builder for heating, motion, fans, speed or G-code anywhere in the code.
 
+## Camera (ADR 0025)
+
+`ipcam.rtsp_url` in the report is `rtsps://<ip>:322/streaming/live/1`, or `disable` while "LAN Only Liveview" is off on the printer. Login: `bblp` and the access code, after the camera's challenge.
+The stream must come from the paired printer's address and show the key pinned at pairing; nobody we found says whether port 322 uses that same key, so HARDWARE_TEST FD1.22 checks it.
+
 ## Not yet
 
-- Camera (RTSPS on 322) and FTPS file listing.
-- Manual add by IP and serial, for printers that don't answer SSDP.
+- FTPS file listing.
 - Real-device verification on your H2D firmware.
