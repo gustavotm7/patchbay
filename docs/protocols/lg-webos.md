@@ -22,6 +22,7 @@ Contract tests: `simulators/src/jvmTest/.../WebOsContractTest.kt`
 2. `hello` → `register` (`pairingType: PROMPT`, with a minimal permission list). The TV shows a prompt; you
    accept it with the remote.
 3. The TV answers `registered` with a `client-key`. The key and the pin are stored encrypted (ADR 0003).
+   On later connections some sets answer `registered` without repeating the key; that is a yes.
 
 Later sessions: pinned TLS, then `hello`, then `register` with the stored key. If the TV presents a different
 key, the result is `TrustChanged` and the stored key is **not** sent (contract test
@@ -32,7 +33,7 @@ key, the result is `TrustChanged` and the stored key is **not** sent (contract t
 | Function | SSAP |
 |---|---|
 | Power state | `com.webos.service.tvpower/power/getPowerState` (`Active`, `Screen Off` = on) |
-| Power off | `system/turnOff` |
+| Power off | `system/turnOff` (a set may hang up instead of answering; that counts as done) |
 | Power on | Wake-on-LAN magic packet to `255.255.255.255:9` and the TV's IP. The MAC comes from `com.webos.service.connectionmanager/getinfo` (wired first), learned once per session |
 | Volume | `audio/getVolume`, `audio/setVolume {volume}` |
 | Mute | `audio/setMute {mute}` |

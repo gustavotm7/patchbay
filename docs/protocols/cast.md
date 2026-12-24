@@ -17,6 +17,9 @@ Findings come from web search of community sources, not from vendor documentatio
 | Authentication | Optional for senders. The device can prove itself on the `deviceauth` namespace with a signature and a certificate chain to a Google device CA. Official SDKs check it; community senders usually skip it. Patchbay uses it to pin the device certificate (below), not to check Google's chain |
 | Local control | Volume, mute, app launch, media play/pause/seek/stop. No cloud needed once the device is on the LAN |
 
+Two things real devices do (compared with pychromecast on 2026-12-24): a media status carries only what changed, so what it leaves out is kept while the media session is the same; and
+`CLOSE` from an app means that app ended, while `CLOSE` from the device itself ends the connection.
+
 ### Does the certificate rotate? (the question ADR 0005 left open)
 
 - The **TLS leaf certificate on 8009** is per-device and self-issued; I found no report that it rotates in normal operation.

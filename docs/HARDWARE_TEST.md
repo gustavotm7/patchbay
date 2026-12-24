@@ -431,7 +431,7 @@ This is the first real-camera test of the RTSP video code (H.264 and H.265): tel
 | BK1.1 | Pair at least one device that needs pairing. Settings → Backup: type a passphrase of 8 or more characters, press **Save to a file** (or **Copy**) | The button is disabled below 8 characters. "Copied" appears. Paste into a text editor: one line starting `PATCHBAY-BACKUP-1:` and nothing readable after it |
 | BK1.2 | Close Patchbay and start it again | The paired device comes back by itself, paired (this also checks the start-up fix: a saved paired device used to stop the app from starting) |
 | BK1.3 | Settings → Backup: type a wrong passphrase, **Restore a backup**, choose the file | "That passphrase doesn't open this backup, or the backup is damaged". Nothing changes |
-| BK1.4 | Same with the right passphrase | "Restored N devices and M pairings. Quit Patchbay completely and start it again (changes are not saved until then)". After restarting, devices, rooms, scenes and automations are back, and paired devices do not ask for their code |
+| BK1.4 | Same with the right passphrase | "Restored N devices and M pairings." On Android press **Start Patchbay again**; on Windows quit it completely and start it. After restarting, devices, rooms, scenes and automations are back, and paired devices do not ask for their code |
 | BK1.5 | Restore on another computer or phone (a fresh install) | Same result; devices show offline for a minute at most, then come back as the app finds them at their new addresses |
 | BK1.6 | With tray mode on, restore a backup, close the window to the tray (do not quit), change a scene or favourite, then quit completely and start again | The restored data is intact (the changes made before quitting were not saved, as the message says) |
 
