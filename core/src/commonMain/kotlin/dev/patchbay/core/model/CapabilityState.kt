@@ -25,6 +25,8 @@ public sealed interface CapabilityState {
 
     public data class OccupancyReading(val sensorName: String, val occupied: Boolean) : CapabilityState
 
+    public data class RoomTemperatureReading(val sensorName: String, val temperature: Celsius) : CapabilityState
+
     /** 0 = off; 1..levels. [auto] is true when the device chooses the level itself. */
     public data class FanSpeedState(val level: Int, val auto: Boolean = false) : CapabilityState
 
@@ -89,7 +91,10 @@ public data class FilamentSlot(
     val colour: Rgb?,
     val remaining: Percent?,
     val active: Boolean,
-)
+) {
+    /** "AMS 2"; single-slot units are numbered from 129 by the printer and are called "AMS HT 1". */
+    val unitName: String get() = if (unit > 128) "AMS HT ${unit - 128}" else "AMS $unit"
+}
 
 /** A Bambu HMS (health management) event: [code] is the vendor code, shown verbatim. */
 public data class HmsEvent(val code: String, val severity: Severity, val summary: String)

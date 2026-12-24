@@ -38,7 +38,9 @@ public object BambuReport {
     public const val USERNAME: String = "bblp"
     public const val SSDP_ST: String = "urn:bambulab-com:device:3dprinter:1"
     private const val MAX_BYTES = 256 * 1024
-    private const val MAX_DEPTH = 8
+    private const val MAX_NAMED = 64
+    /** Real reports are 8 deep (every model recorded so far); the rest is room for the next firmware. */
+    private const val MAX_DEPTH = 16
 
     private val json = Json { isLenient = false }
 
@@ -82,14 +84,29 @@ public object BambuReport {
         return PatchbayResult.Ok(root["print"] as? JsonObject)
     }
 
-    /** Deep-merges an incremental update into the current state (objects merge; everything else replaces). */
+    /**
+     * Deep-merges an incremental update into the current state. Objects merge, and so do lists whose entries say which one they are ("id" for nozzles, AMS units and
+     * trays, "node" for lights): an update may name only the nozzle that changed. Everything else replaces.
+     */
     public fun merge(state: JsonObject, update: JsonObject): JsonObject {
         val out = LinkedHashMap<String, JsonElement>(state)
         for ((k, v) in update) {
             val old = out[k]
-            out[k] = if (old is JsonObject && v is JsonObject) merge(old, v) else v
+            out[k] = when {
+                old is JsonObject && v is JsonObject -> merge(old, v)
+                old is JsonArray && v is JsonArray -> mergeList(old, v)
+                else -> v
+            }
         }
         return JsonObject(out)
+    }
+
+    private fun mergeList(old: JsonArray, new: JsonArray): JsonArray {
+        fun key(e: JsonElement): String? = (e as? JsonObject)?.let { o -> ((o["id"] ?: o["node"]) as? JsonPrimitive)?.content }
+        val had = old.associateBy(::key); val now = new.associateBy(::key)
+        // Lists without such names, empty ones (nothing there any more) and oversized ones simply replace.
+        if (new.isEmpty() || null in had || null in now || had.size != old.size || now.size != new.size || had.size + now.size > MAX_NAMED) return new
+        return JsonArray(old.map { e -> now[key(e)]?.let { merge(e as JsonObject, it as JsonObject) } ?: e } + new.filter { key(it) !in had })
     }
 
     public fun toStates(p: JsonObject): List<CapabilityState> = buildList {
@@ -112,7 +129,8 @@ public object BambuReport {
         }
         val total = p.int("total_layer_num")?.takeIf { it in 0..100_000 }?.toInt() ?: 0
         val layer = p.int("layer_num")?.takeIf { it in 0..100_000 }?.toInt()?.coerceAtMost(total) ?: 0
-        val pct = p.int("mc_percent")?.takeIf { it in 0..100 }?.toDouble() ?: 0.0
+        // While preparing, the printer still reports how far the previous print got.
+        val pct = p.int("mc_percent")?.takeIf { it in 0..100 && stage != PrintStage.PREPARING }?.toDouble() ?: 0.0
         val remaining = p.int("mc_remaining_time")?.takeIf { it in 0..100_000 }?.toInt()
         val hms = (p["hms"] as? JsonArray).orEmpty().take(16).mapNotNull { e ->
             val o = e as? JsonObject ?: return@mapNotNull null
@@ -139,9 +157,8 @@ public object BambuReport {
     private fun thermals(p: JsonObject): CapabilityState.PrinterThermalsState? {
         val dev = p["device"] as? JsonObject
         // H2D/H2-series: per-nozzle packed words (low = current, high = target) under device.extruder.info[].
-        val packedNozzles = ((dev?.get("extruder") as? JsonObject)?.get("info") as? JsonArray).orEmpty().take(4).mapNotNull { e ->
-            (e as? JsonObject)?.int("temp")?.let(::unpack)
-        }
+        // The printer numbers them from the right (0 = right, 1 = left); they are listed here as they are seen, left first.
+        val packedNozzles = extruders(p).sortedByDescending { it.int("id") ?: 0 }.mapNotNull { e -> e.int("temp")?.let(::unpack) }
         val nozzles = packedNozzles.ifEmpty {
             val cur = p.num("nozzle_temper")?.let(::celsius) ?: return null
             listOf(HeaterReading(cur, p.num("nozzle_target_temper")?.takeIf { it > 0 }?.let(::celsius)))
@@ -150,9 +167,15 @@ public object BambuReport {
             ?: p.num("bed_temper")?.let(::celsius)?.let { HeaterReading(it, p.num("bed_target_temper")?.takeIf { t -> t > 0 }?.let(::celsius)) }
             ?: return null
         val chamber = ((dev?.get("ctc") as? JsonObject)?.get("info") as? JsonObject)?.int("temp")?.let(::unpack)
-            ?: p.num("chamber_temper")?.let(::celsius)?.let { HeaterReading(it, null) }
+            ?: p.num("chamber_temper")?.takeIf { it != NO_CHAMBER_SENSOR }?.let(::celsius)?.let { HeaterReading(it, null) }
         return CapabilityState.PrinterThermalsState(nozzles, bed, chamber)
     }
+
+    private fun extruders(p: JsonObject): List<JsonObject> =
+        (((p["device"] as? JsonObject)?.get("extruder") as? JsonObject)?.get("info") as? JsonArray).orEmpty().take(4).mapNotNull { it as? JsonObject }
+
+    /** What A1 and P1 printers, which can't measure it, report as the chamber temperature. */
+    private const val NO_CHAMBER_SENSOR = 5.0
 
     /** Packed temperature word: low 16 bits current °C, high 16 bits target °C (0 = no target). */
     internal fun unpack(v: Long): HeaterReading? {
@@ -166,7 +189,7 @@ public object BambuReport {
 
     private fun slots(p: JsonObject): CapabilityState.FilamentSlotsState? {
         val ams = p["ams"] as? JsonObject ?: return null
-        val now = (ams["tray_now"] as? JsonPrimitive)?.content?.toIntOrNull()
+        val inUse = trayInUse(p, ams)
         val units = (ams["ams"] as? JsonArray).orEmpty().take(8)
         val out = ArrayList<FilamentSlot>()
         units.forEachIndexed { ui, u ->
@@ -179,16 +202,31 @@ public object BambuReport {
                 val colour = tray.str("tray_color")?.takeIf { it.length == 8 && it.all { c -> c.isDigit() || c.uppercaseChar() in 'A'..'F' } }
                     ?.let { Rgb(it.substring(0, 2).toInt(16), it.substring(2, 4).toInt(16), it.substring(4, 6).toInt(16)) }
                 val remain = tray.int("remain")?.takeIf { it in 0..100 }?.let { Percent(it.toDouble()) }
-                out += FilamentSlot(unitId + 1, idx + 1, material, if (material != null) colour else null, if (material != null) remain else null, active = now == unitId * 4 + idx)
+                out += FilamentSlot(unitId + 1, idx + 1, material, if (material != null) colour else null, if (material != null) remain else null, active = inUse == (unitId to idx))
             }
         }
         return if (out.isEmpty()) null else CapabilityState.FilamentSlotsState(out)
     }
 
+    /**
+     * The AMS unit and tray feeding the print. Printers with an extruder block say it there (unit in the high byte, tray in the low one), for the nozzle in use; their
+     * "tray_now" counts within a unit and would point at the wrong AMS. Older ones only have "tray_now", counted across units. External spools and "none" match no tray.
+     */
+    private fun trayInUse(p: JsonObject, ams: JsonObject): Pair<Int, Int>? {
+        val extruders = extruders(p)
+        if (extruders.isNotEmpty()) {
+            val state = ((p["device"] as? JsonObject)?.get("extruder") as? JsonObject)?.int("state") ?: 0
+            val active = (state shr 4) and 0xF
+            val snow = (extruders.firstOrNull { (it.int("id") ?: 0) == active } ?: extruders.first()).int("snow")
+            if (snow != null) return if (snow == 0xFFL || snow !in 0..0xFFFF) null else (snow shr 8).toInt() to (snow and 0xFF).toInt()
+        }
+        val now = (ams["tray_now"] as? JsonPrimitive)?.content?.toIntOrNull() ?: return null
+        return if (now >= 80) now to 0 else now / 4 to now % 4 // single-tray units (AMS HT) are named by their own number
+    }
+
     private fun light(p: JsonObject): CapabilityState.AuxLightState? {
-        val node = (p["lights_report"] as? JsonArray).orEmpty().firstOrNull { (it as? JsonObject)?.str("node") == "chamber_light" } as? JsonObject
-            ?: return null
-        return CapabilityState.AuxLightState("Chamber light", node.str("mode") == "on")
+        val nodes = (p["lights_report"] as? JsonArray).orEmpty().mapNotNull { it as? JsonObject }.filter { it.str("node") == "chamber_light" || it.str("node") == "chamber_light2" }
+        return if (nodes.isEmpty()) null else CapabilityState.AuxLightState("Chamber light", nodes.any { it.str("mode") == "on" })
     }
 
     private fun JsonObject.str(k: String): String? = (this[k] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.length <= 256 }

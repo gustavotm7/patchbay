@@ -17,26 +17,33 @@ import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.longOrNull
 import kotlinx.serialization.json.put
 
 /** One characteristic from `GET /accessories`. [type] is the 32-bit short UUID for Apple-defined types, or -1 for anything else. */
 internal data class HapChar(
-    val aid: Int, val iid: Int, val type: Int, val perms: Set<String>,
+    /** 64-bit in HomeKit, and used: a real ecobee numbers its room sensors from 4295016858. */
+    val aid: Long, val iid: Long, val type: Int, val perms: Set<String>,
     val min: Double?, val max: Double?, val step: Double?, val validValues: Set<Int>?, val value: JsonElement?,
 ) {
     val id: String get() = "$aid.$iid"
     val writable: Boolean get() = "pw" in perms
+    fun text(): String? = (value as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
 }
 
 internal data class HapService(val type: Int, val chars: List<HapChar>) {
     fun char(type: Int): HapChar? = chars.firstOrNull { it.type == type }
 }
 
-internal data class HapAccessory(val aid: Int, val services: List<HapService>)
+internal data class HapAccessory(val aid: Long, val services: List<HapService>) {
+    /** What its own information service calls it ("Bedroom"). */
+    val name: String? get() = services.firstOrNull { it.type == HapDb.SVC_INFO }?.char(HapDb.CH_NAME)?.text()
+}
 
 internal object HapDb {
     // Apple-defined service and characteristic short UUIDs (the HAP specification's tables).
     const val SVC_THERMOSTAT = 0x4A; const val SVC_HUMIDITY = 0x82; const val SVC_OCCUPANCY = 0x86
+    const val SVC_INFO = 0x3E; const val SVC_TEMPERATURE = 0x8A; const val SVC_MOTION = 0x85; const val CH_MOTION = 0x22
     const val CH_CURRENT_STATE = 0x0F; const val CH_TARGET_STATE = 0x33; const val CH_CURRENT_TEMP = 0x11; const val CH_TARGET_TEMP = 0x35
     const val CH_COOL_THRESHOLD = 0x0D; const val CH_HEAT_THRESHOLD = 0x12; const val CH_HUMIDITY = 0x10; const val CH_OCCUPANCY = 0x71; const val CH_NAME = 0x23
 
@@ -61,7 +68,7 @@ internal object HapDb {
         val list = (root["accessories"] as? JsonArray)?.takeIf { it.size <= MAX_ACCESSORIES } ?: return null
         return list.map { a ->
             val ao = a as? JsonObject ?: return null
-            val aid = ao.int("aid") ?: return null
+            val aid = ao.long("aid") ?: return null
             val services = (ao["services"] as? JsonArray)?.takeIf { it.size <= MAX_SERVICES } ?: return null
             HapAccessory(
                 aid,
@@ -73,7 +80,7 @@ internal object HapDb {
                         chars.map { c ->
                             val co = c as? JsonObject ?: return null
                             HapChar(
-                                aid, co.int("iid") ?: return null, shortUuid(co.str("type") ?: return null),
+                                aid, co.long("iid") ?: return null, shortUuid(co.str("type") ?: return null),
                                 (co["perms"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }?.toSet().orEmpty(),
                                 co.dbl("minValue"), co.dbl("maxValue"), co.dbl("minStep"),
                                 (co["valid-values"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.intOrNull }?.toSet(),
@@ -87,6 +94,7 @@ internal object HapDb {
     }
 
     private fun JsonObject.int(k: String): Int? = (this[k] as? JsonPrimitive)?.intOrNull
+    private fun JsonObject.long(k: String): Long? = (this[k] as? JsonPrimitive)?.longOrNull
     private fun JsonObject.dbl(k: String): Double? = (this[k] as? JsonPrimitive)?.doubleOrNull
     private fun JsonObject.str(k: String): String? = (this[k] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
 
@@ -104,7 +112,7 @@ internal object HapDb {
             val status = o.int("status")
             if (status != null && status != 0) continue
             val value = o["value"] ?: continue
-            out["${o.int("aid") ?: return null}.${o.int("iid") ?: return null}"] = value
+            out["${o.long("aid") ?: return null}.${o.long("iid") ?: return null}"] = value
         }
         return out
     }
@@ -131,8 +139,10 @@ internal class ThermostatLayout private constructor(
     val currentTemp: HapChar, val targetTemp: HapChar, val currentState: HapChar, val targetState: HapChar,
     val coolThreshold: HapChar?, val heatThreshold: HapChar?, val humidity: HapChar?,
     val occupancy: List<Pair<String, HapChar>>,
+    /** Room sensors' own temperatures, by the same names as [occupancy]. */
+    val temperatures: List<Pair<String, HapChar>>,
 ) {
-    val readIds: List<HapChar> = listOfNotNull(currentTemp, targetTemp, currentState, targetState, coolThreshold, heatThreshold, humidity) + occupancy.map { it.second }
+    val readIds: List<HapChar> = listOfNotNull(currentTemp, targetTemp, currentState, targetState, coolThreshold, heatThreshold, humidity) + occupancy.map { it.second } + temperatures.map { it.second }
 
     val modes: Set<HvacMode> = run {
         val valid = targetState.validValues ?: (((targetState.min ?: 0.0).toInt())..((targetState.max ?: 3.0).toInt())).toSet()
@@ -145,7 +155,7 @@ internal class ThermostatLayout private constructor(
         return listOfNotNull(
             c("current-temp", currentTemp), c("target-temp", targetTemp), c("current-state", currentState), c("target-state", targetState),
             c("cool-threshold", coolThreshold), c("heat-threshold", heatThreshold), c("humidity", humidity),
-        ).joinToString(" ") + " modes=${modes.joinToString("/") { it.name.lowercase() }} occupancy-sensors=${occupancy.size}"
+        ).joinToString(" ") + " modes=${modes.joinToString("/") { it.name.lowercase() }} occupancy-sensors=${occupancy.size} temperature-sensors=${temperatures.size}"
     }
 
     fun capabilities(): List<Capability> {
@@ -161,6 +171,7 @@ internal class ThermostatLayout private constructor(
         )
         if (humidity != null) caps += Capability.HumiditySensor
         caps += occupancy.map { Capability.OccupancySensor(it.first) }
+        caps += temperatures.map { Capability.RoomTemperature(it.first) }
         return caps
     }
 
@@ -182,6 +193,7 @@ internal class ThermostatLayout private constructor(
         val out = mutableListOf<CapabilityState>(CapabilityState.ThermostatState(mode, action, c(current) ?: return null, heat, cool))
         num(humidity)?.takeIf { it in 0.0..100.0 }?.let { out += CapabilityState.HumidityReading(Percent(it)) }
         for ((name, ch) in occupancy) num(ch)?.let { out += CapabilityState.OccupancyReading(name, it != 0.0) }
+        for ((name, ch) in temperatures) c(num(ch))?.let { out += CapabilityState.RoomTemperatureReading(name, it) }
         return out
     }
 
@@ -199,18 +211,31 @@ internal class ThermostatLayout private constructor(
                 val ts = svc.char(HapDb.CH_TARGET_STATE) ?: continue
                 val all = listOf(acc) + accessories.filter { it !== acc }
                 val hum = svc.char(HapDb.CH_HUMIDITY) ?: all.firstNotNullOfOrNull { a -> a.services.firstOrNull { it.type == HapDb.SVC_HUMIDITY }?.char(HapDb.CH_HUMIDITY) }
-                val occ = all.flatMap { a -> a.services.filter { it.type == HapDb.SVC_OCCUPANCY } }.mapNotNull { s ->
-                    val ch = s.char(HapDb.CH_OCCUPANCY) ?: return@mapNotNull null
-                    val nm = (s.char(HapDb.CH_NAME)?.value as? JsonPrimitive)?.contentOrNull?.trim()?.take(32)?.takeIf { it.isNotEmpty() }
-                    (nm ?: "Sensor") to ch
-                }.take(8).let { list -> // names must be unique: they identify the state
-                    val seen = HashMap<String, Int>()
-                    list.map { (n, c) -> val k = seen.merge(n, 1, Int::plus)!!; (if (k > 1) "$n $k" else n) to c }
-                }
-                val name = (svc.char(HapDb.CH_NAME)?.value as? JsonPrimitive)?.contentOrNull?.trim()?.take(48)?.takeIf { it.isNotEmpty() }
-                return ThermostatLayout(name, ct, tt, cs, ts, svc.char(HapDb.CH_COOL_THRESHOLD), svc.char(HapDb.CH_HEAT_THRESHOLD), hum, occ)
+                val names = sensorNames(all)
+                // First-generation room sensors report motion only.
+                val occ = all.mapNotNull { a ->
+                    val ch = a.services.firstOrNull { it.type == HapDb.SVC_OCCUPANCY }?.char(HapDb.CH_OCCUPANCY) ?: a.services.firstOrNull { it.type == HapDb.SVC_MOTION }?.char(HapDb.CH_MOTION)
+                    ch?.let { names.getValue(a.aid) to it }
+                }.take(MAX_SENSORS)
+                val temps = all.filter { it !== acc }.mapNotNull { a -> a.services.firstOrNull { it.type == HapDb.SVC_TEMPERATURE }?.char(HapDb.CH_CURRENT_TEMP)?.let { names.getValue(a.aid) to it } }.take(MAX_SENSORS)
+                val name = svc.char(HapDb.CH_NAME)?.text()?.take(48)
+                return ThermostatLayout(name, ct, tt, cs, ts, svc.char(HapDb.CH_COOL_THRESHOLD), svc.char(HapDb.CH_HEAT_THRESHOLD), hum, occ, temps)
             }
             return null
+        }
+
+        private const val MAX_SENSORS = 16
+        private val KIND = Regex(" (Occupancy|Motion|Temperature)$", RegexOption.IGNORE_CASE)
+
+        /** One name for each accessory, as its owner called it: from its information, or from a sensor service ("Bedroom Occupancy") without the kind. Unique, because names identify readings. */
+        private fun sensorNames(accessories: List<HapAccessory>): Map<Long, String> {
+            val seen = HashMap<String, Int>()
+            return accessories.associate { a ->
+                val given = a.name ?: a.services.firstNotNullOfOrNull { s -> s.char(HapDb.CH_NAME)?.text() }
+                val n = given?.replace(KIND, "")?.trim()?.take(32)?.takeIf { it.isNotEmpty() } ?: "Sensor"
+                val k = seen.merge(n, 1, Int::plus)!!
+                a.aid to if (k > 1) "$n $k" else n
+            }
         }
     }
 }

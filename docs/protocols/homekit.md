@@ -16,7 +16,8 @@ Sources: aiohomekit (Jc2k, Apache-2.0) and HAP-python (ikalchev) source and test
 ## What the thermostat gives us (HAP-python's characteristic tables)
 
 Thermostat service `4A`: current/target heating-cooling state (`0F`, `33`; off/heat/cool/auto), current/target temperature (`11`, `35`, °C),
-cooling/heating thresholds (`0D`, `12`, used in auto), humidity (`10`), display units (`36`; ignored, we are SI). Occupancy sensors `86` (`71`).
+cooling/heating thresholds (`0D`, `12`, used in auto), humidity (`10`), display units (`36`; ignored, we are SI). Occupancy sensors `86` (`71`), or motion `85` (`22`) on first-generation room sensors, and their temperature `8A` (`11`). Accessory numbers need 64 bits
+(a real room sensor: 4295016858).
 Ranges come from each characteristic's own min/max, not from constants. Heat mode edits the single target temperature; cool mode too; auto edits both thresholds.
 
 ## Not available over HomeKit

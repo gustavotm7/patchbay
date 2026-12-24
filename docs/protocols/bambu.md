@@ -35,7 +35,8 @@ One full `pushall`, then **incremental** updates with only the changed fields. T
 |---|---|
 | `gcode_state` | IDLE / PREPARE / RUNNING / PAUSE / FINISH / FAILED |
 | `mc_percent`, `layer_num`, `total_layer_num`, `mc_remaining_time` (min), `subtask_name` | job |
-| `device.extruder.info[].temp` (H2D, 2 nozzles) | packed: low 16 bits current °C, high 16 bits target |
+| `device.extruder.info[].temp` (H2D, 2 nozzles) | packed: low 16 bits current °C, high 16 bits target. Nozzle 0 is the **right** one, 1 the left |
+| `device.extruder.info[].snow`, `device.extruder.state` | the tray feeding each nozzle (AMS unit in the high byte, tray in the low one; 255 = external spool) and, in bits 4 to 7 of `state`, the nozzle in use. `ams.tray_now` counts within a unit on these printers |
 | `device.bed.info.temp`, `device.ctc.info.temp` | packed bed / chamber (fallback: `bed_temper`, `chamber_temper`) |
 | `ams.ams[].tray[]`, `ams.tray_now` | filament slots (type, RRGGBBAA colour, remain %), active slot |
 | `hms[]` | `{attr, code}` → `HMS_AAAA_AAAA_CCCC_CCCC`; severity from the code's high word |

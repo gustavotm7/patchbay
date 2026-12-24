@@ -1,5 +1,7 @@
 package dev.patchbay.core.adapter.homekit
 
+import dev.patchbay.core.model.CapabilityState
+import java.io.File
 import java.math.BigInteger
 import java.security.MessageDigest
 import kotlin.random.Random
@@ -12,6 +14,40 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class HapCodecTest {
+    /**
+     * Shaped like accessory lists recorded from real ecobees (Home Assistant's homekit_controller fixtures ecobee3 and ecobee3_lite), with made-up names: accessory numbers
+     * beyond 32 bits, "Bedroom Occupancy" as a service name, a first-generation sensor that only knows motion, and services nobody documented.
+     */
+    @Test
+    fun readsRoomSensorsAsRealThermostatsNumberAndNameThem() {
+        fun ch(iid: Long, type: String, value: String) = """{"iid":$iid,"type":"$type","perms":["pr","ev"],"format":"x","value":$value}"""
+        fun name(n: String) = ch(2, "23", "\"$n\"")
+        val list = """{"accessories":[
+            {"aid":1,"services":[{"iid":1,"type":"3E","characteristics":[${name("Hall")}]},
+              {"iid":16,"type":"4A","characteristics":[${ch(17, "F", "0")},${ch(18, "33", "1")},${ch(19, "11", "21.2")},${ch(20, "35", "22.2")},${ch(21, "36", "1")},${ch(22, "D", "25.0")},${ch(23, "12", "22.2")},${ch(24, "10", "45.0")},${ch(27, "23", "\"Hall\"")},${ch(33, "B7DDB9A3-54BB-4572-91D2-F1F5B0510F8C", "3")},${ch(34, "1B300BC2-CFFC-47FF-89F9-BD6CCF5F2853", "null")}]}]},
+            {"aid":4295608971,"services":[{"iid":1,"type":"3E","characteristics":[${name("Bedroom")}]},{"iid":55,"type":"8A","characteristics":[${ch(56, "11", "22.4")},${ch(57, "23", "\"Bedroom Temperature\"")}]},
+              {"iid":58,"type":"86","characteristics":[${ch(59, "71", "1")},${ch(60, "23", "\"Bedroom Occupancy\"")}]},{"iid":61,"type":"85","characteristics":[${ch(62, "22", "false")},${ch(63, "23", "\"Bedroom Motion\"")}]}]},
+            {"aid":4295016858,"services":[{"iid":55,"type":"8A","characteristics":[${ch(56, "11", "20.7")},${ch(57, "23", "\"Attic Temperature\"")}]},{"iid":58,"type":"85","characteristics":[${ch(59, "22", "true")}]}]}]}"""
+        val layout = ThermostatLayout.find(HapDb.parseAccessories(list.encodeToByteArray())!!)!!
+        assertTrue("4295608971.59" in HapDb.readUrl(layout.readIds) && "4295016858.56" in HapDb.readUrl(layout.readIds))
+        val values = """{"characteristics":[{"aid":1,"iid":17,"value":0},{"aid":1,"iid":18,"value":1},{"aid":1,"iid":19,"value":21.2},{"aid":1,"iid":20,"value":22.2},
+            {"aid":4295608971,"iid":59,"value":1},{"aid":4295608971,"iid":56,"value":22.4},{"aid":4295016858,"iid":59,"value":true},{"aid":4295016858,"iid":56,"value":20.7}]}"""
+        val states = layout.states(HapDb.parseValues(values.encodeToByteArray())!!)!!
+        assertEquals(listOf("Bedroom" to true, "Attic" to true), states.filterIsInstance<CapabilityState.OccupancyReading>().map { it.sensorName to it.occupied })
+        assertEquals(listOf("Bedroom" to 22.4, "Attic" to 20.7), states.filterIsInstance<CapabilityState.RoomTemperatureReading>().map { it.sensorName to it.temperature.value })
+    }
+
+    /** Only here, not in the repository: point PATCHBAY_HAP_FIXTURES at recordings of real thermostats and each must be understood. */
+    @Test
+    fun understandsRecordingsOfRealThermostats() {
+        val dir = System.getenv("PATCHBAY_HAP_FIXTURES") ?: return
+        val files = File(dir).listFiles { f -> f.name.endsWith(".json") }!!
+        for (f in files) {
+            val layout = ThermostatLayout.find(HapDb.parseAccessories("""{"accessories":${f.readText()}}""".encodeToByteArray()) ?: throw AssertionError("${f.name}: unreadable"))
+            println("${f.name}: ${layout?.summary() ?: "no thermostat"}; presence ${layout?.occupancy?.map { it.first }}; temperatures ${layout?.temperatures?.map { it.first }}")
+        }
+    }
+
     @Test
     fun tlvFragmentsAndJoinsLongValues() {
         val wire = hex("060103") + hex("09ff") + ByteArray(255) { 0x61 } + hex("092d") + ByteArray(45) { 0x61 } + hex("010568656c6c6f")

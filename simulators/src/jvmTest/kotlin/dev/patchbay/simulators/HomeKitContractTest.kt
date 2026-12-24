@@ -100,6 +100,7 @@ class HomeKitContractTest {
         assertEquals(HvacAction.HEATING, t.action)
         assertEquals(41.0, snap.state<CapabilityState.HumidityReading>()!!.relative.value)
         val occ = snap.state<CapabilityState.OccupancyReading>()!!
+        assertEquals(CapabilityState.RoomTemperatureReading("Bedroom", Celsius(20.5)), snap.state<CapabilityState.RoomTemperatureReading>())
         assertEquals("Bedroom", occ.sensorName)
         assertFalse(occ.occupied)
         assertEquals(0, thermostat.unencryptedAccessoryRequests) // nothing but pairing travels in the clear
@@ -116,6 +117,7 @@ class HomeKitContractTest {
         assertEquals(Celsius(18.0)..Celsius(35.0), th.coolRange)
         assertTrue(Capability.HumiditySensor in caps)
         assertTrue(caps.contains(Capability.OccupancySensor("Bedroom")))
+        assertTrue(caps.contains(Capability.RoomTemperature("Bedroom")))
     }
 
     @Test

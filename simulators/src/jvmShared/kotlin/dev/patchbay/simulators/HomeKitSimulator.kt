@@ -54,6 +54,7 @@ public class HomeKitSimulator(
     @Volatile public var currentTemp: Double = 19.5
     @Volatile public var humidity: Double = 41.0
     @Volatile public var bedroomOccupied: Boolean = false
+    @Volatile public var bedroomTemp: Double = 20.5
     /** Connections the app has open right now. */
     public val openConnections: AtomicInteger = AtomicInteger()
 
@@ -82,6 +83,11 @@ public class HomeKitSimulator(
 
     public val isPaired: Boolean get() = paired.isNotEmpty()
     public val pairedControllers: Set<String> get() = paired.keys
+
+    private companion object {
+        /** The room sensor's accessory number: like a real ecobee's, too large for 32 bits. */
+        const val SENSOR = 4295608971L
+    }
 
     init { thread(isDaemon = true, name = "hk-sim-$address") { acceptLoop() } }
 
@@ -297,9 +303,11 @@ public class HomeKitSimulator(
             ch(18, "23", "string", "\"pr\"", ",\"value\":\"Hallway\""),
         ).joinToString(",")
         val info = listOf(ch(2, "23", "string", "\"pr\"", ",\"value\":\"Hallway\""), ch(3, "20", "string", "\"pr\"", ",\"value\":\"ecobee Inc.\"")).joinToString(",")
-        val occ = listOf(ch(10, "71", "uint8", "\"pr\",\"ev\"", ",\"value\":${if (bedroomOccupied) 1 else 0}"), ch(11, "23", "string", "\"pr\"", ",\"value\":\"Bedroom\"")).joinToString(",")
+        val occ = listOf(ch(10, "71", "uint8", "\"pr\",\"ev\"", ",\"value\":${if (bedroomOccupied) 1 else 0}"), ch(11, "23", "string", "\"pr\"", ",\"value\":\"Bedroom Occupancy\"")).joinToString(",")
+        val temp = listOf(ch(20, "11", "float", "\"pr\",\"ev\"", ",\"value\":$bedroomTemp"), ch(21, "23", "string", "\"pr\"", ",\"value\":\"Bedroom Temperature\"")).joinToString(",")
+        val sensorInfo = ch(2, "23", "string", "\"pr\"", ",\"value\":\"Bedroom\"")
         return """{"accessories":[{"aid":1,"services":[{"iid":1,"type":"${u("3E".padStart(8, '0'))}","characteristics":[$info]},{"iid":9,"type":"${u("4A".padStart(8, '0'))}","characteristics":[$thermostat]}]},""" +
-            """{"aid":2,"services":[{"iid":9,"type":"${u("86".padStart(8, '0'))}","characteristics":[$occ]}]}]}"""
+            """{"aid":$SENSOR,"services":[{"iid":1,"type":"${u("3E".padStart(8, '0'))}","characteristics":[$sensorInfo]},{"iid":55,"type":"${u("8A".padStart(8, '0'))}","characteristics":[$temp]},{"iid":56,"type":"${u("86".padStart(8, '0'))}","characteristics":[$occ]}]}]}"""
     }
 
     private fun currentState(): Int = when (mode) {
@@ -309,20 +317,21 @@ public class HomeKitSimulator(
         else -> 0
     }
 
-    private fun valueOf(aid: Int, iid: Int): String? = when {
-        aid == 1 && iid == 10 -> "${currentState()}"
-        aid == 1 && iid == 11 -> "$mode"
-        aid == 1 && iid == 12 -> "$currentTemp"
-        aid == 1 && iid == 13 -> "$targetTemp"
-        aid == 1 && iid == 15 -> "$humidity"
-        aid == 1 && iid == 16 -> "$coolThreshold"
-        aid == 1 && iid == 17 -> "$heatThreshold"
-        aid == 2 && iid == 10 -> if (bedroomOccupied) "1" else "0"
+    private fun valueOf(aid: Long, iid: Int): String? = when {
+        aid == 1L && iid == 10 -> "${currentState()}"
+        aid == 1L && iid == 11 -> "$mode"
+        aid == 1L && iid == 12 -> "$currentTemp"
+        aid == 1L && iid == 13 -> "$targetTemp"
+        aid == 1L && iid == 15 -> "$humidity"
+        aid == 1L && iid == 16 -> "$coolThreshold"
+        aid == 1L && iid == 17 -> "$heatThreshold"
+        aid == SENSOR && iid == 10 -> if (bedroomOccupied) "1" else "0"
+        aid == SENSOR && iid == 20 -> "$bedroomTemp"
         else -> null
     }
 
     private fun readJson(ids: String): String = ids.split(",").joinToString(",", """{"characteristics":[""", "]}") { id ->
-        val (a, i) = id.split(".").map { it.toInt() }
+        val a = id.substringBefore('.').toLong(); val i = id.substringAfter('.').toInt()
         valueOf(a, i)?.let { """{"aid":$a,"iid":$i,"value":$it}""" } ?: """{"aid":$a,"iid":$i,"status":-70409}"""
     }
 

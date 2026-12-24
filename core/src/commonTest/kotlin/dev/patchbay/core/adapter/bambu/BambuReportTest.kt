@@ -40,8 +40,9 @@ class BambuReportTest {
         val st = BambuReport.toStates(parse(BambuFixtures.H2D_PUSHALL))
         val th = st.filterIsInstance<CapabilityState.PrinterThermalsState>().single()
         assertEquals(2, th.nozzles.size)
-        assertEquals(219.0, th.nozzles[0].current.value); assertEquals(220.0, th.nozzles[0].target!!.value)
-        assertEquals(38.0, th.nozzles[1].current.value); assertNull(th.nozzles[1].target)
+        // Nozzle 0 is the right one; listed as seen, left first.
+        assertEquals(219.0, th.nozzles[1].current.value); assertEquals(220.0, th.nozzles[1].target!!.value)
+        assertEquals(38.0, th.nozzles[0].current.value); assertNull(th.nozzles[0].target)
         assertEquals(65.0, th.bed.current.value); assertEquals(65.0, th.bed.target!!.value)
         assertEquals(34.0, th.chamber!!.current.value)
     }
@@ -70,6 +71,41 @@ class BambuReportTest {
         val th = st.filterIsInstance<CapabilityState.PrinterThermalsState>().single()
         assertEquals(64.0, th.bed.current.value)
         assertEquals(2, th.nozzles.size) // the extruder block survived the merge
+    }
+
+    /** Values as recorded from real printers (ha-bambulab's H2D, H2D with an external spool, X2D and AMS HT recordings), reduced to what is read here. */
+    @Test
+    fun theTrayInUseIsFoundAsRealPrintersReportIt() {
+        fun active(print: String): List<String> = BambuReport.toStates(parse("""{"print":$print}""")).filterIsInstance<CapabilityState.FilamentSlotsState>().single().slots.filter { it.active }.map { "${it.unitName}/${it.index}" }
+        fun unit(id: Int, trays: Int = 4) = """{"id":"$id","tray":[${(0 until trays).joinToString(",") { """{"id":"$it","tray_type":"PLA","tray_color":"FFFFFFFF"}""" }}]}"""
+        // An H2D printing from the second AMS: tray_now is 3 either way.
+        assertEquals(listOf("AMS 2/4"), active("""{"device":{"extruder":{"info":[{"id":0,"snow":259},{"id":1,"snow":65279}],"state":2}},"ams":{"tray_now":"3","ams":[${unit(0)},${unit(1)}]}}"""))
+        // External spool: tray_now says 0, and no AMS slot is in use.
+        assertEquals(emptyList(), active("""{"device":{"extruder":{"info":[{"id":0,"snow":65280},{"id":1,"snow":65279}],"state":2}},"ams":{"tray_now":"0","ams":[${unit(0)}]}}"""))
+        // An X2D using its left nozzle (the second four bits of state).
+        assertEquals(listOf("AMS 1/2"), active("""{"device":{"extruder":{"info":[{"id":0,"snow":65535},{"id":1,"snow":1}],"state":33042}},"ams":{"tray_now":"1","ams":[${unit(0)}]}}"""))
+        // Without an extruder block: counted across units, and a single-tray AMS HT by its own number.
+        assertEquals(listOf("AMS 2/2"), active("""{"ams":{"tray_now":"5","ams":[${unit(0)},${unit(1)}]}}"""))
+        assertEquals(listOf("AMS HT 1/1"), active("""{"ams":{"tray_now":"128","ams":[${unit(128, 1)}]}}"""))
+        assertEquals(emptyList(), active("""{"ams":{"tray_now":"255","ams":[${unit(0)}]}}"""))
+    }
+
+    @Test
+    fun anUpdateForOneNozzleOrTrayLeavesTheOthers() {
+        val full = parse(BambuFixtures.H2D_PUSHALL)
+        val merged = BambuReport.merge(full, parse("""{"print":{"device":{"extruder":{"info":[{"id":1,"temp":60}]}},"ams":{"ams":[{"id":"0","tray":[{"id":"0","remain":42}]}]},"lights_report":[{"node":"chamber_light2","mode":"off"}]}}"""))
+        val st = BambuReport.toStates(merged)
+        assertEquals(listOf(60.0, 219.0), st.filterIsInstance<CapabilityState.PrinterThermalsState>().single().nozzles.map { it.current.value })
+        val slots = st.filterIsInstance<CapabilityState.FilamentSlotsState>().single().slots
+        assertEquals(4, slots.size); assertEquals(42.0, slots[0].remaining!!.value); assertEquals("PLA", slots[0].material); assertEquals("PETG", slots[1].material)
+        assertEquals(true, st.filterIsInstance<CapabilityState.AuxLightState>().single().on, "the first chamber light is still on")
+    }
+
+    @Test
+    fun aNewPrintDoesNotStartAtTheOldPercentageAndAMissingSensorIsNotFiveDegrees() {
+        val st = BambuReport.toStates(parse("""{"print":{"gcode_state":"PREPARE","mc_percent":100,"nozzle_temper":25,"bed_temper":24,"chamber_temper":5}}"""))
+        assertEquals(0.0, st.filterIsInstance<CapabilityState.PrintJobState>().single().progress.value)
+        assertNull(st.filterIsInstance<CapabilityState.PrinterThermalsState>().single().chamber)
     }
 
     @Test

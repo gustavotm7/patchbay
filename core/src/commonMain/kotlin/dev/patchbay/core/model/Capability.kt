@@ -42,6 +42,9 @@ public sealed interface Capability {
     public data object HumiditySensor : Capability
     public data class OccupancySensor(val sensorName: String) : Capability
 
+    /** A thermometer in a room, next to the thermostat's own. */
+    public data class RoomTemperature(val sensorName: String) : Capability
+
     /** Discrete fan speeds 1..[levels]; 0 means off. Rendered as detents, not a slider. */
     public data class FanSpeed(val levels: Int, val hasAuto: Boolean = false) : Capability {
         init {

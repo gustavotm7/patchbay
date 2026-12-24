@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -143,10 +144,15 @@ fun PrinterPanel(
         // Filament (AMS)
         slots?.let { s ->
             Panel(Modifier.fillMaxWidth(), padding = Space.m) {
-                Legend("AMS")
-                VSpace(Space.s)
-                Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
-                    s.slots.forEach { slot -> FilamentSwatch(slot, Modifier.weight(1f)) }
+                s.slots.groupBy { it.unitName }.entries.forEachIndexed { i, (unit, slots) ->
+                    if (i > 0) VSpace(Space.m)
+                    Legend(unit)
+                    VSpace(Space.s)
+                    Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
+                        slots.forEach { slot -> FilamentSwatch(slot, Modifier.weight(1f)) }
+                        // A unit with one slot keeps it as wide as the others.
+                        repeat(4 - slots.size) { Spacer(Modifier.weight(1f)) }
+                    }
                 }
             }
             VSpace(Space.m)
@@ -258,7 +264,7 @@ fun FilamentSwatch(slot: FilamentSlot, modifier: Modifier = Modifier) {
             .padding(Space.s)
             .semantics(mergeDescendants = true) {
                 contentDescription = listOfNotNull(
-                    "Slot ${slot.index}",
+                    "${slot.unitName}, slot ${slot.index}",
                     slot.material ?: "empty",
                     slot.remaining?.let { "${Fmt.percent(it.value)} percent" },
                     if (slot.active) "in use" else null,
