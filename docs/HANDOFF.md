@@ -2,7 +2,7 @@
 
 Read this, then `docs/PLAN.md` (what we are doing and why) and `docs/STATUS.md` (what works). History: `docs/archive/HANDOFF-2026-11.md`.
 
-## Current state (2026-12-24)
+## Current state (2026-12-26)
 
 - **Goal:** a Play Store closed test with real people. `docs/PLAN.md` has the milestones; milestones 1 and 1b to 1g (first five minutes, everyday polish, five rounds of work while the owner was away) are done. **Next is
   milestone 2: the owner's ten steps on a phone** (`docs/HARDWARE_TEST.md`), then fixing what it finds.
