@@ -42,6 +42,7 @@ import dev.patchbay.core.home.Scene
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.result.errorOrNull
+import dev.patchbay.core.result.forPeople
 import dev.patchbay.ui.designsystem.HSpace
 import dev.patchbay.ui.designsystem.PText
 import dev.patchbay.ui.designsystem.Patchbay
@@ -69,7 +70,7 @@ class Notices(val scope: CoroutineScope) {
     /** Sends [command]; if it doesn't work, says so and offers to try again. */
     fun send(live: LiveHome, d: LiveDevice, command: Command) {
         scope.launch {
-            live.send(d.device.id, command).errorOrNull()?.let { e -> show("${d.device.name}: ${e.message}", "Try again") { send(live, d, command) } }
+            live.send(d.device.id, command).errorOrNull()?.let { e -> show("${d.device.name}: ${e.forPeople()}", "Try again") { send(live, d, command) } }
         }
     }
 
@@ -84,7 +85,7 @@ class Notices(val scope: CoroutineScope) {
 
     fun runScene(live: LiveHome, scene: Scene) {
         scope.launch {
-            val problem = live.runScene(scene.id).errorOrNull()?.message
+            val problem = live.runScene(scene.id).errorOrNull()?.forPeople()
             if (problem == null) show("${scene.name}: done") else show("${scene.name}: $problem", "Try again") { runScene(live, scene) }
         }
     }

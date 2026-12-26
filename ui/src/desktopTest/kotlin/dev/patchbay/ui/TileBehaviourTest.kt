@@ -260,13 +260,13 @@ class TileBehaviourTest {
         show { LiveDeviceList(live, null, {}) }
         tile("Desk lamp, Off").performClick()
         waitForIdle()
-        onNodeWithText("Desk lamp: no answer").assertExists()
+        onNodeWithText("Desk lamp: No answer. Check that it is switched on and on this Wi-Fi.").assertExists()
 
         live.sendResult = { PatchbayResult.Ok(Unit) }
         onNodeWithText("Try again").performClick()
         waitForIdle()
         assertEquals(2, live.sent.size)
-        onNodeWithText("Desk lamp: no answer").assertDoesNotExist()
+        onNodeWithText("Desk lamp: No answer. Check that it is switched on and on this Wi-Fi.").assertDoesNotExist()
     }
 
     @Test

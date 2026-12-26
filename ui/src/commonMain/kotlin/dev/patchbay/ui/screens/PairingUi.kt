@@ -25,6 +25,7 @@ import dev.patchbay.core.model.PlaybackStatus
 import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.errorOrNull
+import dev.patchbay.core.result.forPeople
 import dev.patchbay.ui.designsystem.BusyArc
 import dev.patchbay.ui.designsystem.ButtonKind
 import dev.patchbay.ui.designsystem.ChoiceGrid
@@ -71,7 +72,7 @@ class PairingDialogState : PairingPrompt {
             step = Step.Instruction("Connecting…")
             val error = live.pair(device, this@PairingDialogState).errorOrNull()
             if (!isActive) return@launch
-            done(error?.takeIf { it !is PatchbayError.Cancelled }?.message)
+            done(error?.takeIf { it !is PatchbayError.Cancelled }?.forPeople())
             if (error == null) onPaired()
         }
     }
@@ -119,7 +120,10 @@ class Setup(private val live: LiveHome, private val scope: CoroutineScope) {
     /** Devices waiting for [SetupSheet], one after the other. */
     var placing by mutableStateOf<List<DeviceId>>(emptyList())
 
-    /** Found by the last search and not looked at yet. */
+    /** Devices to pair in one go, each followed by its name and room. */
+    var toPair by mutableStateOf<List<DeviceId>>(emptyList())
+
+    /** What the last search left to set up: new devices, and those that still need pairing. Empty once the owner said "Not now". */
     var fresh by mutableStateOf<List<DeviceId>>(emptyList())
 
     /** The sheet that puts many devices in rooms at once is open. */
@@ -131,14 +135,14 @@ class Setup(private val live: LiveHome, private val scope: CoroutineScope) {
     /** The room whose lights are being controlled together. */
     var room by mutableStateOf<String?>(null)
 
-    fun pair(device: DeviceId) = pairing.start(scope, live, device) { placing = listOf(device) }
+    fun pair(device: DeviceId) = pairing.start(scope, live, device) { toPair = toPair - device; placing = listOf(device) }
 
     /** Searches, and remembers what is new. */
     fun find() {
         scope.launch {
             val before = live.devices.value.map { it.device.id }.toSet()
             live.scan()
-            fresh = live.devices.value.map { it.device.id }.filterNot { it in before }
+            fresh = live.devices.value.filter { it.device.id !in before || it.needsPairing }.map { it.device.id }
         }
     }
 }
@@ -165,7 +169,7 @@ internal fun PairingSteps(state: PairingDialogState) {
         VSpace(Space.s)
         when (step) {
             is PairingDialogState.Step.Fingerprint -> {
-                PText("Is this your ${step.deviceName}?", Patchbay.type.title)
+                PText("Is “${step.deviceName}” yours?", Patchbay.type.title)
                 VSpace(Space.xs)
                 PText(
                     "If you're setting up your own device on your own Wi-Fi, choose Trust. Patchbay remembers this device's key and warns you if it ever changes.",

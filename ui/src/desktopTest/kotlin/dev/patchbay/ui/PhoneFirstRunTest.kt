@@ -275,10 +275,10 @@ class PhoneFirstRunTest {
         phone(live)
         onNodeWithText("Scan").performClick()
         waitForIdle()
-        onNodeWithText("Found Living room TV").assertIsDisplayed()
+        onNodeWithText("Living room TV has no room yet").assertIsDisplayed()
         onNodeWithText("Not now").performClick()
         waitForIdle()
-        onNodeWithText("Found Living room TV").assertDoesNotExist()
+        onNodeWithText("Living room TV has no room yet").assertDoesNotExist()
     }
 
     @Test
@@ -510,7 +510,7 @@ class PhoneFirstRunTest {
         answer = PatchbayResult.Err(PatchbayError.Unreachable("no answer"))
         onNodeWithText("Watch the print").performClick()
         waitForIdle()
-        onNodeWithText("no answer").assertExists()
+        onNodeWithText("No answer.", substring = true).assertExists()
         on = false
         waitForIdle()
         onNodeWithText("LAN Only Liveview", substring = true).assertExists()

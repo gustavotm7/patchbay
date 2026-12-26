@@ -60,6 +60,7 @@ import dev.patchbay.core.model.PrintStage
 import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.result.errorOrNull
+import dev.patchbay.core.result.forPeople
 import dev.patchbay.ui.designsystem.ButtonKind
 import dev.patchbay.ui.designsystem.ChoiceGrid
 import dev.patchbay.ui.designsystem.Fmt
@@ -223,8 +224,8 @@ fun LiveDeviceList(
         if (devices.isEmpty()) {
             FirstRunPanel(scan, find, onOpenDemo, onRestore = { setup.restoring = true }.takeIf { LocalBackupFiles.current != null })
         } else {
-            KeysPanel(live, devices)
-            FreshDevices(devices, setup)
+            FreshDevices(live, devices, setup)
+            KeysPanel(live, devices, setup)
             // Away from home every device is silent, and that is not a problem with the devices.
             NeedsAttention(if (LocalLanAccess.current.status == LanStatus.READY) devices else devices.filter { it.trustChanged }, onSelect)
             SceneStrip(live)
@@ -239,7 +240,7 @@ fun LiveDeviceList(
                 if (title != null) SectionHeader(
                     title, inSection.count(::isLit).takeIf { title in rooms } ?: 0,
                     onOpen = if (title in rooms && RoomLights(devices, title).all.isNotEmpty()) ({ setup.room = title }) else null,
-                    onPlace = if (title !in rooms && inSection.size >= MANY && inSection.all { it.device.roomId == null }) ({ setup.placingMany = true }) else null,
+                    onPlace = if (title !in rooms && inSection.count { !it.needsPairing } >= MANY && inSection.all { it.device.roomId == null }) ({ setup.placingMany = true }) else null,
                 ) { notices.allOff(live, title) }
                 TileGrid(inSection) { d, m -> LiveTile(live, d, d.device.id == selected, onSelect, setup, m) }
                 VSpace(Space.l)
@@ -282,18 +283,34 @@ private fun SectionHeader(title: String, lit: Int, onOpen: (() -> Unit)?, onPlac
     }
 }
 
-/** What the last search added, with the offer to name and place it. */
+/**
+ * What the last search left to do, in the order that works: pair first (each device gets its name and room right after), then rooms for what was ready from the start.
+ * Lights that wait for keys have [KeysPanel].
+ */
 @Composable
-private fun FreshDevices(devices: List<LiveDevice>, setup: Setup) {
+private fun FreshDevices(live: LiveHome, devices: List<LiveDevice>, setup: Setup) {
     val fresh = devices.filter { it.device.id in setup.fresh }
-    if (fresh.isEmpty()) return
+    val toPair = fresh.filter { it.needsPairing && it.device.adapter !in live.keyLists }
+    val ready = fresh.filter { !it.needsPairing && it.device.roomId == null }
+    if (toPair.isEmpty() && ready.isEmpty()) return
+    val names = (if (toPair.isNotEmpty()) toPair else ready).map { it.device.name }
+    val which = if (names.size <= 5) names.joinToString(", ") else names.take(4).joinToString(", ") + " and ${names.size - 4} more"
     Panel(Modifier.fillMaxWidth()) {
-        PText(if (fresh.size == 1) "Found ${fresh.single().device.name}" else "Found ${fresh.size} new devices", Patchbay.type.bodyStrong)
-        PText("Give them names and rooms, so they're easy to find.", Patchbay.type.caption, Patchbay.colors.textSecondary)
+        PText(
+            if (toPair.isNotEmpty()) (if (names.size == 1) "$which needs pairing" else "${names.size} devices need pairing")
+            else if (names.size == 1) "$which has no room yet" else "${names.size} devices have no room yet",
+            Patchbay.type.bodyStrong,
+        )
+        PText(
+            if (toPair.isNotEmpty()) (if (names.size == 1) "" else "$which. ") + "It takes about a minute each, once. You name and place it on the way."
+            else (if (names.size == 1) "" else "$which. ") + "Give them names and rooms, so they're easy to find.",
+            Patchbay.type.caption, Patchbay.colors.textSecondary,
+        )
         VSpace(Space.m)
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             PButton("Not now", { setup.fresh = emptyList() }, Modifier.weight(1f))
-            PButton("Set up", { if (fresh.size >= MANY) setup.placingMany = true else setup.placing = fresh.map { it.device.id }; setup.fresh = emptyList() }, Modifier.weight(1f), ButtonKind.PRIMARY)
+            if (toPair.isNotEmpty()) PButton(if (toPair.size == 1) "Pair it" else "Pair them", { setup.toPair = toPair.map { it.device.id } }, Modifier.weight(1f), ButtonKind.PRIMARY)
+            else PButton("Set up", { if (ready.size >= MANY) setup.placingMany = true else setup.placing = ready.map { it.device.id }; setup.fresh = emptyList() }, Modifier.weight(1f), ButtonKind.PRIMARY)
         }
     }
     VSpace(Space.l)
@@ -337,7 +354,7 @@ internal fun LiveTile(live: LiveHome, d: LiveDevice, selected: Boolean, onSelect
         notices.scope.launch {
             live.send(d.device.id, Command.SetPower(target)).errorOrNull()?.let { e ->
                 pending = null
-                notices.show("${d.device.name}: ${e.message}", "Try again") { switch(target) }
+                notices.show("${d.device.name}: ${e.forPeople()}", "Try again") { switch(target) }
             }
         }
     }
@@ -428,6 +445,7 @@ fun LiveScreenPhone(live: LiveHome, modifier: Modifier = Modifier, onOpenDemo: (
         }
         PairingSheet(setup.pairing)
         SetupSheet(live, setup)
+        PairNextSheet(live, setup)
         PlaceManySheet(live, setup)
         if (setup.restoring) RestoreSheet(live) { setup.restoring = false }
         RoomSheet(live, setup)
@@ -457,6 +475,7 @@ fun LiveScreenDesktop(
         }
         PairingSheet(setup.pairing)
         SetupSheet(live, setup)
+        PairNextSheet(live, setup)
         PlaceManySheet(live, setup)
         if (setup.restoring) RestoreSheet(live) { setup.restoring = false }
         RoomSheet(live, setup)
@@ -506,10 +525,10 @@ internal fun MissingDevicePanel(live: LiveHome) {
 
 /** Devices that each need a key (Lepro and other Tuya lights): all of them set up with one paste. */
 @Composable
-private fun KeysPanel(live: LiveHome, devices: List<LiveDevice>) {
+private fun KeysPanel(live: LiveHome, devices: List<LiveDevice>, setup: Setup) {
     val waiting = devices.count { it.needsPairing && it.device.adapter in live.keyLists }
     var message by remember { mutableStateOf<String?>(null) }
-    var failed by remember { mutableStateOf(false) }
+    var trouble by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     if (waiting == 0 && message == null && !busy) return
     val c = Patchbay.colors
@@ -524,9 +543,12 @@ private fun KeysPanel(live: LiveHome, devices: List<LiveDevice>) {
                 if (busy) "Setting up…" else "Paste keys", {
                     busy = true
                     scope.launch {
+                        val before = live.devices.value.filter { it.needsPairing }.map { it.device.id }.toSet()
                         val r = live.useKeys(clipboard.read())
-                        failed = r is PatchbayResult.Err || (r is PatchbayResult.Ok && r.value.refused.isNotEmpty())
-                        message = when (r) { is PatchbayResult.Ok -> keysResult(r.value); is PatchbayResult.Err -> r.error.message }
+                        // They have their names from the list; their rooms come next.
+                        setup.fresh = (setup.fresh + live.devices.value.filter { it.device.id in before && !it.needsPairing }.map { it.device.id }).distinct()
+                        message = (r as? PatchbayResult.Ok)?.value?.let(::keysResult)
+                        trouble = when (r) { is PatchbayResult.Ok -> keysRefused(r.value); is PatchbayResult.Err -> r.error.forPeople() }
                         // The keys are stored now; don't leave them where other apps can read them. Kept only if they are still needed.
                         if (r is PatchbayResult.Ok && r.value.refused.isEmpty() && r.value.notFound == 0) clipboard.write("")
                         busy = false
@@ -537,22 +559,25 @@ private fun KeysPanel(live: LiveHome, devices: List<LiveDevice>) {
         }
         message?.let {
             if (waiting > 0 || busy) VSpace(Space.m)
-            PText(it, Patchbay.type.body, if (failed) c.alarm else c.textSecondary)
+            PText(it, Patchbay.type.body, c.textSecondary)
             if (waiting == 0 && !busy) {
                 VSpace(Space.m)
-                PButton("Done", { message = null })
+                PButton("Done", { message = null; trouble = null })
             }
         }
+        trouble?.let { VSpace(Space.s); PText(it, Patchbay.type.body, c.alarm) }
     }
     VSpace(Space.l)
 }
 
-internal fun keysResult(r: KeysUsed): String = buildList {
+/** What went wrong with some of the keys, by the names in the list. */
+internal fun keysRefused(r: KeysUsed): String? = r.refused.takeIf { it.isNotEmpty() }?.let { "Didn't accept the key: ${it.joinToString(", ")}. Switch it on, close its app and paste again. A light that was added to its app again has a new key." }
+
+internal fun keysResult(r: KeysUsed): String? = buildList {
     if (r.ready.isNotEmpty()) add(if (r.ready.size == 1) "${r.ready.single()} is ready." else "${r.ready.size} lights are ready.")
-    if (r.refused.isNotEmpty()) add("Didn't accept the key: ${r.refused.joinToString(", ")}. Switch it on, close its app and paste again. A light that was added to its app again has a new key.")
     if (r.notFound > 0) add((if (r.notFound == 1) "1 key is for something" else "${r.notFound} keys are for things") + " Patchbay hasn't found. If a light is missing, switch it on, scan and paste again.")
-    if (isEmpty()) add("Those are already set up.")
-}.joinToString(" ")
+    if (isEmpty() && r.refused.isEmpty()) add("Those are already set up.")
+}.joinToString(" ").ifEmpty { null }
 
 @Composable
 private fun AddByAddress(live: LiveHome, onAdded: () -> Unit) {
@@ -589,7 +614,7 @@ private fun AddByAddress(live: LiveHome, onAdded: () -> Unit) {
         "Add", {
             scope.launch {
                 val r = live.addManually(option.adapter, address, key, option.choices.getOrNull(profile))
-                error = r.errorOrNull()?.message
+                error = r.errorOrNull()?.forPeople()
                 if (error == null) { address = ""; key = ""; onAdded() }
             }
         },

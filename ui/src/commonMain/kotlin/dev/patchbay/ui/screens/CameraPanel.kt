@@ -17,6 +17,7 @@ import dev.patchbay.core.home.LiveDevice
 import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.result.errorOrNull
+import dev.patchbay.core.result.forPeople
 import dev.patchbay.core.result.getOrNull
 import dev.patchbay.ui.designsystem.ButtonKind
 import dev.patchbay.ui.designsystem.Legend
@@ -81,7 +82,7 @@ internal fun Watch(label: String, onWatch: suspend () -> PatchbayResult<StreamLe
     DisposableEffect(Unit) { onDispose { lease = null } }
     suspend fun open() {
         val r = onWatch()
-        problem = r.errorOrNull()?.message
+        problem = r.errorOrNull()?.forPeople()
         lease = r.getOrNull()
     }
     if (atOnce) LaunchedEffect(Unit) { open() }

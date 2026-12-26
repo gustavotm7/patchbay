@@ -19,6 +19,8 @@ Contract tests: `simulators/src/jvmTest/.../WebOsContractTest.kt`
 ## Pairing (two user steps)
 
 1. Patchbay shows the TV's key fingerprint. You tap **Trust**. Nothing is sent before this.
+   Then, before registering, `system/getSystemInfo` gives the model ("OLED65C3PUA"), which tells several sets apart; newer sets answer that only to someone who hasn't registered.
+   If only the unencrypted port 3000 is open (LG's oldest smart TVs), pairing says so and stops.
 2. `hello` → `register` (`pairingType: PROMPT`, with a minimal permission list). The TV shows a prompt; you
    accept it with the remote.
 3. The TV answers `registered` with a `client-key`. The key and the pin are stored encrypted (ADR 0003).

@@ -142,20 +142,25 @@ fun ThermostatPanel(
                 )
                 HSpace(Space.l)
                 Column(Modifier.weight(1f)) {
-                    SetpointControl(
-                        "Heat to", heat, Tone.HEAT, enabled = mode == HvacMode.HEAT || mode == HvacMode.AUTO,
-                        onStep = { d -> heat?.let { h -> update(clampHeat(h.value + d, cool, cap, mode), cool) } },
-                    )
-                    VSpace(Space.l)
-                    SetpointControl(
-                        "Cool to", cool, Tone.COOL, enabled = mode == HvacMode.COOL || mode == HvacMode.AUTO,
-                        onStep = { d -> cool?.let { k -> update(heat, clampCool(k.value + d, heat, cap, mode)) } },
-                    )
-                    VSpace(Space.l)
+                    // Only what applies: heating has no "cool to", and the gap between the two matters when both are in use.
+                    if (mode != HvacMode.COOL) {
+                        SetpointControl(
+                            "Heat to", heat, Tone.HEAT, enabled = mode == HvacMode.HEAT || mode == HvacMode.AUTO,
+                            onStep = { d -> heat?.let { h -> update(clampHeat(h.value + d, cool, cap, mode), cool) } },
+                        )
+                        VSpace(Space.l)
+                    }
+                    if (mode != HvacMode.HEAT) {
+                        SetpointControl(
+                            "Cool to", cool, Tone.COOL, enabled = mode == HvacMode.COOL || mode == HvacMode.AUTO,
+                            onStep = { d -> cool?.let { k -> update(heat, clampCool(k.value + d, heat, cap, mode)) } },
+                        )
+                        VSpace(Space.l)
+                    }
                     Hairline()
                     VSpace(Space.s)
-                    val band = if (heat != null && cool != null) cool!! - heat!! else null
-                    ValueRow("Deadband", band?.let { Fmt.fixed(it, 1) } ?: "—", "°C", detail = "minimum ${Fmt.fixed(cap.minimumDeadband, 1)} °C")
+                    val h = heat; val k = cool
+                    if (mode == HvacMode.AUTO && h != null && k != null) ValueRow("Deadband", Fmt.fixed(k - h, 1), "°C", detail = "minimum ${Fmt.fixed(cap.minimumDeadband, 1)} °C")
                     humidity?.let {
                         ValueRow(
                             "Humidity", Fmt.percent(it.relative.value), "%", trend = trends.trend(device.id, Metric.HUMIDITY),

@@ -14,6 +14,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import dev.patchbay.core.home.LiveHome
 import dev.patchbay.core.result.PatchbayResult
+import dev.patchbay.core.result.forPeople
 import dev.patchbay.ui.designsystem.ButtonKind
 import dev.patchbay.ui.designsystem.Hairline
 import dev.patchbay.ui.designsystem.PButton
@@ -56,7 +57,7 @@ internal fun BackupPanel(live: LiveHome) {
     fun make(then: (String) -> Unit) = scope.launch {
         when (val r = live.createBackup(passphrase)) {
             is PatchbayResult.Ok -> then(r.value)
-            is PatchbayResult.Err -> said = r.error.message to false
+            is PatchbayResult.Err -> said = r.error.forPeople() to false
         }
     }
     Panel(Modifier.fillMaxWidth()) {
@@ -101,7 +102,7 @@ private fun RestoreSteps(live: LiveHome, onClose: () -> Unit) {
         scope.launch {
             when (val r = live.restoreBackup(text.trim(), passphrase)) {
                 is PatchbayResult.Ok -> restored = r.value
-                is PatchbayResult.Err -> problem = r.error.message
+                is PatchbayResult.Err -> problem = r.error.forPeople()
             }
             busy = false
         }

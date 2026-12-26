@@ -87,7 +87,7 @@ internal fun PlaceManySheet(live: LiveHome, setup: Setup) {
     val rooms by live.rooms.collectAsState()
     val c = Patchbay.colors
     val scope = LocalNotices.current.scope
-    val left = devices.filter { it.device.roomId == null && it.device.id !in leaving }
+    val left = devices.filter { it.device.roomId == null && !it.needsPairing && it.device.id !in leaving }
     if (left.isEmpty()) { LaunchedEffect(Unit) { setup.placingMany = false }; return }
     var room by remember { mutableStateOf<String?>(null) }
     var other by remember { mutableStateOf("") }

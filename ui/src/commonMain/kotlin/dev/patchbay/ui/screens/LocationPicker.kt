@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.Role
 import dev.patchbay.core.home.Cities
 import dev.patchbay.core.home.LiveHome
 import dev.patchbay.core.result.errorOrNull
+import dev.patchbay.core.result.forPeople
 import dev.patchbay.ui.designsystem.PButton
 import dev.patchbay.ui.designsystem.PField
 import dev.patchbay.ui.designsystem.PText
@@ -47,7 +48,7 @@ internal fun LocationPicker(live: LiveHome) {
     found.forEach { city ->
         Row(
             Modifier.fillMaxWidth().clip(Shapes.control).clickable(role = Role.Button) {
-                scope.launch { error = live.setLocation(city.latitude, city.longitude, city.label).errorOrNull()?.message; query = "" }
+                scope.launch { error = live.setLocation(city.latitude, city.longitude, city.label).errorOrNull()?.forPeople(); query = "" }
             }.padding(horizontal = Space.m).defaultMinSize(minHeight = Space.touchTarget),
             verticalAlignment = Alignment.CenterVertically,
         ) { PText(city.label, Patchbay.type.body) }
@@ -71,7 +72,7 @@ internal fun LocationPicker(live: LiveHome) {
         PButton("Save location", {
             val la = lat.toDoubleOrNull(); val lo = lon.toDoubleOrNull()
             if (la == null || lo == null) error = "Enter numbers, for example 51.5 and -0.12"
-            else scope.launch { error = live.setLocation(la, lo).errorOrNull()?.message; if (error == null) typing = false }
+            else scope.launch { error = live.setLocation(la, lo).errorOrNull()?.forPeople(); if (error == null) typing = false }
         })
     }
 }

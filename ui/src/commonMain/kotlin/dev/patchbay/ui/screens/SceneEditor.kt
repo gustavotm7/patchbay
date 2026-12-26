@@ -19,6 +19,7 @@ import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.DeviceKind
 import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.result.errorOrNull
+import dev.patchbay.core.result.forPeople
 import dev.patchbay.ui.designsystem.ButtonKind
 import dev.patchbay.ui.designsystem.Hairline
 import dev.patchbay.ui.designsystem.PButton
@@ -81,7 +82,7 @@ internal fun SceneEditor(live: LiveHome, existing: Scene?, onClose: () -> Unit) 
         Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             PButton("Cancel", onClose, Modifier.weight(1f))
             PButton(
-                "Save scene", { scope.launch { error = live.saveScene(name, picked.toList(), existing?.id, recapture).errorOrNull()?.message; if (error == null) onClose() } },
+                "Save scene", { scope.launch { error = live.saveScene(name, picked.toList(), existing?.id, recapture).errorOrNull()?.forPeople(); if (error == null) onClose() } },
                 Modifier.weight(1f), ButtonKind.PRIMARY, enabled = Names.clean(name) != null && picked.isNotEmpty(),
             )
         }

@@ -35,6 +35,7 @@ import dev.patchbay.core.home.Names
 import dev.patchbay.core.home.TimeWindow
 import dev.patchbay.core.home.TriggerDetail
 import dev.patchbay.core.result.errorOrNull
+import dev.patchbay.core.result.forPeople
 import dev.patchbay.ui.designsystem.ButtonKind
 import dev.patchbay.ui.designsystem.ChoiceGrid
 import dev.patchbay.ui.designsystem.Legend
@@ -124,7 +125,7 @@ internal fun AutomationEditor(live: LiveHome, existing: Automation?, onClose: ()
         scope.launch {
             val r = if (start == Start.DEVICE) live.saveDeviceAutomation(name, sid, device ?: return@launch, event ?: return@launch, condition, existing?.id, detail)
             else live.saveAutomation(name, sid, clock?.hour ?: 0, clock?.minute ?: 0, days, sun, if (sun == null) 0 else offset, condition, existing?.id)
-            error = r.errorOrNull()?.message
+            error = r.errorOrNull()?.forPeople()
             if (error == null) onClose()
         }
     }

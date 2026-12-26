@@ -4,7 +4,7 @@ Read this, then `docs/PLAN.md` (what we are doing and why) and `docs/STATUS.md` 
 
 ## Current state (2026-12-24)
 
-- **Goal:** a Play Store closed test with real people. `docs/PLAN.md` has the milestones; milestones 1 and 1b to 1f (first five minutes, everyday polish, four rounds of work while the owner was away) are done. **Next is
+- **Goal:** a Play Store closed test with real people. `docs/PLAN.md` has the milestones; milestones 1 and 1b to 1g (first five minutes, everyday polish, five rounds of work while the owner was away) are done. **Next is
   milestone 2: the owner's ten steps on a phone** (`docs/HARDWARE_TEST.md`), then fixing what it finds.
 - First phone test (2026-12-23): printer, Google speakers and Kasa plugs found; Lepro lights and LG TVs not. Fixes are in (HARDWARE_TEST FD1.x, ADR 0022) but not confirmed. The Lepro lights use the LampUX app, so they should be Tuya; the owner tries one light first (`docs/TUYA_KEYS.md`). One paste now sets up all lights; the owner also has a small QR sign-in helper that is not in the repository (it signs in to Tuya, so adding it needs their approval).
 - Branch `ci/verification-bootstrap` holds everything; `main` is the 2026-11-05 baseline and still the default branch (only the owner can change that).
@@ -21,6 +21,8 @@ Read this, then `docs/PLAN.md` (what we are doing and why) and `docs/STATUS.md` 
   Adapters wait with `Pace.pause`, never `delay`, between two questions to a device (ADR 0023). A shell tells the home `setConnected` and `setInFront`.
   What the Android shell provides to the shared UI: `LocalBackHandler`, `LocalLanAccess`, `LocalCameraPlayer`, `LocalSecrets`, `LocalBackupFiles`.
 
+- `DressRehearsalTest` is the whole first evening through the real screens; extend it when a flow changes, and look at its pictures (`PATCHBAY_REHEARSAL=<folder>`).
+  What a person reads when something fails goes through `forPeople()`; adapters may keep short technical messages for the report.
 - Before building or changing a reader for a device, look for recordings of real ones (`docs/protocols/recordings.md`). Two serious bugs hid behind simulators that shared our assumptions.
 
 ## Paste this to start a new session

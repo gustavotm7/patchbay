@@ -48,7 +48,7 @@ class PairingBehaviourTest {
             waitFor("the fingerprint step") { state.step != null }
             show { PairingSheet(state) }
 
-            onNodeWithText("Is this your LG TV?").assertExists()
+            onNodeWithText("Is “LG TV” yours?").assertExists()
             onNodeWithText("AB CD 12 34").assertExists()
             onNodeWithText("Trust").performClick()
 

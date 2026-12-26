@@ -92,6 +92,22 @@ worked at all, and that an H2D would have shown its nozzles swapped and the wron
 | O | **Watch the print** from the H2D's own camera (ADR 0025) | The one thing the Bambu app was still needed for at home |
 | P | **Watts** for TP-Link plugs that measure | "Is it still on, and doing something?" |
 
+### Fifth round (milestone 1g, done 2026-12-26): a dress rehearsal
+
+`DressRehearsalTest` drives the real phone screens over the real engine against fourteen simulated devices like this home's: find, pair, name, place, paste keys, use, restart, and an evening
+of mistakes. Parts that had all passed their own tests did not fit together:
+
+| Found | Now |
+|---|---|
+| After a search, "Set up" asked for the rooms of devices that weren't paired yet | Pairing first, one device after the other, each with its name and room; rooms for the rest afterwards |
+| A refused key was reported for "Tuya device 3" | By the light's name in the pasted list, and apart from the good news |
+| Two TVs were "LG webOS TV" and "LG webOS TV 2" | Their model, and "Bedroom TV" once you pick the room |
+| Errors read like log lines ("TLS to 192.168.1.20:3001 failed") | Advice; the original stays in the report |
+| The thermostat showed a dead "Cool to" while heating | Only what applies |
+| A backup interrupted halfway could leave an empty file that looks like a backup | The file is finished or removed |
+
+Run it with `PATCHBAY_REHEARSAL=<folder>` for a picture of every step.
+
 ## Scope of the MVP
 
 **In:** the Android phone app; Govee lights, TP-Link Kasa plugs, LG TVs, Chromecast and Google TV, Bambu printers, ecobee; rooms, scenes, all off,

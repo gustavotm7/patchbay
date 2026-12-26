@@ -36,6 +36,7 @@ import dev.patchbay.core.model.DeviceId
 import dev.patchbay.core.model.DeviceKind
 import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.result.errorOrNull
+import dev.patchbay.core.result.forPeople
 import dev.patchbay.ui.designsystem.ButtonKind
 import dev.patchbay.ui.designsystem.ChoiceGrid
 import dev.patchbay.ui.designsystem.Legend
@@ -153,12 +154,7 @@ private fun NeedsPairing(d: LiveDevice, onPair: () -> Unit) {
     DeviceHeader(d.device.name, listOf(d.device.vendor, d.device.model), "Needs pairing", Tone.ATTENTION)
     VSpace(Space.m)
     PText(
-        when (d.device.kind) {
-            DeviceKind.THERMOSTAT -> "Have the setup code ready (on the thermostat: Settings, HomeKit). If it is in Apple Home, remove it there first."
-            DeviceKind.PRINTER_3D -> "Have the access code ready (on the printer's screen, in its network settings)."
-            DeviceKind.TV, DeviceKind.MEDIA_RECEIVER -> "Have the TV on and in view: it may ask you to accept, or show a code."
-            else -> "This device needs a one-time setup before Patchbay can control it."
-        },
+        whatToHaveReady(d.device.kind),
         Patchbay.type.body, Patchbay.colors.textSecondary,
     )
     VSpace(Space.m)
@@ -286,7 +282,7 @@ internal fun NamePanel(live: LiveHome, d: LiveDevice) {
     Panel(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             PField("Name", text, { text = Names.typing(it) }, Modifier.weight(1f))
-            PButton("Save", { scope.launch { error = live.rename(id, text).errorOrNull()?.message } }, enabled = text.isNotBlank() && text.trim() != current)
+            PButton("Save", { scope.launch { error = live.rename(id, text).errorOrNull()?.forPeople() } }, enabled = text.isNotBlank() && text.trim() != current)
         }
         error?.let {
             VSpace(Space.xs)
