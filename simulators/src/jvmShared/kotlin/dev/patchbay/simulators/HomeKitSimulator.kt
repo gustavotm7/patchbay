@@ -96,6 +96,8 @@ public class HomeKitSimulator(
             val s = try { server.accept() } catch (e: IOException) { return }
             if (offline) { s.close(); continue }
             sockets += s
+            // One that slipped in while it was being closed must not live on: whoever comes first, this or close(), ends it.
+            if (closed) { s.close(); return }
             thread(isDaemon = true) { openConnections.incrementAndGet(); try { serve(s) } catch (_: Exception) {} finally { try { s.close() } catch (_: Exception) {}; openConnections.decrementAndGet() } }
         }
     }
@@ -106,7 +108,8 @@ public class HomeKitSimulator(
     /** Cuts every open connection, so the next request must pair-verify again. */
     public fun dropConnections() { sockets.forEach { try { it.close() } catch (_: Exception) {} }; sockets.clear() }
 
-    override fun close() { try { server.close() } catch (_: Exception) {}; sockets.forEach { try { it.close() } catch (_: Exception) {} } }
+    @Volatile private var closed = false
+    override fun close() { closed = true; try { server.close() } catch (_: Exception) {}; sockets.forEach { try { it.close() } catch (_: Exception) {} } }
 
     // ---- connection state ----
     private class Session(val inp: InputStream, val out: OutputStream) {
