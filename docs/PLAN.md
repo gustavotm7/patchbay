@@ -95,7 +95,7 @@ worked at all, and that an H2D would have shown its nozzles swapped and the wron
 ### Fifth round (milestone 1g, done 2026-12-26): a dress rehearsal
 
 `DressRehearsalTest` drives the real phone screens over the real engine against fourteen simulated devices like this home's: find, pair, name, place, paste keys, use, restart, and an evening
-of mistakes. Parts that had all passed their own tests did not fit together:
+of mistakes. Parts that had all passed their own tests did not fit together. A critical re-read of rounds three and four added the last three rows:
 
 | Found | Now |
 |---|---|
@@ -104,6 +104,8 @@ of mistakes. Parts that had all passed their own tests did not fit together:
 | Two TVs were "LG webOS TV" and "LG webOS TV 2" | Their model, and "Bedroom TV" once you pick the room |
 | Errors read like log lines ("TLS to 192.168.1.20:3001 failed") | Advice; the original stays in the report |
 | The thermostat showed a dead "Cool to" while heating | Only what applies |
+| Mute, a new app or a new input on a TV showed only after up to five seconds | At once; the next reading confirms it |
+| Several taps after a dropped connection opened one connection each to a TV | They share one |
 | A backup interrupted halfway could leave an empty file that looks like a backup | The file is finished or removed |
 
 Run it with `PATCHBAY_REHEARSAL=<folder>` for a picture of every step.

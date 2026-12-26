@@ -117,6 +117,7 @@ public class WebOsAdapter(
     /** TVs that let this pairing press keys. Older ones may refuse; then the arrows aren't offered. */
     private val takesKeys = ConcurrentHashMap.newKeySet<DeviceId>()
     private val keySockets = ConcurrentHashMap<DeviceId, KeySocket>()
+    private val sessionLocks = ConcurrentHashMap<DeviceId, Mutex>()
     private val keyLocks = ConcurrentHashMap<DeviceId, Mutex>()
     private val sessions = ConcurrentHashMap<DeviceId, Session>()
     private val lastContact = ConcurrentHashMap<DeviceId, Long>()
@@ -465,6 +466,11 @@ public class WebOsAdapter(
     /** One authenticated connection per TV, reused across polls and commands. */
     private suspend fun session(device: DeviceId): PatchbayResult<Session> {
         sessions[device]?.let { return PatchbayResult.Ok(it) }
+        // A tap and the regular check may both find no connection: the second waits for the first one's instead of opening its own.
+        return sessionLocks.getOrPut(device) { Mutex() }.withLock { sessions[device]?.let { PatchbayResult.Ok(it) } ?: open(device) }
+    }
+
+    private suspend fun open(device: DeviceId): PatchbayResult<Session> {
         val k = known[device] ?: return PatchbayResult.Err(PatchbayError.Unreachable("unknown TV"))
         val key = k.clientKey ?: return PatchbayResult.Err(PatchbayError.Unauthorized("TV not paired"))
         // Sticky: once a different key was presented nothing is sent to this device until the owner removes it and pairs again.

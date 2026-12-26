@@ -30,6 +30,10 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
@@ -107,6 +111,15 @@ class WebOsContractTest {
         assertIs<PatchbayError.InvalidArgument>(adapter.command(id, Command.OpenApp("Nope")).errorOrNull())
         assertEquals(PatchbayResult.Ok(Unit), adapter.command(id, Command.SelectInput("PS5")))
         assertEquals("PS5", seen(id) { it.state<CapabilityState.InputState>() != null }.state<CapabilityState.InputState>()!!.current)
+    }
+
+    @Test
+    fun manyTapsAtOnceShareOneConnection(): Unit = runBlocking {
+        val id = pairAndRestore()
+        withTimeout(5_000) { while (tv.openConnections.get() > 0) delay(10) } // the one that paired
+        val answers = coroutineScope { (1..12).map { n -> async(Dispatchers.Default) { adapter.command(id, Command.SetVolume(n)) } }.awaitAll() }
+        assertTrue(answers.all { it is PatchbayResult.Ok }, "$answers")
+        assertEquals(1, tv.openConnections.get())
     }
 
     @Test
