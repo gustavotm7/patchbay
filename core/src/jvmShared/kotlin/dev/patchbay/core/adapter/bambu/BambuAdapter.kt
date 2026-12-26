@@ -244,7 +244,10 @@ public class BambuAdapter(
             return withContext(Dispatchers.IO) {
                 when (val m = MqttClient.connect(tls.socket, clientId(), BambuReport.USERNAME, code)) {
                     is PatchbayResult.Ok -> { m.value.close(); PatchbayResult.Ok(Pairing(id, code.encodeToByteArray(), tls.spkiSha256)) }
-                    is PatchbayResult.Err -> { tls.close(); m }
+                    is PatchbayResult.Err -> {
+                        tls.close()
+                        if (m.error is PatchbayError.Unauthorized) PatchbayResult.Err(PatchbayError.Unauthorized("The printer didn't accept that access code. It is on the printer's screen, in the LAN Only Mode settings.")) else m
+                    }
                 }
             }
         }

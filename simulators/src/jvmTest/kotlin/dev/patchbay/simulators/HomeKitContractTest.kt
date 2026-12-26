@@ -137,7 +137,7 @@ class HomeKitContractTest {
         val prompt = Prompt("31415926", trust = false)
         assertIs<PatchbayError.Cancelled>(adapter.pair(d, prompt).errorOrNull())
         assertNotNull(prompt.fingerprint)
-        assertEquals(64, prompt.fingerprint!!.length)
+        assertEquals(64, prompt.fingerprint!!.count { it != ' ' })
         withTimeout(5_000) { while (thermostat.isPaired) delay(20) } // the pairing was removed again
     }
 

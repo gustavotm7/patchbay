@@ -21,6 +21,7 @@ import kotlin.concurrent.thread
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.jsonObject
 
 /**
@@ -53,6 +54,9 @@ public class TuyaSimulator(
         put("20", JsonPrimitive(true)); put("21", JsonPrimitive("white")); put("22", JsonPrimitive(500))
         put("23", JsonPrimitive(500)); put("24", JsonPrimitive("000003e803e8"))
     }
+
+    /** Whether this lamp is on (its switch is at 20). */
+    public val lit: Boolean get() = dps["20"]?.booleanOrNull == true
 
     @Volatile public var offline: Boolean = false
     @Volatile public var badChecksum: Boolean = false

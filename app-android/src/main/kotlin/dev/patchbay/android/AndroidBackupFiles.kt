@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import dev.patchbay.ui.screens.BackupFiles
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -15,14 +16,14 @@ import java.time.format.DateTimeFormatter
  * Backups as files the person places and picks in Android's own file window, which needs no storage permission. The text is encrypted before it gets here.
  * Uses the plain activity results, like [HomeNetwork] and for the same reason.
  */
-class AndroidBackupFiles(private val activity: Activity) : BackupFiles {
-    private var saving: Pair<String, (Boolean) -> Unit>? = null
+class AndroidBackupFiles(private val activity: Activity, private val warn: (String) -> Unit) : BackupFiles {
+    private var saving: ((Boolean) -> Unit)? = null
     private var opening: ((String?) -> Unit)? = null
 
     override fun save(text: String, done: (Boolean) -> Unit) {
-        saving = text to done
+        saving = done; waitingText = text
         val name = "patchbay_backup_" + LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss")) + ".txt"
-        if (!ask(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain").putExtra(Intent.EXTRA_TITLE, name), SAVE)) { saving = null; done(false) }
+        if (!ask(Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain").putExtra(Intent.EXTRA_TITLE, name), SAVE)) { saving = null; waitingText = null; done(false) }
     }
 
     override fun open(got: (String?) -> Unit) {
@@ -41,7 +42,14 @@ class AndroidBackupFiles(private val activity: Activity) : BackupFiles {
     fun onResult(requestCode: Int, resultCode: Int, data: Intent?) {
         val uri = data?.data?.takeIf { resultCode == Activity.RESULT_OK }
         when (requestCode) {
-            SAVE -> saving.also { saving = null }?.let { (text, done) -> if (uri != null) done(write(uri, text)) }
+            SAVE -> {
+                val text = waitingText.also { waitingText = null }; val done = saving.also { saving = null }
+                if (uri == null) return
+                val ok = text != null && write(uri, text)
+                // Android made the file before Patchbay could fill it. An empty one that looks like a backup is worse than none.
+                if (!ok) try { DocumentsContract.deleteDocument(activity.contentResolver, uri) } catch (e: Exception) { warn("an unfinished backup file could not be removed: ${e.javaClass.simpleName}") }
+                done?.invoke(ok)
+            }
             OPEN -> opening.also { opening = null }?.let { got -> if (uri != null) got(read(uri)) }
         }
     }
@@ -71,6 +79,9 @@ class AndroidBackupFiles(private val activity: Activity) : BackupFiles {
     }
 
     private companion object {
+        /** The backup while the person picks a place for it. Kept outside the activity, which Android may make anew in the meantime (turning the phone is enough). It is encrypted. */
+        @Volatile var waitingText: String? = null
+
         const val SAVE = 11
         const val OPEN = 12
 

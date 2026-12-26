@@ -93,7 +93,7 @@ class TuyaDiscoveryTest {
         val id = home.devices.value.single().device.id
         assertIs<PatchbayResult.Err>(home.useKeys("hello"))
         val wrong = home.useKeys("""[{"id":"$devId","key":"fedcba9876543210","name":"Lamp"}]""")
-        assertEquals(KeysUsed(emptyList(), listOf("Tuya device"), 0), (wrong as PatchbayResult.Ok).value)
+        assertEquals(KeysUsed(emptyList(), listOf("Lamp"), 0), (wrong as PatchbayResult.Ok).value)
         assertTrue(home.devices.value.single().needsPairing)
 
         val list = """[{"id":"$devId","key":"$key","name":"Living room lamp (left)"},{"id":"bf00000000000000000000","key":"0123456789abcdef","name":"Elsewhere"}]"""

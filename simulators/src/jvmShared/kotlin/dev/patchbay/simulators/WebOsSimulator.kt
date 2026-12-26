@@ -33,6 +33,11 @@ public class WebOsSimulator(
     public val address: String,
     keyStore: KeyStore,
     keyPassword: CharArray,
+    /** What tells several sets in one home apart. Ports are for sets that must share them, as real ones do. */
+    public val uuid: String = "4a3b-sim-tv",
+    public val model: String = "OLED55C3PUA",
+    wssPort: Int = 0,
+    ssdpPort: Int = 0,
 ) : AutoCloseable {
     init {
         require(address.startsWith("127.")) { "simulators bind loopback only" }
@@ -94,7 +99,7 @@ public class WebOsSimulator(
 
     /** A set that ignores the LG-specific search and answers only the casting one. */
     @Volatile public var onlyAnswersDial: Boolean = false
-    private val ssdp = DatagramSocket(InetSocketAddress(bind, 0))
+    private val ssdp = DatagramSocket(InetSocketAddress(bind, ssdpPort))
     private val wol = DatagramSocket(InetSocketAddress(bind, 0))
     public val wssPort: Int get() = server.localPort
     public val ssdpPort: Int get() = ssdp.localPort
@@ -104,7 +109,7 @@ public class WebOsSimulator(
     init {
         val kmf = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(keyStore, keyPassword) }
         val ctx = SSLContext.getInstance("TLS").apply { init(kmf.keyManagers, null, null) }
-        server = ctx.serverSocketFactory.createServerSocket(0, 8, bind) as SSLServerSocket
+        server = ctx.serverSocketFactory.createServerSocket(wssPort, 8, bind) as SSLServerSocket
         thread(isDaemon = true, name = "webos-sim-accept") {
             while (!server.isClosed) {
                 val c = runCatching { server.accept() }.getOrNull() ?: break
@@ -137,7 +142,7 @@ public class WebOsSimulator(
                 }
                 val reply = ("HTTP/1.1 200 OK\r\nCACHE-CONTROL: max-age=1800\r\nLOCATION: http://$address:1990/\r\n" +
                     "SERVER: WebOS/6.0 UPnP/1.0\r\nST: urn:lge-com:service:webos-second-screen:1\r\n" +
-                    "USN: uuid:4a3b-sim-tv::urn:lge-com:service:webos-second-screen:1\r\n\r\n").toByteArray()
+                    "USN: uuid:$uuid::urn:lge-com:service:webos-second-screen:1\r\n\r\n").toByteArray()
                 ssdp.send(DatagramPacket(reply, reply.size, p.socketAddress))
             }
         }
@@ -195,7 +200,7 @@ public class WebOsSimulator(
                         continue
                     }
                     val body = when (uri) {
-                        "system/getSystemInfo" -> """{"returnValue":true,"modelName":"OLED55C3PUA","features":{}}"""
+                        "system/getSystemInfo" -> """{"returnValue":true,"modelName":"$model","features":{}}"""
                         "audio/getVolume" -> """{"returnValue":true,"volumeStatus":{"volume":$volume,"muteStatus":$muted}}"""
                         "audio/setVolume" -> { (payload["volume"] as? JsonPrimitive)?.intOrNull?.let { volume = it }; """{"returnValue":true}""" }
                         "audio/setMute" -> { (payload["mute"] as? JsonPrimitive)?.booleanOrNull?.let { muted = it }; """{"returnValue":true}""" }

@@ -462,8 +462,11 @@ public class LanHome(
         val waiting = keys.filter { pendingPairing.containsKey(it.device) }
         val gate = Semaphore(KEYS_AT_ONCE)
         val done = coroutineScope { waiting.map { k -> async { gate.withPermit { k.device to useKey(k) } } }.awaitAll() }
-        fun names(ok: Boolean) = done.filter { it.second == ok }.mapNotNull { (id, _) -> _devices.value.firstOrNull { it.device.id == id }?.device?.name }
-        return PatchbayResult.Ok(KeysUsed(names(true), names(false), keys.count { k -> _devices.value.none { it.device.id == k.device } }))
+        val nameNow = { id: DeviceId -> _devices.value.firstOrNull { it.device.id == id }?.device?.name }
+        val ready = done.filter { it.second }.mapNotNull { (id, _) -> nameNow(id) }
+        // A refused one still has its placeholder here; the list knows it by the name the owner gave it.
+        val refused = waiting.filter { k -> k.device to false in done }.mapNotNull { k -> k.name?.let { Names.clean(Names.typing(it)) } ?: nameNow(k.device) }
+        return PatchbayResult.Ok(KeysUsed(ready, refused, keys.count { k -> _devices.value.none { it.device.id == k.device } }))
     }
 
     private suspend fun useKey(k: PastedKey): Boolean {
@@ -680,7 +683,7 @@ public class LanHome(
     override suspend fun send(device: DeviceId, command: Command): PatchbayResult<Unit> {
         val live = _devices.value.firstOrNull { it.device.id == device }
             ?: return PatchbayResult.Err(PatchbayError.Unreachable("unknown device"))
-        if (!connected) return PatchbayResult.Err(PatchbayError.Unreachable("you're not on your home network"))
+        if (!connected) return PatchbayResult.Err(PatchbayError.Unreachable("You're not on your home network"))
         val ok = CommandValidator.validate(live.device, command, live.snapshot)
         if (ok is PatchbayResult.Err) return ok
         val adapter = owners[device] ?: return PatchbayResult.Err(PatchbayError.Unreachable("no adapter"))

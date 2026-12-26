@@ -157,6 +157,9 @@ public object Ssap {
             App(id, name)
         }.distinctBy { it.name }
 
+    /** "OLED65C3PUA", from `system/getSystemInfo`. */
+    public fun model(p: JsonObject): String? = p.str("modelName")?.takeIf { it.length in 3..32 && it.all { c -> c.isLetterOrDigit() || c in "-_. " } }
+
     /** The app in front, from `getForegroundAppInfo`; null when the TV says there is none. */
     public fun foreground(p: JsonObject): String? = p.str("appId")?.takeIf { it.isNotEmpty() }
 

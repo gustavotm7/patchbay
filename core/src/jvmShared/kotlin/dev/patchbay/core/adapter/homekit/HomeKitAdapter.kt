@@ -24,6 +24,7 @@ import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.net.LanAddress
 import dev.patchbay.core.net.NetGuard
 import dev.patchbay.core.net.orClose
+import dev.patchbay.core.net.tls.PinnedTls
 import dev.patchbay.core.result.PatchbayError
 import dev.patchbay.core.result.PatchbayResult
 import java.io.IOException
@@ -204,7 +205,7 @@ public class HomeKitAdapter(
         if (keys == null) return PatchbayResult.Err(mapPairingError(lastRefusal ?: HapException(HapException.Kind.METHOD_REJECTED, "refused")))
         val storedKeys = keys.withPort(port)
         val fingerprint = MessageDigest.getInstance("SHA-256").digest(keys.accessoryPublicKey).joinToString("") { "%02x".format(it) }
-        if (!prompt.confirmFingerprint(name, fingerprint)) {
+        if (!prompt.confirmFingerprint(name, PinnedTls.display(fingerprint))) {
             removePairing(addr, port, keys) // best effort: don't leave a pairing the user rejected
             return PatchbayResult.Err(PatchbayError.Cancelled("pairing cancelled"))
         }

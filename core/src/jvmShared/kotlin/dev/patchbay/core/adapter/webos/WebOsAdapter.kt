@@ -71,6 +71,8 @@ public class WebOsAdapter(
         val ssdpTargets: List<String> = listOf(Ssdp.GROUP_V4),
         val ssdpPort: Int = Ssdp.PORT,
         val wssPort: Int = Ssap.WSS_PORT,
+        /** Where the oldest sets listen, unencrypted. Only looked at to say so, never used. */
+        val oldPort: Int = 3000,
         val scanWindowMs: Long = 4_000,
         val replyTimeoutMs: Int = 4_000,
         val pairingTimeoutMs: Int = 60_000,
@@ -120,6 +122,10 @@ public class WebOsAdapter(
     private val lastContact = ConcurrentHashMap<DeviceId, Long>()
     private val trustBroken = ConcurrentHashMap.newKeySet<DeviceId>()
     private val macs = ConcurrentHashMap<DeviceId, ByteArray>()
+
+    /** What each TV called itself while pairing, to tell several apart. */
+    private val models = ConcurrentHashMap<DeviceId, String>()
+    override fun learned(device: DeviceId): Pair<DeviceKind, String>? = models[device]?.let { DeviceKind.TV to it }
 
     private val problems = RecentProblems()
     private val uriOutcomes = ConcurrentHashMap<DeviceId, ConcurrentHashMap<String, String>>()
@@ -270,10 +276,13 @@ public class WebOsAdapter(
         }
         val tls = when (val r = netGuard.connectTls(addr, config.wssPort, pinnedSha256 = null, deviceName = "TV", timeoutMs = config.replyTimeoutMs)) {
             is PatchbayResult.Ok -> r.value
-            is PatchbayResult.Err -> return r
+            is PatchbayResult.Err -> {
+                val old = (netGuard.connectTcp(addr, config.oldPort, 1_500) as? PatchbayResult.Ok)?.value?.also { it.close() } != null
+                return if (old) PatchbayResult.Err(PatchbayError.Unsupported("This TV only offers an unencrypted connection, as LG's oldest smart TVs do. Patchbay doesn't use those.")) else r
+            }
         }
         // 1. The user confirms the TV's key before we send anything that matters.
-        if (!tls.orClose { prompt.confirmFingerprint(device.model ?: "LG TV", PinnedTls.display(tls.spkiSha256)) }) {
+        if (!tls.orClose { prompt.confirmFingerprint(device.displayName ?: "LG TV", PinnedTls.display(tls.spkiSha256)) }) {
             tls.close()
             return PatchbayResult.Err(PatchbayError.Cancelled("pairing cancelled"))
         }
@@ -285,19 +294,23 @@ public class WebOsAdapter(
             try {
                 ws.sendText(Ssap.hello())
                 expect<Ssap.Incoming.Hello>(ws) ?: return@withContext err("TV didn't say hello")
+                // Newer sets say this only to someone who has not registered yet.
+                ws.sendText(Ssap.request("pb_info", "system/getSystemInfo"))
+                (next(ws) as? Ssap.Incoming.Response)?.payload?.let(Ssap::model)?.let { models[id] = it }
                 ws.sendText(Ssap.register(null))
                 // 2. The TV shows its own prompt; tell the user, then wait (up to a minute) for them to accept.
                 tls.socket.soTimeout = config.pairingTimeoutMs
-                when (val first = next(ws)) {
+                val first = next(ws).let { if (it is Ssap.Incoming.Response && it.id == "pb_info") next(ws) else it } // a slow answer to the question before
+                when (first) {
                     is Ssap.Incoming.PromptShown -> prompt.instruct("Accept the “Patchbay” request on your TV")
                     is Ssap.Incoming.Registered -> return@withContext PatchbayResult.Ok(Pairing(id, secretFor(ws, first.clientKey ?: return@withContext err("the TV gave no key")), tls.spkiSha256))
-                    is Ssap.Incoming.Error -> return@withContext PatchbayResult.Err(PatchbayError.Unauthorized("TV refused pairing: ${first.message}"))
+                    is Ssap.Incoming.Error -> return@withContext PatchbayResult.Err(PatchbayError.Unauthorized("The TV refused to pair. In its settings, look for “LG Connect Apps” or “Mobile TV On” and switch it on.").also { problems.add("pairing refused: ${first.message}") })
                     else -> return@withContext err("unexpected pairing reply")
                 }
                 when (val second = next(ws)) {
                     is Ssap.Incoming.Registered -> PatchbayResult.Ok(Pairing(id, secretFor(ws, second.clientKey ?: return@withContext err("the TV gave no key")), tls.spkiSha256))
-                    is Ssap.Incoming.Error -> PatchbayResult.Err(PatchbayError.Unauthorized("pairing was declined on the TV"))
-                    null -> PatchbayResult.Err(PatchbayError.Timeout("no answer on the TV"))
+                    is Ssap.Incoming.Error -> PatchbayResult.Err(PatchbayError.Unauthorized("The TV said no. Try again, and choose Yes on the TV with its remote."))
+                    null -> PatchbayResult.Err(PatchbayError.Timeout("Nobody answered on the TV. Try again, and choose Yes on the TV within a minute."))
                     else -> err("unexpected pairing reply")
                 }
             } finally {

@@ -9,6 +9,7 @@ import dev.patchbay.core.model.Capability
 import dev.patchbay.core.model.CapabilityState
 import dev.patchbay.core.model.Command
 import dev.patchbay.core.model.DeviceId
+import dev.patchbay.core.model.DeviceKind
 import dev.patchbay.core.model.DeviceSnapshot
 import dev.patchbay.core.model.Reachability
 import dev.patchbay.core.model.RemoteKey
@@ -19,6 +20,8 @@ import dev.patchbay.core.result.PatchbayResult
 import dev.patchbay.core.result.errorOrNull
 import dev.patchbay.core.result.getOrNull
 import java.io.File
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.security.KeyStore
 import java.security.cert.X509Certificate
 import kotlin.test.AfterTest
@@ -75,6 +78,21 @@ class WebOsContractTest {
     }
 
     private suspend fun seen(id: DeviceId, what: (DeviceSnapshot) -> Boolean): DeviceSnapshot = withTimeout(5_000) { adapter.observe(id).first { what(it) } }
+
+    @Test
+    fun pairingLearnsTheModelAndAnOldTvSaysWhyItCannotBeUsed(): Unit = runBlocking {
+        val d = discoverOne()
+        val p = adapter.pair(d, RecordingPrompt()).getOrNull()!!
+        assertEquals(DeviceKind.TV to "OLED55C3PUA", adapter.learned(p.deviceId))
+        assertTrue(tv.requests.indexOf("system/getSystemInfo") in 0 until tv.requests.indexOf("com.webos.service.connectionmanager/getinfo"), "asked before registering, as newer sets need")
+
+        // The oldest sets have only the unencrypted port.
+        ServerSocket(0, 5, InetAddress.getByName("127.0.0.10")).use { plain ->
+            val closed = ServerSocket(0, 1, InetAddress.getByName("127.0.0.10")).use { it.localPort }
+            val old = WebOsAdapter(guard, WebOsAdapter.Config(wssPort = closed, oldPort = plain.localPort, replyTimeoutMs = 1_000, bindLoopbackOnly = true))
+            assertTrue("unencrypted" in old.pair(d, RecordingPrompt()).errorOrNull()!!.message)
+        }
+    }
 
     @Test
     fun opensAppsAndSaysWhatIsInFront(): Unit = runBlocking {

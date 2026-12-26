@@ -60,7 +60,7 @@ import dev.patchbay.ui.screens.PhoneApp
 class MainActivity : FragmentActivity() {
 
     private var multicastLock: WifiManager.MulticastLock? = null
-    private val backupFiles = AndroidBackupFiles(this)
+    private val backupFiles = AndroidBackupFiles(this) { (application as PatchbayApplication).services.log.warn("backup", it) }
     private val homeNetwork = HomeNetwork(this)
 
     private val typefaces by lazy {
